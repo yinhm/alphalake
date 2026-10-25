@@ -235,6 +235,16 @@ func ExportFinancialSQLiteRows(ctx context.Context, db *sql.DB, dir string, code
 	if err = copyQuery("records.jsonl", records); err != nil {
 		return err
 	}
+	// Rejection reasons share the report locator; never duplicate numeric cells.
+	if err = copyQuery("record_states.jsonl", `SELECT r.source_record_id,r.rule_code,
+ list_filter(r.fields,f -> f IN (`+strings.Join(fieldNames, ",")+`)) AS fields
+ FROM fundamental.statement_rejection r JOIN fundamental.source_record s USING(source_record_id)
+ WHERE s.instrument_id IN(SELECT instrument_id FROM _sqlite_universe WHERE financial_status IS NULL)
+ AND s.report_period BETWEEN `+start+` AND `+finish+`
+ AND len(list_filter(r.fields,f -> f IN (`+strings.Join(fieldNames, ",")+`)))>0
+ ORDER BY r.source_record_id,r.rule_code`); err != nil {
+		return err
+	}
 	if err = copyQuery("conflicts.jsonl", `SELECT provider_code AS code,CAST(report_period AS VARCHAR) AS period,reason,artifact_sha256 FROM fundamental.provider_conflicts_asof(current_timestamp) WHERE provider_code IN (SELECT right(unnest(symbols),6) FROM _sqlite_universe) AND report_period BETWEEN `+start+` AND `+finish+strings.ReplaceAll(periodFilter, "r.report_period", "report_period")+` ORDER BY provider_code,report_period,artifact_sha256,reason`); err != nil {
 		return err
 	}

@@ -263,8 +263,15 @@ func TestFinancialAvailabilityWithoutFiling(t *testing.T) {
 		t.Fatal(n, err)
 	}
 	dir := filepath.Join(t.TempDir(), "rows")
+	if _, err = db.Exec(`INSERT INTO fundamental.statement_rejection VALUES(1,'fixture_projection_reason',['revenue','total_assets'])`); err != nil {
+		t.Fatal(err)
+	}
 	if err = ExportFinancialSQLiteRows(ctx, db, dir, []string{"300866"}, []string{"revenue"}, time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), nil, nil); err != nil {
 		t.Fatal(err)
+	}
+	states, err := os.ReadFile(filepath.Join(dir, "record_states.jsonl"))
+	if err != nil || !bytes.Contains(states, []byte(`"fields":["revenue"]`)) || bytes.Contains(states, []byte("total_assets")) {
+		t.Fatal("report reasons must retain only requested standard fields", string(states), err)
 	}
 	f, err := os.Open(filepath.Join(dir, "records.jsonl"))
 	if err != nil {

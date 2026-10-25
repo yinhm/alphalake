@@ -411,6 +411,12 @@ def test_runtime_identity_excludes_tests_but_tracks_execution_code(tmp_path, mon
     (backend/'tools/research_only.py').write_text('changed unrelated research')
     research = delivery.runtime_identity(tmp_path)
     assert research != before and research['stages'] == before['stages']
+    stock = backend/'data_sources/stock/pages.py'
+    stock.parent.mkdir(parents=True)
+    stock.write_text('independent stock reading')
+    (backend/'api').mkdir(exist_ok=True)
+    (backend/'api/stock.py').write_text('read only stock API')
+    assert delivery.runtime_identity(tmp_path)['stages'] == research['stages']
     (backend/'tools/export_alphalake_sqlite.py').write_text('changed conversion')
     export = delivery.runtime_identity(tmp_path)
     assert export['stages']['export'] != research['stages']['export']

@@ -1,0 +1,152 @@
+"""财务读模型的期间、事实边界、只读API和原子发布回归。"""
+import asyncio
+from datetime import date
+from decimal import Decimal
+import json
+import sqlite3
+
+from fastapi import FastAPI
+import httpx
+import pytest
+
+from api.stock import router
+from data_sources.stock import pages
+from data_sources.stock.metrics import BASE_FIELDS, FLOWS, BALANCES, derive, period_start
+from tools.publish_stock import build, publish
+
+
+def export_fixture(root):
+    root.mkdir()
+    def write(name, rows):
+        (root/name).write_text(''.join(json.dumps(r)+'\n' for r in rows))
+    definitions = {m.source:dict(field=m.source,unit=m.unit,period_basis='instant' if m.kind == 'balance' else 'ytd',valid_from=None,valid_to=None) for m in FLOWS+BALANCES}
+    definitions.update({m.direct:dict(field=m.direct,unit=m.unit,period_basis='quarter',valid_from=None,valid_to=None) for m in FLOWS if m.direct})
+    write('fields.jsonl',definitions.values())
+    write('companies.jsonl',[dict(instrument_id=i,quote=None,source_identity_status='active') for i in [1,2,3]])
+    write('industries.jsonl',[dict(instrument_id=1,industry_memberships=[dict(taxonomy_code='tdx_shenwan_industry',node_name='消费电子')])])
+    write('conflicts.jsonl',[])
+    write('record_states.jsonl',[])
+    records=[]
+    for instrument,code in [(1,'300866'),(2,'600036')]:
+        for index,(period,revenue) in enumerate([('2024-12-31','100'),('2025-03-31','25'),('2025-06-30','60'),('2025-12-31','150'),('2026-03-31','40'),('2026-06-30','90')]):
+            row={f:None for f in BASE_FIELDS}
+            row.update(instrument_id=instrument,code=code,period=period,source_record_id=instrument*100+index,
+                artifact_sha256='a'*64,available_at=None,source_observed_at='2026-10-20T00:00:00Z',
+                revenue_cumulative=revenue,cost_of_revenue=str(Decimal(revenue)/2),net_income_ytd='20',net_income_parent_ytd='10',
+                reported_adjusted_net_income='8',operating_profit_cumulative='30',operating_cash_flow_cumulative='25',
+                research_and_development_expense='5',total_assets='200',total_liabilities='80',total_equity='120',total_shares='100000000')
+            records.append(row)
+    write('records.jsonl',records)
+    return [dict(instrument_id=1,ticker='SZSE:300866',name='合成消费公司'),dict(instrument_id=2,ticker='SHSE:600036',name='合成银行'),dict(instrument_id=3,ticker='SHSE:688001',name='缺数公司')]
+
+
+@pytest.fixture
+def publication(tmp_path,monkeypatch):
+    monkeypatch.setenv('ALPHALAKE_WORKSPACE',str(tmp_path))
+    directory=tmp_path/'inputs'
+    scope=export_fixture(directory)
+    candidate=tmp_path/'candidate.sqlite'
+    release,audit=build(directory,candidate,scope,{'SHSE:600036':True},'2026-10-20T00:00:00Z',date(2026,9,30))
+    output=tmp_path/'stock'/'stock.sqlite'
+    receipts=tmp_path/'receipts';receipts.mkdir()
+    publish(candidate,output,scope,receipts)
+    return directory,scope,output,release,audit,receipts
+
+
+def request(path,headers=None):
+    app=FastAPI();app.include_router(router,prefix='/api')
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://test') as client:
+            return await client.get(path,headers=headers)
+    return asyncio.run(run())
+
+
+@pytest.mark.parametrize('basis,end,expected', [('quarter','2026-06-30','50'),('ytd','2026-06-30','90'),('ttm','2026-06-30','180'),('quarter','2026-03-31','40')])
+def test_periods_are_exact_and_current_does_not_require_announcement(publication,basis,end,expected):
+    result=request('/api/stock/SZSE:300866/financials?basis='+basis).json()
+    series={s['metric_id']:s for s in result['series']}
+    point=next(p for p in series['revenue']['points'] if p['period_end']==end)
+    assert Decimal(point['value'])==Decimal(expected)
+    assert series['total_assets']['period_basis']=='instant'
+    assert series['total_assets']['points'][-1]['value']=='200'
+    assert result['reports'][-1]['available_at'] is None
+    assert not any('FN' in s['field'] for s in result['series'])
+
+
+def test_latest_real_period_gaps_financial_and_missing_issuer(publication):
+    assert request('/api/stock/SZSE:300866').json()['company']['latest_report_period']=='2026-06-30'
+    rows=request('/api/stock/SZSE:300866/financials').json()['series']
+    assert any(p['value'] is None for p in rows[0]['points'])
+    bank=request('/api/stock/SHSE:600036/financials').json()
+    margin=next(s for s in bank['series'] if s['metric_id']=='gross_margin')
+    assert margin['points'][-1]['value'] is None and margin['points'][-1]['status']=='not_applicable'
+    assert next(s for s in bank['series'] if s['metric_id']=='asset_liability_ratio')['points'][-1]['value']=='0.4'
+    assert request('/api/stock/SHSE:688001/financials').json()['periods']==[]
+    assert request('/api/stock?q=合成').json()['total']==2
+    assert request('/api/stock?q=300866').json()['results'][0]['ticker']=='SZSE:300866'
+    assert request('/api/stock?q=%25').json()['total']==0
+    assert request('/api/stock/SHSE:999999').status_code==404
+    assert request('/api/stock/BJSE:920001').status_code==422
+
+
+def test_versions_etag_query_bounds_and_http_never_starts_process(publication,monkeypatch):
+    import subprocess
+    monkeypatch.setattr(subprocess,'run',lambda *a,**kw:pytest.fail('HTTP must not start process'))
+    first=request('/api/stock')
+    assert first.status_code==200
+    assert request('/api/stock',{'if-none-match':first.headers['etag']}).status_code==304
+    assert request('/api/stock/metrics').json()['metrics']
+    assert request('/api/stock?offset=18446744073709551616').status_code==422
+    assert request('/api/stock/SZSE:300866/financials?release_id=old').status_code==409
+    for suffix in ['limit=21','view=raw_sql','basis=unknown','basis=annual&limit=6']:
+        assert request('/api/stock/SZSE:300866/financials?'+suffix).status_code==422
+    annual=request('/api/stock/SZSE:300866/financials?basis=annual&limit=5').json()
+    assert annual['periods'][-1]['end']=='2025-12-31'
+    assert request('/api/stock/SZSE:300866/financials?basis=annual').status_code==200
+
+
+def test_zero_negative_missing_and_direct_quarter_policy():
+    end=date(2026,6,30)
+    records={'2026-06-30':{'revenue_cumulative':'100','revenue':'0','total_assets':'0','net_income_parent_ytd':'-10'},'2026-03-31':{'revenue_cumulative':'100','net_income_parent_ytd':'-5'}}
+    values,states=derive(end,records,{})
+    assert values['revenue']=='0'
+    assert values['net_income_parent']=='-5'
+    assert values['gross_margin_quarter'] is None
+    assert 'asset_liability_ratio' in states['not_applicable']
+    records['2026-06-30']['revenue']='90'
+    values,states=derive(end,records,{})
+    assert values['revenue']=='90' and 'revenue' in states['quarter_difference_conflict']
+    assert values['revenue_ttm'] is None
+    assert period_start(end,'quarter')==date(2026,4,1)
+    assert period_start(end,'ttm')==date(2025,7,1)
+
+
+def test_replay_keeps_inode_and_failed_publish_rolls_back(publication,tmp_path,monkeypatch):
+    directory,scope,output,release,audit,receipts=publication
+    candidate=tmp_path/'repeat.sqlite'
+    build(directory,candidate,scope,{'SHSE:600036':True},'2026-10-21T00:00:00Z',date(2026,9,30))
+    inode=output.stat().st_ino
+    assert publish(candidate,output,scope,receipts)['status']=='unchanged'
+    assert output.stat().st_ino==inode
+    with sqlite3.connect(candidate) as conn:
+        r=json.loads(conn.execute('SELECT payload FROM stock_release').fetchone()[0]);r['content_signature']='b'*64;r['release_id']='stock-changed'
+        conn.execute('UPDATE stock_release SET payload=?',(json.dumps(r),))
+    import tools.publish_stock as publisher
+    real_verify=publisher.verify
+    def fail_after_swap(path,scope):
+        if path==output:raise ValueError('synthetic reopen failure')
+        return real_verify(path,scope)
+    monkeypatch.setattr(publisher,'verify',fail_after_swap)
+    with pytest.raises(ValueError,match='synthetic'):
+        publish(candidate,output,scope,receipts)
+    assert pages.detail('SZSE:300866')['release']['release_id']==release['release_id']
+
+
+def test_changed_units_and_scope_reject_before_publish(publication,tmp_path):
+    directory,scope,output,release,_,_=publication
+    definitions=[json.loads(r) for r in (directory/'fields.jsonl').read_text().splitlines()]
+    definitions[0]['unit']='USD'
+    (directory/'fields.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in definitions))
+    with pytest.raises(ValueError,match='单位'):
+        build(directory,tmp_path/'invalid.sqlite',scope,{},'2026-10-20T00:00:00Z',date(2026,9,30))
+    assert pages.detail('SZSE:300866')['release']['release_id']==release['release_id']

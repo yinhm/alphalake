@@ -254,7 +254,9 @@ def runtime_identity(workspace):
     hashes = {str(p):digest(p) for p in files}
     versions = runtime_versions()
     core = {str(p):hashes[str(p)] for p in files
-            if p.relative_to(backend).parts[0] in ('api', 'engine', 'data_sources', 'knowledge')}
+            if p.relative_to(backend).parts[0] in ('api', 'engine', 'data_sources', 'knowledge')
+            and p.relative_to(backend).parts[:2] != ('data_sources', 'stock')
+            and p.relative_to(backend).as_posix() != 'api/stock.py'}
     export = export_runtime_files(backend)
     review = core | {str(p):hashes[str(p)] for p in files
         if p.relative_to(backend).as_posix() in ('tools/check_native_sqlite.py','tools/review_native_policy.py')}
