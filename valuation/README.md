@@ -1,8 +1,10 @@
 > 本目录已于 2026-09-07 纳入 AlphaLake，源自 [chrisuzy/Investment_Valuation_Agent](https://github.com/chrisuzy/Investment_Valuation_Agent)。感谢原作者 Chirs Yu Zhang 及贡献者；原 MIT 许可证保留。来源版本、本地修正和合并验证范围见 [UPSTREAM.md — Credits](UPSTREAM.md)。以下保留上游项目介绍，不等同于 AlphaLake 当前集成验收结论。
 
-AlphaLake 当前入口：[全市场条件估值与运行命令](../docs/history/a-share-automation-acceptance-20260910.md)、[实现状态与下一步](../docs/implementation-status.md)、[标准数据桥接](docs/alphalake-integration.md)。当前可通过[纯TDX SQLite快照及显式政策在网页估值](../docs/guides/valuation-sqlite-export.md)；上游CIQ功能仍独立，不能作为TDX缺项后备。
+AlphaLake 当前入口：[实现状态与下一步](../docs/implementation-status.md)、[原生发布与恢复](../docs/guides/system-delivery.md)、[公司研究及显式条件](../docs/guides/company-valuation-entry.md)、[SQLite输入契约](../docs/guides/valuation-sqlite-export.md)。网页使用原生可编辑初值，后端显式条件单独交付；上游CIQ功能仍独立，不能作为TDX缺项后备。历史阶段记录不作为当前操作入口。
 
-网页词条功能与内容准备见[估值知识库](../docs/guides/valuation-knowledge.md)：支持划词、解释侧栏和独立词条页；数据库位于 workspace，不随仓库分发，首版内容另行审核。
+网页学习、公司研究、选股及宏观分别使用`/knowledge`、`/research`、`/screen`和`/macro`。知识内容及发布契约见[估值知识库](../docs/guides/valuation-knowledge.md)，当前范围统一查项目状态；正文和数据库位于workspace，不随仓库分发。
+
+## 上游项目介绍（历史）
 
 <div align="center">
 

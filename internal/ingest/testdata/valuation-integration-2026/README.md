@@ -4,4 +4,4 @@
 
 `TestRealValuationStandardChain` 使用真实归档走生产导入、物化、附注导入和 JSON 导出，验证事务原子性、冲突拒绝、重放、重开及独立公告时点。`ALPHALAKE_VALUATION_EXPORT_DIR` 可将临时验收库关闭后复制到指定目录，同时输出两公司与未知证券 JSON；不打开或修改日常工作库。
 
-`valuation/backend/tests/test_alphalake_integration.py` 默认自行运行该 Go 链，在临时目录生成输入，再通过 HTTP 测试客户端调用正式入口；不从既有 CSV 伪造生产查询结果。CSV 仅作为独立桥接对照。用法与适用边界见 `valuation/docs/alphalake-integration.md`。
+`valuation/backend/tests/test_alphalake_integration.py` 默认自行运行该 Go 链，在临时目录生成输入，再通过 HTTP 测试客户端调用正式入口；不从既有 CSV 伪造生产查询结果。CSV 仅作为独立桥接对照。用法与适用边界见 `docs/valuation/data-contract.md`；当时的融合说明归档于 `docs/history/valuation-integration-before-20261025.md`。

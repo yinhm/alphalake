@@ -31,6 +31,8 @@ journalctl -u alphalake-materialize --no-pager -n 60
 
 必须核验服务确实处于独立ControlGroup且`MemoryMax=1073741824`。异常退出先查单元及内核日志，保留失败库/WAL；禁止删除WAL冒充恢复，或在原因未明时原参数重启。
 
+`RemainAfterExit=yes`会在进程结束后继续留下`active/exited`单元。验收结束先确认MainPID／ControlPID均为0且处于结束／失败终态，保存退出、资源与必要journal证据，再停止该临时单元并清理失败状态；不能把仍运行的服务一起清理。历史单元已卸载时重新核对终态，不因`not loaded`反复重试，也不为清理临时任务重启网页或执行全局daemon-reload。
+
 本机全量宽表重建还需将DuckDB原生分配器的闲置页及时归还系统（上述`DUCKDB_JE_MALLOC_CONF`）；该变量见[DuckDB官方说明](https://duckdb.org/docs/current/internals/jemalloc)。这是内存回收配置，不增加预算、不缩批或重连；实际耗时与RSS仍以同范围验收为准。
 
 批量写入仍按包提交WAL；当前连接将自动checkpoint阈值设为1GiB，避免默认16MiB频繁重压宽表，正常关闭时由DuckDB落盘。该阈值是日志大小而非内存预算；异常退出保留WAL恢复，不能删除。设置依据见[官方配置](https://duckdb.org/docs/current/configuration/overview)。
