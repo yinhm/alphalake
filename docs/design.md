@@ -13,6 +13,8 @@ flowchart LR
   F[达摩达兰等参考归档] --> G[同库版本化参考]
   E --> H[财务派生与显式审核补充]
   H --> I[SQLite发布快照]
+  E --> Q[个股财务紧凑投影与期间派生]
+  Q --> R[独立Stock SQLite与只读财务页面]
   G --> I
   I --> J[原生网页及API共享估值引擎]
   K[显式政策与用户假设] --> J
@@ -39,6 +41,8 @@ AlphaLake交付事实、参考、确定性派生及显式假设，valuation消�
 | workspace派生文件 | SQLite、估值运行与研究结果，可按输入和版本重建 |
 
 唯一主库是`workspace/alphalake.duckdb`。原始证据按来源归档，源ZIP已保存时不在数据库重复持久化BLOB、原位值或源字段长表。
+
+个股财务页面按[Stock契约](stock-page-spec.md)消费`workspace/stock/stock.sqlite`：只投影实际展示的标准列、财务派生及报告级元数据，不复制治理长表、不扩原生估值SQLite。当前数据按完整已发布范围验收后原子切换；网页仅只读查询，不连接DuckDB或启动Go／估值。金融及缺项证券保留页面，适用性和估值准入分别判断。
 
 宏观`series`／`observation`共用`meta`归档与发布版本，不与公司财务、市场价格或达摩达兰估计混存；研究通过标准查询读取，财务SQLite不携带宏观副本。期间、单位与手工刷新见[宏观指南](guides/macro-data.md)，设计依据见[ADR025](decisions/025-macroeconomic-observations.md)。
 

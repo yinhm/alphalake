@@ -1,6 +1,6 @@
 # 个股财务栏目 spec
 
-状态：**设计草案，尚未实施**。调研日期：2026-10-25；本地核对基线：`d06af0f`。本文约定拟交付行为，不将新增路由、接口或快照视为当前功能。
+状态：**已实现并发布至既有8080**。调研及实施日期：2026-10-25；调研基线：`d06af0f`。本文维护当前实现契约；第2节中的调研数据属于该基线，实际测量与边界见[首版验收](history/stock-pages-20261025.md)，当前数量集中在[项目状态](implementation-status.md)。
 
 ## 1. 目标与范围
 
@@ -31,7 +31,7 @@
 
 代码依据：[前端依赖](../valuation/frontend/package.json)、[宏观图表](../valuation/frontend/src/macro/MacroPage.tsx)、[原生数据API](../valuation/backend/api/database.py)、[原生字段与季度转换](../valuation/backend/tools/export_alphalake_sqlite.py)、[批量标准导出](../internal/store/duckdb/financial_sqlite_export.go)、[标准字段目录](../internal/store/duckdb/financial_snapshot.go)、[三表导出](../internal/store/duckdb/financial_statements.go)。
 
-以上核对覆盖代码、锁文件及现行SQLite只读查询；**尚未执行主库全部新增展示字段的覆盖率扫描或新页面性能实测**。目录已定义、标准值已存在、可派生季度、比率经济适用，实施时分别统计。
+以上是实施前的代码、锁文件及现行SQLite核对。首版使用46个已有标准字段，另在发布阶段生成单季／TTM及显示比率；这是消费投影，不是TDX解析字段白名单。字段×报告期的零／非零／缺项审计写入`workspace/derived/stock/coverage.json`，模型准入及逐公司原文审核仍分别统计。
 
 ## 3. 路由与页面结构
 
@@ -65,7 +65,7 @@
 已有公司研究／条件估值入口
 ```
 
-桌面图表两列，窄屏一列；卡片桌面四列、窄屏两列。图高约280–320px，标题直接写明期间口径与单位。表格用紧凑单行、固定项目列，默认显示最近8期，提供同窗的其余期间；不再增加固定高度的表格内部纵向滚动。窄屏允许表格独立横向滚动。
+桌面图表两列，窄屏一列；卡片桌面四列、窄屏两列。图高约280–320px，标题直接写明期间口径与单位。表格用紧凑单行、固定项目列，跟随当前12／20季度或5年度窗口；不增加固定高度的表格内部纵向滚动。窄屏允许表格独立横向滚动。
 
 左侧导航增加“个股财务”。`/screen` 的公司名链接到个股页，原有研究链接保留。研究页只有已登记规范证券ID时才增加公司入口，不按标题猜股票。个股页链接到已有研究检索，缺报告时如实显示；目录索引优先复用已有登记元数据，不逐页读取所有报告。首期“进入估值”沿现有公司选择流程，不承诺当前尚无的自动选股深链接。
 
@@ -140,7 +140,7 @@
 | 总资产、总负债与总权益 | 扩张依靠什么融资？ | 期末余额折线／并列柱；总额及组成不一起堆叠 |
 | 应收、存货与合同负债 | 周转资金在哪一端变化？ | 各期末余额折线；不将这些项目直接称为完整营运资本 |
 
-资产负债页另列货币资金与债务分项；只有组成互斥、范围已核实才使用堆叠柱。支持折线、并列柱、合格组成堆叠柱和柱线组合；图形由问题选择，不为“图表种类多”增加雷达图、3D饼图或仪表盘。
+资产负债页另列货币资金与债务分项。首版实际使用折线、并列柱及共用期间的上下分图；Recharts的堆叠／组合能力不等于可以将未经范围核验的科目叠加。图形按当前问题选择，不增加通用图表配置器。
 
 ### 比率与增长的明确规则
 
@@ -150,6 +150,8 @@
 - 比率变化用百分点，例如20%到25%是上升5个百分点。增长率、利润率和金额用不同单位格式，不混淆百分比与百分点。
 - 每股收益使用原披露期间；不对累计EPS直接相减，也不拿期末股本重构披露EPS。ROE等来源比率的年化及分母未核实时不加入通用季度曲线。
 - 已批准源零按0展示；空值不变0。负利润、负现金流、负季度收入保留；不做插值、截尾或异常值删除。
+- 非零小额不能因显示单位和小数位舍入成“0”；用有效位或科学记数保留非零，悬浮仍可读元／股原值。真实零单独显示0。
+- 年度视图使用年份刻度及全年标签，不能把全年金额继续标成Q4单季。原字段`ytd`在12月31日代表全年累计，UI的`annual`是年度阅读方式，两者职责不同。
 
 ## 6. 图表库选择与视觉规范
 
@@ -170,14 +172,15 @@
 - 白色底、浅网格、清晰零轴；收入／主指标用深蓝，现金流用青绿，支出或比较用橙色。颜色表示序列身份，不把所有下降自动涂红；亏损另有符号与零线。
 - 同一指标全页保持颜色、单位、期间和排序。柱图从0开始并容纳负值，折线坐标范围明确；百分比坐标不自动强锁0–100%掩盖真实极端值。
 - 折线按真实季度刻度排列，使用直线而非平滑曲线；缺季度保留空槽，`connectNulls=false`。同一组图按期间值联动，不按不同长度数组的位置联动。
-- Tooltip列出报告期、金额／比率、同比及计算状态，悬浮可见人民币原值与来源说明；精度只作展示，不声称恢复TDX float32已经丢失的小数。
+- Tooltip列出报告期、金额／比率和计算状态，保留人民币原值；同比在概览卡及收入同比图／数据表展示。精度只作展示，不声称恢复TDX float32已经丢失的小数。
 - 图例可控制可见序列；时间范围采用12／20季度按钮，短序列无需额外缩放控件。每图提供“查看数据”表格，表中数值与图表来自同一响应。
 - 关闭非必要动画，尊重减少动态效果设置。保留键盘焦点、触屏点选、可读标题／描述；不能仅靠鼠标hover或颜色读取数值。自定义Tooltip须验证屏幕阅读器行为。
+- 屏外图表接近视口才挂载，折叠数据表打开后挂载；保留占位及键盘可用的显示入口。口径切换期间保留上一批完整数据及其真实标签，标明更新中，不将旧数值装进新口径标题。
 - 只有近12期的柱／线／表格需要少量共用组件，不创建通用图表DSL、可拖拽看板或第三方图表配置执行器。宏观页不在首期被迫大改。
 
 ## 7. 数据架构与发布投影
 
-建议新增**独立个股财务只读SQLite投影**，固定发布到 `workspace/stock/stock.sqlite`。完整事实、治理、源归档和审核仍只在DuckDB及来源目录。现行 `workspace/valuation.sqlite` 的v13表结构、单位和引擎消费保持原契约。
+采用**独立个股财务只读SQLite投影**，固定发布到 `workspace/stock/stock.sqlite`。完整事实、治理、源归档和审核仍只在DuckDB及来源目录。现行 `workspace/valuation.sqlite` 的v13表结构、单位和引擎消费保持原契约。
 
 ```mermaid
 flowchart LR
@@ -205,11 +208,11 @@ flowchart LR
 | `stock_company` | 每证券一行：规范身份、中文名称、已有申万分类、源身份状态、最新正式报告期、最近有效收盘价及交易日、股本原期间、财务可读状态 |
 | `stock_financials` | 每证券×真实报告期一行：报表共享元数据、页面必需的标准累计流量／期末余额、合格单季／TTM及显示比率的明确派生列 |
 
-`stock_financials` 使用复合主键 `(ticker, report_period)`，按固定类型列批量写入。标准金额保留十进制文本，不由SQLite的REAL运算重建精确派生值；派生在发布阶段按Decimal或DuckDB DECIMAL计算。索引只满足证券／报告期读取，名称检索沿既有安全参数查询；先实测5千证券的检索，不预建全文检索系统。
+`stock_financials` 使用普通rowid宽表及复合主键索引 `(ticker, report_period)`，按固定类型列批量写入。宽行不盲用WITHOUT ROWID：其索引页载荷限制会造成溢出页，见[SQLite官方适用说明](https://www.sqlite.org/withoutrowid.html)。标准金额保留十进制文本，只删除无意义末尾零；不由SQLite的REAL运算重建精确派生值。发布阶段按Decimal计算，比率保留12位小数，不宣称恢复来源float32精度。名称检索使用有界安全参数查询，不预建全文检索系统。
 
 原始标准列使用原目录名称；新增派生列明确注册，例如 `revenue_ttm`、`research_and_development_expense_quarter`、`gross_margin_quarter`。不能把单季值装进叫 `revenue_cumulative` 的列。已有直接单季名称优先复用，不另造别名。若有现成同义派生定义，复用并核对其语义。
 
-指标定义由构建代码管理并随发布绑定版本，API提供只读目录；公式不从SQLite文本执行。元数据按报告行保存，单季／TTM组成由注册公式和报告期索引追溯；只有缺项／冲突等紧凑状态例外可按字段记录，不能在JSON中重建逐格来源库。HTTP单点来源说明可根据这些共享信息生成，不重复持久化长证据。
+指标定义由构建代码管理并随发布绑定版本，API提供只读目录；公式不从SQLite文本执行。元数据按报告行保存，固定派生类型和一般缺组成状态由目录推断，行内仅保存源零歧义、冲突、直接单季的差分回退等例外，不重复写全部派生字段名。单季／TTM组成由公式和共享报告索引追溯，不能在JSON中重建逐格来源库。
 
 默认图表12季度，可切20季度；年度表最多5个完整财年。投影只读取本地既有窗口及转换必需的上一报告／上年同期，不触发下载或更早年度扩采。展示窗口与计算支撑窗口分别声明；最早几个TTM／同比缺支撑时保留缺口，不能偷偷缩短滚动期间。
 
@@ -226,7 +229,7 @@ flowchart LR
 
 ## 8. 只读API契约
 
-拟新增四个入口；复用现有FastAPI错误、ETag和只读发布模式，不能调用估值POST接口取得财务值：
+已接通四个入口；复用现有FastAPI错误、ETag和只读发布模式，不调用估值POST接口取得财务值：
 
 ```text
 GET /api/stock?q=安克&offset=0&limit=30
@@ -255,17 +258,17 @@ GET /api/stock/{ticker}/financials?view=overview&basis=quarter&limit=12&release_
     "unit": "CNY",
     "period_basis": "quarter",
     "points": [{"period_end": "2026-06-30", "value": "100000000.00", "status": "derived"}],
-    "calculation": "same_year_ytd_difference",
+    "calculation": "reported_quarter_or_same_year_ytd_difference",
     "source_fields": ["revenue_cumulative"]
   }]
 }
 ```
 
-原始值与派生值分别使用 `reported`、`derived`；空值还需返回 `missing_source`、`missing_component`、`not_reported_for_period`、`not_applicable`、`conflicting` 等具体原因，不能将所有NULL描述为TDX无数据。只有已有证据支持时才写“本季未披露”，不能凭字段为空推断。现有取数／物化故障应准确报错，不能伪装成正常的缺源。源编号不出现在默认响应。
+原始值与派生值分别使用 `reported`、`derived`；空值按已知原因返回 `missing_source`、`missing_component`、`provider_zero_ambiguous`、`not_applicable`、`conflicting`、`not_materialized` 等状态，不能将所有NULL描述为TDX无数据。当前不凭字段为空推断“本季未披露”。现有取数／物化故障应准确报错，不能伪装成正常的缺源。源编号不出现在默认响应。
 
 同一请求使用同一个已打开的只读快照。后续财务请求携带个股元数据的release ID；若当前快照已切换，返回409 `release_changed`，页面重新获取元数据及数值，不混接两版。非法参数422、未知证券404、服务无可信发布503；范围内缺数正常200且带缺项。
 
-ETag按release和规范化查询生成，支持304；当前可变地址使用需重新验证的缓存策略，不标为永久immutable。按release／ticker／view／basis／window做有界缓存；切公司取消过期请求，禁止迟到响应覆盖当前公司。HTTP不每次重算整库哈希，也不建立无界的逐公司缓存。
+ETag按同版响应内容生成，支持304；当前可变地址使用需重新验证的缓存策略，不标为永久immutable。首版直接查询紧凑SQLite，无常驻全市场结果缓存；切公司取消过期请求，禁止迟到响应覆盖当前公司。HTTP不每次重算整库哈希，也不建立无界的逐公司缓存。
 
 ## 9. 实施触达范围与验收
 
@@ -275,16 +278,16 @@ ETag按release和规范化查询生成，支持304；当前可变地址使用需
 2. **只读交付与个股页**：一次批量构建投影，接通四个API、目录、指标卡、八图及核心三表；复用Recharts与KB解释。至少覆盖真实公司、缺数及金融事实阅读，不以仅一家公司折线图作为完成。
 3. **跨页面与全范围验收**：接公司链接、版本缓存与原子发布；核对全范围保留、图表及表格一致、冷热加载、旧标签跨发布。记录体积／吞吐与拒绝，不因图画出来就称财务口径已验证。
 
-| 位置 | 计划修改 |
+| 位置 | 实现职责 |
 |---|---|
-| `internal/store/duckdb/`及`cmd/alphalake/` | 复用／提取标准宽表投影与证券范围规则，增加个股批量导出入口；不建第二套来源解析 |
+| `internal/store/duckdb/`及`cmd/alphalake/` | 复用`export-financial-snapshot`标准宽表投影及证券范围，补充报告级紧凑拒绝原因；不建第二套来源解析 |
 | `valuation/backend/tools/` | 候选构建／验收／发布编排；数据派生属于消费投影，不能借此改DCF或默认参数 |
 | `valuation/backend/data_sources/`、`api/`及路由注册 | 新只读Stock数据源及API；无DuckDB、Go子进程、下载与估值计算 |
 | 前端 `stock/`、`api/client.ts`、`App.tsx`、`Sidebar.tsx` | 类型、数据获取、独立懒路由、公司页和导航 |
 | `screen/`、`research/` | 在已有规范身份处加入公司页链接，保持现有结果与阅读流程 |
 | 测试、配置、文档、数据维护skill | 增加临时快照／纯函数／API／浏览器回归及手工发布入口；状态和布局说明跟随真实完成度更新 |
 
-新增 `stock.sqlite` 是待实现的只读发布物，不执行原生SQLite迁移；原生接口、模型公式、用户参数、默认政策和已有快照不得借本轮改变。个股栏目批准实施后再更新相应AGENTS范围约定，当前不将草案升格为已批准功能。
+`stock.sqlite`是已接通的独立只读发布物，不执行原生SQLite迁移；原生模型公式、用户参数、默认政策和已有估值快照保持。栏目范围已写入根及valuation的AGENTS。
 
 ### 必须覆盖的正确性场景
 
@@ -302,7 +305,7 @@ ETag按release和规范化查询生成，支持304；当前可变地址使用需
 
 大规模导出及全套测试仍在独立systemd服务组串行执行，硬上限1GiB，显式GOPATH／GOCACHE，测试不得继承真实workspace。首批小样本核对后才能全范围构建。候选、回滚和临时中间文件体积另报，不能只报最终SQLite掩盖额外磁盘。
 
-首轮用户体验目标：索引及单公司只读API暖缓存p95≤200ms、冷缓存p95≤500ms；元数据＋首屏财务响应合计gzip≤150KiB。桌面1440px、4倍CPU限速、10Mbps／100ms网络、空浏览器缓存下，首屏指标和第一组图p95≤2.5秒；另记录1.5Mbps／100ms及移动端表现。以上是**待实测目标，不是当前成绩**，实施后按同条件比较，避免新图表拖慢其他路由。
+首轮用户体验目标：索引及单公司只读API暖缓存p95≤200ms、冷缓存p95≤500ms；元数据＋首屏财务响应合计gzip≤150KiB。桌面1440px、4倍CPU限速、10Mbps／100ms网络、空浏览器缓存下，首屏指标和第一组图p95≤2.5秒；另记录1.5Mbps／100ms及移动端表现。以上是测量目标，实际范围及成绩见[验收](history/stock-pages-20261025.md)，不把一组小样本推广为全部设备／公司的保证。
 
 纯转换／API测试进入默认组；真实主库全范围导出、跨语言及浏览器发布验收按[测试约定](guides/testing.md)显式执行，不把全市场重建放进日常单元测试。仅本spec变更检查链接和`git diff --check`。
 
@@ -316,4 +319,35 @@ ETag按release和规范化查询生成，支持304；当前可变地址使用需
 - [宏观只读图表实践](guides/macro-pages.md)
 - [研究交付](guides/research-delivery.md)及[选股页面](valuation/valuation-results-page-spec.md)
 
-当前需要确认的是上述栏目范围、独立紧凑读模型及Recharts复用方向；没有依赖未批准的估值算法、额外数据源或自动参数方案。完成第1步的覆盖与体积审计后，若事实字段存在真正缺口，按类别列出并讨论，不用默认值填齐看板。
+## 11. 手工维护
+
+先按[既有发布入口](guides/system-delivery.md)刷新／验收所需财务、行情及原生快照，再刷新独立个股投影。原生估值与个股阅读分别发布、分别报告版本和时间；后一项失败保留其旧版，不回滚已经验收的另一域。
+
+在项目根目录沿独立1GiB服务执行：
+
+```bash
+ALPHALAKE_REPO="$PWD"
+systemd-run --unit=alphalake-stock-publish \
+  --property=RemainAfterExit=yes \
+  --property=WorkingDirectory="$ALPHALAKE_REPO" \
+  --property=MemoryMax=1G --property=MemoryHigh=960M --property=MemorySwapMax=0 \
+  --setenv=PYTHONPATH="$ALPHALAKE_REPO/valuation/backend" \
+  --setenv=ALPHALAKE_WORKSPACE="$ALPHALAKE_REPO/workspace" \
+  --setenv=GOPATH="$(go env GOPATH)" --setenv=GOCACHE="$(go env GOCACHE)" \
+  --setenv=GOMEMLIMIT=512MiB --setenv=GOMAXPROCS=1 \
+  --setenv=ALPHALAKE_DUCKDB_MEMORY_LIMIT=512MiB --setenv=ALPHALAKE_DUCKDB_THREADS=1 \
+  "$ALPHALAKE_REPO/.venv/bin/python" -m tools.publish_stock
+
+systemctl show alphalake-stock-publish.service -p MemoryMax -p ControlGroup -p SubState -p ExecMainStatus
+journalctl -u alphalake-stock-publish.service --no-pager -n 30
+```
+
+启动后先确认`MemoryMax=1073741824`及独立ControlGroup；退出后核对日志与收据。验收完成再`systemctl stop alphalake-stock-publish.service`，下次手工运行复用同一入口。
+
+范围从当前原生SQLite的已验收身份冻结；不按估值成功筛选。默认读取本地标准事实及最近已完成季度以前的实际报告，不请求上游。记录真实报告日期、报价日期及取得时间，不把本次投影时间说成数据源已刷新。相同消费文件与执行依赖签名重放跳过派生、API全范围重验及文件替换，保留原发布取得信息。
+
+`derived/stock/current.json`报告本轮结果，`coverage.json`是字段覆盖，`api-validation.json`是候选经真实ASGI接口遍历全部证券的摘要。API验收不保存全量响应；候选通过再切文件。前端构建／发布沿原入口，后端路由新增需按既有服务配置重启并复验`/health`及Stock API；不另装服务或调度器。
+
+覆盖审计中的零／非零／缺项合计为该报告期已有本地源记录数；整期无记录另由完整证券目录保留，不能把该表当作所有上市期间齐全率。`available`只表示核心原值存在，不代表全部指标齐全、已逐公司PDF核验或估值可计算。
+
+真实网页性能入口为`node valuation/frontend/scripts/stock-performance.mjs`，默认读取既有8080及安克回归页；可显式设`ALPHALAKE_WEB_URL`、`ALPHALAKE_STOCK_TICKER`、`ALPHALAKE_WORKSPACE`。同样在独立1GiB服务运行，输出到`derived/stock/`，不进入默认单元测试；记录5次空HTTP缓存、10Mbps／100ms及CPU4倍限速的结果，并另测慢网、移动端和研究页按需加载。`desktop_target_met`单独报告目标，完成测量不等于所有性能目标都通过。

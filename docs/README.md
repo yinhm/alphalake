@@ -27,7 +27,7 @@
 - **研究报告平台**：[workspace交付、登记与只读阅读](guides/research-delivery.md)，入口`/research`，不依赖公司加载。
 - **全范围公司研究**：[研究输入与冻结](valuation/company-research-coverage.md)，区分公司故事、显式条件、原生基线和待研究；完整证券范围不代表全部已经研究完成。
 - **选股页面**：[表格、搜索、数值筛选与只读查询](valuation/valuation-results-page-spec.md)，入口`/screen`，沿冻结研究结果筛选研究候选，不重新估值。
-- **个股财务栏目（设计草案）**：[/stock栏目spec](stock-page-spec.md)，规定最新季度、累计／TTM、图表、三表核心项目及独立只读投影；尚未实施。
+- **个股财务阅读**：[/stock栏目与当前契约](stock-page-spec.md)，提供最新季度、累计／TTM、图表、三表核心项目及独立只读投影；[首版验收](history/stock-pages-20261025.md)。
 - **网页知识库**：[划词解释、词条 API 与内容契约](guides/valuation-knowledge.md)。
 - **证据治理**：[审核修订与撤销](guides/reviewed-evidence-history.md)、[三表标准契约](decisions/020-official-statements-and-snapshots.md)、[招股披露范围](decisions/021-prospectus-disclosure-coverage.md)。
 

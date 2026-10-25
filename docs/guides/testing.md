@@ -27,6 +27,8 @@ Go的`full`构建标签才包含重型测试；`-run`不代替标签，遗漏标
 
 宏观阅读链的轻量回归为`pytest valuation/backend/tests/test_macro_pages.py`及前端`npx playwright test tests/macro.spec.ts`，覆盖点评证据绑定、不可变期次、原子登记、零／负值／缺项、图表尺度、历史入口及窄屏。该Python文件加`--full`时额外串行执行17组真实原文的Go建库→消费导出→发布→API验收；临时workspace独立，不读取真实主库。宏观页面按需加载图表代码，浏览器回归同时保留原估值、KB及research检查。
 
+个股财务轻量回归为`pytest valuation/backend/tests/test_stock_pages.py`及`npx playwright test tests/stock.spec.ts`：覆盖单季／累计／TTM／年度、零／负数／缺组成、归母与整体、金融事实阅读、同版切换、只读API、撤回及完整范围。真实主库全范围验收由`tools.publish_stock`在独立1GiB服务显式执行，逐股经Stock ASGI接口但不算估值；性能入口`node valuation/frontend/scripts/stock-performance.mjs`仅显式执行，不进入默认测试。契约及资源边界见[个股栏目](../stock-page-spec.md)。
+
 发布比较还覆盖新增覆盖／统计期／历史、零与未知、数值与来源修订、区间／定义变更、ID重排及Decimal精度；宏观与研究互链变化同时执行`tests/research.spec.ts`，包含非法本地链接拒绝。全负数柱图也须保留零基线。比较及阅读请求不得启动Go或估值计算。
 
 ## 保留范围

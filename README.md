@@ -15,11 +15,12 @@
 | 查询、刷新及研究宏观统计 | [来源与口径](docs/guides/macro-data.md)、[阅读与历史](docs/guides/macro-pages.md)、[宏观到投资](docs/guides/macro-investment.md)（网页`/macro`） |
 | 阅读研究报告、登记新的交付 | [研究平台与交付契约](docs/guides/research-delivery.md)（网页`/research`） |
 | 搜索、筛选与比较已发布估值 | [选股页面与结果契约](docs/valuation/valuation-results-page-spec.md)（网页`/screen`） |
+| 阅读个股最新财务、季度图表与三表 | [个股财务栏目与只读发布](docs/stock-page-spec.md)（网页`/stock`） |
 | 用Agent完成公司研究、条件估值、解释与更新 | [估值Skill](skills/alphalake-valuation/SKILL.md) |
 | 复用数据、独立DCF与交叉校验 | [独立DCF Skill](skills/alphalake-dcf/SKILL.md) |
 | 核对自动假设与资本效率 | [估值方法](docs/valuation/README.md) |
 
-主库为`workspace/alphalake.duckdb`；网页使用`workspace/valuation.sqlite`。TDX是主要结构化数值来源，其有效公告日期直接采用；CNINFO补充披露身份、时点和原文核验。缺公告关联或日期不阻断当前数值，达摩达兰参考数据与财务合库。SQLite v13只保存原生财务宽表、TTM、参考和紧凑上下文；完整标准事实、审核和来源归DuckDB/归档，研究显式查数据侧。SQLite可以重建，不能作为第二权威库。文件位置与清理约定见[workspace布局](docs/guides/workspace-layout.md)。
+主库为`workspace/alphalake.duckdb`；原生估值使用`workspace/valuation.sqlite`，独立个股财务阅读使用`workspace/stock/stock.sqlite`。TDX是主要结构化数值来源，其有效公告日期直接采用；CNINFO补充披露身份、时点和原文核验。缺公告关联或日期不阻断当前数值，达摩达兰参考数据与财务合库。SQLite v13只保存原生财务宽表、TTM、参考和紧凑上下文；完整标准事实、审核和来源归DuckDB/归档，研究显式查数据侧。两份消费投影可以重建，不能作为第二权威库。文件位置与清理约定见[workspace布局](docs/guides/workspace-layout.md)。
 
 固定100家公司用于发布回归；证券分母、准入数量、时点及限制统一在[项目状态](docs/implementation-status.md)维护。样本成功率不等于全市场完成度，更不等于估值准确率。网页保留原流程，用户可修改参数；数据库新会话按已批准的[来源初值](docs/valuation/default-assumptions.md)起步并保留用户覆盖；没有经济参数自动胜出者，公司信用、经营预测等经济依据仍须核验。
 
