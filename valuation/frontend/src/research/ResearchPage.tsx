@@ -12,7 +12,7 @@ function RequestError({ message, retry }: { message: string; retry: () => void }
 }
 
 function ResearchTickers({ tickers }: { tickers: string[] }) {
-  const text = tickers.join(' · ') || '批量／专题研究';
+  const text = tickers.length ? tickers.map((ticker, index) => <span key={ticker}>{index > 0 ? ' · ' : ''}{/^(SHSE|SZSE):[0-9]{6}$/.test(ticker) ? <Link to={`/stock/${ticker}`}>{ticker}</Link> : ticker}</span>) : '批量／专题研究';
   return tickers.length > 5
     ? <details><summary>{tickers.length}只证券（展开）</summary>{text}</details>
     : <>{text}</>;

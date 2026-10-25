@@ -78,7 +78,8 @@ test('screen loads without a company; search, URL restore, pagination and report
   expect(queries.at(-1)?.get('q')).toBe('600001');
   await page.reload();
   await expect(page.getByRole('link',{name:'合成公司1',exact:true})).toBeVisible();
-  await page.getByRole('link',{name:'合成公司1',exact:true}).click();
+  await expect(page.getByRole('link',{name:'合成公司1',exact:true})).toHaveAttribute('href','/stock/SHSE:600001');
+  await page.getByRole('link',{name:'合成公司1研究',exact:true}).click();
   await expect(page.getByRole('heading',{name:'合成公司报告'})).toBeVisible();
   await page.getByRole('link',{name:'返回选股列表'}).click();
   await expect(page.getByRole('searchbox',{name:'搜索公司'})).toHaveValue('600001');

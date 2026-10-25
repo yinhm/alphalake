@@ -3,8 +3,21 @@ import type { ValuationResponse } from '../types/valuation';
 import type { ResearchCatalog, ResearchDetail } from '../types/research';
 import type { MacroCatalog, MacroPublication, MacroComparison } from '../types/macro';
 import type { ScreenCatalog, ScreenResults } from '../types/screen';
+import type { StockDetail, StockDirectory, StockFinancials } from '../types/stock';
 
 const api = axios.create({ baseURL: '/api' });
+
+export async function fetchStocks(q: string, offset: number, signal?: AbortSignal): Promise<StockDirectory> {
+  return (await api.get('/stock', { params: { q, offset, limit: 30 }, signal })).data;
+}
+
+export async function fetchStock(ticker: string, signal?: AbortSignal): Promise<StockDetail> {
+  return (await api.get(`/stock/${encodeURIComponent(ticker)}`, { signal })).data;
+}
+
+export async function fetchStockFinancials(ticker: string, view: string, basis: string, limit: number, releaseId: string, signal?: AbortSignal): Promise<StockFinancials> {
+  return (await api.get(`/stock/${encodeURIComponent(ticker)}/financials`, { params: { view, basis, limit, release_id: releaseId }, signal })).data;
+}
 
 export async function fetchScreenCatalog(signal?: AbortSignal): Promise<ScreenCatalog> {
   return (await api.get('/valuation-results/datasets', { signal })).data;
