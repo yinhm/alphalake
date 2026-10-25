@@ -13,10 +13,11 @@ const metrics = [
 ];
 
 function financials(basis: string): StockFinancials {
-  const series: StockSeries[] = metrics.map(([id, name, unit], i) => ({ metric_id: id, field: id, name, unit, period_basis: id.startsWith('total_') || id === 'asset_liability_ratio' ? 'instant' : basis, term_id: null, source_fields: [id],
-    points: ['2025-06-30', '2026-03-31', '2026-06-30'].map((end, j) => ({ period_end: end, value: j === 1 ? null : unit === 'fraction' ? '0.25' : id === 'operating_cash_flow' ? '-200000000' : id === 'adjusted_net_income' ? '0' : String((i + 1) * 100000000), status: j === 1 ? 'missing_component' : 'derived', warning: null, yoy: j === 1 ? null : '0.1', change: '10000000', comparison_status: 'derived' })) }));
+  const ends = basis === 'annual' ? ['2023-12-31', '2024-12-31', '2025-12-31'] : ['2025-06-30', '2026-03-31', '2026-06-30'];
+  const series: StockSeries[] = metrics.map(([id, name, unit], i) => ({ metric_id: id, field: id, name, unit, period_basis: id.startsWith('total_') || id === 'asset_liability_ratio' ? 'instant' : basis === 'annual' ? 'ytd' : basis, term_id: null, source_fields: [id],
+    points: ends.map((end, j) => ({ period_end: end, value: j === 1 ? null : unit === 'fraction' ? '0.25' : id === 'operating_cash_flow' ? '-200000000' : id === 'adjusted_net_income' ? '0' : id === 'capital_expenditure_cash' ? '250000' : String((i + 1) * 100000000), status: j === 1 ? 'missing_component' : 'derived', warning: null, yoy: j === 1 ? null : '0.1', change: '10000000', comparison_status: 'derived' })) }));
   return { ticker: detail.company.ticker, release_id: detail.release.release_id, basis, view: 'overview',
-    periods: ['2025-06-30', '2026-03-31', '2026-06-30'].map(end => ({ start: end, end, label: end === '2026-06-30' ? '2026Q2' : end })), series, cards: series.slice(0, 8), reports: [], limitations: [], statement_scope: 'provider_default', status_labels: { derived: '按完整组成计算', missing_component: '缺少计算组成' } };
+    periods: ends.map(end => ({ start: end, end, label: basis === 'annual' ? end.slice(0, 4) + '年度' : end === '2026-06-30' ? '2026Q2' : end })), series, cards: series.slice(0, 8), reports: [], limitations: [], statement_scope: 'provider_default', status_labels: { derived: '按完整组成计算', missing_component: '缺少计算组成' } };
 }
 
 async function mock(page: Page, stale = false) {
@@ -32,7 +33,7 @@ async function mock(page: Page, stale = false) {
     if (decodeURIComponent(url.pathname) === '/api/stock/SZSE:300866/financials') {
       queries.push(url.searchParams);
       if (changed) { changed = false; return route.fulfill({ status: 409, json: { detail: { reason: 'release_changed' } } }); }
-      return route.fulfill({ json: financials(url.searchParams.get('basis') ?? 'quarter') });
+      return route.fulfill({ json: { ...financials(url.searchParams.get('basis') ?? 'quarter'), view: url.searchParams.get('view') ?? 'overview' } });
     }
     unexpected.push(url.pathname);
     return route.fulfill({ status: 500, json: { detail: 'unexpected' } });
@@ -50,8 +51,20 @@ test('stock directory and company load without valuation; cards, charts, tables 
   await expect(page.locator('.stock-card')).toHaveCount(8);
   await expect(page.locator('.stock-card').filter({ hasText: '扣非净利润' }).locator('strong')).toHaveText('0亿元');
   await expect(page.locator('.stock-card').filter({ hasText: '经营现金净流量' }).locator('strong')).toHaveText('-2亿元');
-  await expect(page.locator('.stock-charts .recharts-wrapper')).toHaveCount(9);
+  await expect(page.locator('.stock-chart')).toHaveCount(8);
+  await expect(page.locator('.stock-chart').first().locator('.recharts-wrapper')).toHaveCount(2);
+  expect(await page.locator('.stock-charts .recharts-wrapper').count()).toBeLessThan(10);
   await expect(page.locator('.stock-chart').first().locator('.recharts-line-curve')).toHaveAttribute('d', /M/);
+  for (const chart of await page.locator('.stock-chart').all()) {
+    await chart.scrollIntoViewIfNeeded();
+    await expect(chart.locator('.recharts-wrapper').first()).toBeVisible();
+  }
+  await expect(page.locator('.stock-charts .recharts-wrapper')).toHaveCount(10);
+  const research = page.locator('.stock-chart').filter({ has: page.getByRole('heading', { name: '研发费用与费用率', exact: true }) });
+  await expect(research.locator('.recharts-wrapper')).toHaveCount(2);
+  const investment = page.locator('.stock-chart').filter({ has: page.getByRole('heading', { name: '造血与长期资产支出', exact: true }) });
+  await investment.getByText('查看数据', { exact: true }).click();
+  await expect(investment.getByRole('cell', { name: '0.0025亿元', exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: '滚动一年', exact: true }).click();
   await expect(page).toHaveURL(/basis=ttm/);
   await expect.poll(() => queries.at(-1)?.get('basis')).toBe('ttm');
@@ -59,6 +72,10 @@ test('stock directory and company load without valuation; cards, charts, tables 
   await expect.poll(() => queries.at(-1)?.get('limit')).toBe('20');
   await page.getByRole('button', { name: '资产负债表', exact: true }).click();
   await expect.poll(() => queries.at(-1)?.get('view')).toBe('balance');
+  await page.getByRole('button', { name: '年度', exact: true }).click();
+  await expect.poll(() => queries.at(-1)?.get('limit')).toBe('5');
+  await expect(page.locator('.stock-chart').first().getByRole('application').first()).toContainText('2025年');
+  await expect(page.locator('.stock-chart').first().getByRole('application').first()).not.toContainText('25Q4');
   await expect(page.locator('.stock-sources')).toContainText('不是严格历史PIT');
   expect(unexpected).toEqual([]);
 });
@@ -68,6 +85,7 @@ test('stock publication change retries coherently; keyboard legend and mobile la
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/stock/SZSE:300866');
   await expect(page.locator('.stock-card')).toHaveCount(8);
+  await page.locator('.stock-chart').first().scrollIntoViewIfNeeded();
   const toggle = page.locator('.stock-chart').first().getByRole('button', { name: '营业收入', exact: true });
   await toggle.focus(); await page.keyboard.press('Enter');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');

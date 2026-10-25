@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { TooltipContentProps } from 'recharts';
@@ -18,13 +19,20 @@ function number(value: unknown): number | null {
   return Number.isFinite(result) ? result : null;
 }
 
+function displayNumber(value: number, digits: number) {
+  if (value !== 0 && Math.abs(value) < 10 ** -digits / 2) {
+    return Math.abs(value) < 1e-6 ? value.toExponential(2) : value.toLocaleString('zh-CN', { maximumSignificantDigits: 3 });
+  }
+  return value.toLocaleString('zh-CN', { maximumFractionDigits: digits });
+}
+
 function format(value: unknown, unit = 'CNY', compact = false): string {
   const amount = number(value);
   if (amount === null) return '—';
-  if (unit === 'fraction') return `${(amount * 100).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%`;
+  if (unit === 'fraction') return `${displayNumber(amount * 100, 2)}%`;
   const scale = unit === 'CNY' || unit === 'share' ? 1e8 : 1;
   const suffix = unit === 'share' ? '亿股' : unit === 'CNY' ? '亿元' : '';
-  return (amount / scale).toLocaleString('zh-CN', { maximumFractionDigits: compact ? 1 : 2 }) + suffix;
+  return displayNumber(amount / scale, compact ? 1 : 2) + suffix;
 }
 
 function quarterLabel(end: string) { return `${end.slice(2, 4)}Q${Math.ceil(Number(end.slice(5, 7)) / 3)}`; }
@@ -82,12 +90,30 @@ function Directory() {
   </div>;
 }
 
-function DataTable({ series, labels, caption }: { series: StockSeries[]; labels: Record<string, string>; caption: string }) {
+function DataTable({ series, labels, caption, annual = false }: { series: StockSeries[]; labels: Record<string, string>; caption: string; annual?: boolean }) {
   const periods = series[0]?.points.map(p => p.period_end).toReversed() ?? [];
   return <div className="stock-table-wrap" tabIndex={0} role="region" aria-label={caption}><table><caption>{caption} · 金额：亿元，股本：亿股</caption><thead><tr><th>项目</th>{periods.map(p => <th key={p}>{p}</th>)}</tr></thead><tbody>
-    {series.map(s => <tr key={s.metric_id}><th><Term termId={s.term_id ?? undefined}>{s.name}</Term><small>{BASIS[s.period_basis]}</small></th>{s.points.toReversed().map(p =>
+    {series.map(s => <tr key={s.metric_id}><th><Term termId={s.term_id ?? undefined}>{s.name}</Term><small>{s.period_basis === 'instant' ? BASIS.instant : annual ? BASIS.annual : BASIS[s.period_basis]}</small></th>{s.points.toReversed().map(p =>
       <td key={p.period_end} title={`${p.value === null ? '' : `原值：${p.value} ${s.unit}；`}${status(p, labels)}`} data-status={p.status}>{format(p.value, s.unit)}</td>)}</tr>)}
   </tbody></table></div>;
+}
+
+function DeferredFinancialContent({ children, height }: { children: ReactNode; height: number }) {
+  const element = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setVisible(true); observer.disconnect(); }
+    }, { rootMargin: '120px' });
+    if (element.current) observer.observe(element.current);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={element} style={{ minHeight: height }}>{visible ? children : <button type="button" onClick={() => setVisible(true)}>显示图表／数据</button>}</div>;
+}
+
+function ChartData({ series, labels, title, annual }: { series: StockSeries[]; labels: Record<string, string>; title: string; annual: boolean }) {
+  const [open, setOpen] = useState(false);
+  return <details onToggle={event => setOpen(event.currentTarget.open)}><summary>查看数据</summary>{open && <DataTable series={series} labels={labels} caption={title} annual={annual} />}</details>;
 }
 
 interface ChartRow { period: string; original: Record<string, StockPoint>; [key: string]: unknown }
@@ -101,30 +127,31 @@ function ChartTooltip({ active, payload, label, metrics, labels }: Partial<Toolt
   })}</div>;
 }
 
-function Plot({ series, type, sync, labels, height = 250 }: { series: StockSeries[]; type: 'bar' | 'line'; sync: string; labels: Record<string, string>; height?: number }) {
+function Plot({ series, type, sync, labels, height = 250, annual = false }: { series: StockSeries[]; type: 'bar' | 'line'; sync: string; labels: Record<string, string>; height?: number; annual?: boolean }) {
   const [hidden, setHidden] = useState<string[]>([]);
-  if (!series.length || !series.some(s => s.points.some(p => p.value !== null))) return <p className="stock-empty">当前口径暂无足够数据，缺项保留为空。</p>;
+  if (!series.length || !series.some(s => s.points.some(p => p.value !== null))) return <p className="stock-empty">当前无可绘制值；缺项或口径不适用原因见数据表。</p>;
   const data: ChartRow[] = series[0].points.map((p, index) => ({ period: p.period_end,
     original: Object.fromEntries(series.map(s => [s.metric_id, s.points[index]])),
     ...Object.fromEntries(series.map(s => [s.metric_id, number(s.points[index]?.value)])) }));
+  const colors = series.map((s, i) => s.metric_id === 'operating_cash_flow' ? '#118477' : s.metric_id === 'capital_expenditure_cash' ? '#b56a27' : COLORS[i % COLORS.length]);
   const common = { data, syncId: sync, syncMethod: 'value' as const, margin: { top: 10, right: 12, bottom: 8, left: 0 }, accessibilityLayer: true };
-  const axes = <><CartesianGrid stroke="#e7edf3" strokeDasharray="3 3" vertical={false} /><XAxis dataKey="period" tickFormatter={quarterLabel} tick={{ fontSize: 11 }} minTickGap={12} />
+  const axes = <><CartesianGrid stroke="#e7edf3" strokeDasharray="3 3" vertical={false} /><XAxis dataKey="period" tickFormatter={annual ? end => String(end).slice(0, 4) + '年' : quarterLabel} tick={{ fontSize: 11 }} minTickGap={12} />
     <YAxis width={62} tick={{ fontSize: 11 }} tickFormatter={v => format(v, series[0].unit, true)} domain={type === 'bar' ? [min => Math.min(0, min), max => Math.max(0, max)] : ['auto', 'auto']} />
     <Tooltip content={<ChartTooltip metrics={series.filter(s => !hidden.includes(s.metric_id))} labels={labels} />} />
     <ReferenceLine y={0} stroke="#8fa2b3" /></>;
-  return <><div className="stock-legend" role="group" aria-label="显示图表序列">{series.map((s, i) => <button key={s.metric_id} type="button" aria-pressed={!hidden.includes(s.metric_id)} style={{ color: COLORS[i % COLORS.length] }} onClick={() => setHidden(hidden.includes(s.metric_id) ? hidden.filter(id => id !== s.metric_id) : [...hidden, s.metric_id])}>{s.name}</button>)}</div><ResponsiveContainer width="100%" height={height} minWidth={0}>{type === 'bar' ? <BarChart {...common}>{axes}
-    {series.map((s, i) => <Bar key={s.metric_id} dataKey={s.metric_id} name={s.name} fill={COLORS[i % COLORS.length]} hide={hidden.includes(s.metric_id)} maxBarSize={25} isAnimationActive={false} />)}
-  </BarChart> : <LineChart {...common}>{axes}{series.map((s, i) => <Line key={s.metric_id} dataKey={s.metric_id} name={s.name} stroke={COLORS[i % COLORS.length]} hide={hidden.includes(s.metric_id)} type="linear" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />)}</LineChart>}</ResponsiveContainer></>;
+  return <><div className="stock-legend" role="group" aria-label="显示图表序列">{series.map((s, i) => <button key={s.metric_id} type="button" aria-pressed={!hidden.includes(s.metric_id)} style={{ color: colors[i] }} onClick={() => setHidden(hidden.includes(s.metric_id) ? hidden.filter(id => id !== s.metric_id) : [...hidden, s.metric_id])}>{s.name}</button>)}</div><ResponsiveContainer width="100%" height={height} minWidth={0}>{type === 'bar' ? <BarChart {...common}>{axes}
+    {series.map((s, i) => <Bar key={s.metric_id} dataKey={s.metric_id} name={s.name} fill={colors[i]} hide={hidden.includes(s.metric_id)} maxBarSize={25} isAnimationActive={false} />)}
+  </BarChart> : <LineChart {...common}>{axes}{series.map((s, i) => <Line key={s.metric_id} dataKey={s.metric_id} name={s.name} stroke={colors[i]} hide={hidden.includes(s.metric_id)} type="linear" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />)}</LineChart>}</ResponsiveContainer></>;
 }
 
-function Charts({ data }: { data: StockFinancials }) {
+const Charts = memo(function Charts({ data }: { data: StockFinancials }) {
   const select = (ids: string[]) => ids.map(id => data.series.find(s => s.metric_id === id)).filter((s): s is StockSeries => Boolean(s));
   const charts: { title: string; note: string; ids: string[]; type: 'bar' | 'line' }[] = [
     { title: '营业收入与同比', note: '收入与同比各用自己的坐标轴，保持同一报告期。', ids: ['revenue'], type: 'bar' },
     { title: '归母与扣非利润', note: '观察经常经营和特殊损益，不将重叠的利润相加。', ids: ['net_income_parent', 'adjusted_net_income'], type: 'bar' },
     { title: '利润率的三个层次', note: '净利率使用来源报表整体净利润；不是归母净利率。', ids: ['gross_margin', 'operating_margin', 'net_margin'], type: 'line' },
     { title: '净利润与经营现金流', note: '使用来源报表整体净利润，区分利润确认与现金收付。', ids: ['net_income', 'operating_cash_flow'], type: 'bar' },
-    { title: '研发费用', note: '利润表费用化研发，不等于研发总投入。费用率见概览卡。', ids: ['research_and_development_expense'], type: 'bar' },
+    { title: '研发费用与费用率', note: '利润表费用化研发，不等于研发总投入；费用率使用同期间营业收入。', ids: ['research_and_development_expense'], type: 'bar' },
     { title: '造血与长期资产支出', note: '经营现金流与购建长期资产付现；二者之差不是FCFF。', ids: ['operating_cash_flow', 'capital_expenditure_cash'], type: 'bar' },
     { title: '资产、负债与权益', note: '均为期末余额，不随流量开关变成累计或TTM。', ids: ['total_assets', 'total_liabilities', 'total_equity'], type: 'line' },
     { title: '经营资金占用', note: '期末应收、存货与合同负债，不代表完整非现金营运资本。', ids: ['accounts_receivable', 'inventories', 'contract_liabilities'], type: 'line' },
@@ -134,13 +161,14 @@ function Charts({ data }: { data: StockFinancials }) {
     const series = select(chart.ids);
     const revenue = chart.ids[0] === 'revenue' ? series[0] : undefined;
     const growth = revenue ? { ...revenue, metric_id: 'revenue_yoy', name: '营业收入同比', unit: 'fraction', points: revenue.points.map(p => ({ ...p, value: p.yoy, status: p.comparison_status ?? 'missing_component' })) } : undefined;
-    return <section className="stock-chart" key={chart.title} aria-label={chart.title}><header><h3>{chart.title}</h3><small>{BASIS[series[0]?.period_basis ?? data.basis]} · {series[0]?.unit === 'fraction' ? '%' : '亿元'}</small></header>
-      <Plot series={series} type={chart.type} sync={sync} labels={data.status_labels} />
-      {growth && <Plot series={[growth]} type="line" sync={sync} labels={data.status_labels} height={145} />}
-      <p>{chart.note}</p><details><summary>查看数据</summary><DataTable series={growth ? [...series, growth] : series} labels={data.status_labels} caption={chart.title} /></details>
+    const secondary = growth ?? (chart.ids[0] === 'research_and_development_expense' ? select(['research_expense_ratio'])[0] : undefined);
+    return <section className="stock-chart" key={chart.title} aria-label={chart.title}><header><h3>{chart.title}</h3><small>{series[0]?.period_basis === 'instant' ? BASIS.instant : BASIS[data.basis]} · {series[0]?.unit === 'fraction' ? '%' : '亿元'}</small></header>
+      <DeferredFinancialContent height={secondary ? 448 : 277}><Plot series={series} type={chart.type} sync={sync} labels={data.status_labels} annual={data.basis === 'annual'} />
+        {secondary && <Plot series={[secondary]} type="line" sync={sync} labels={data.status_labels} height={145} annual={data.basis === 'annual'} />}</DeferredFinancialContent>
+      <p>{chart.note}</p><ChartData series={secondary ? [...series, secondary] : series} labels={data.status_labels} title={chart.title} annual={data.basis === 'annual'} />
     </section>;
   })}</div>;
-}
+});
 
 function Company({ ticker }: { ticker: string }) {
   const navigate = useNavigate();
@@ -151,7 +179,8 @@ function Company({ ticker }: { ticker: string }) {
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([ticker, basis, limit, tab, attempt]);
   const [result, setResult] = useState<{ key: string; detail?: StockDetail; overview?: StockFinancials; table?: StockFinancials; error?: string }>();
-  const current = result?.key === key ? result : undefined;
+  const current = result;
+  const pending = result?.key !== key;
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -184,23 +213,24 @@ function Company({ ticker }: { ticker: string }) {
       <header className="stock-company-header"><div><p className="stock-eyebrow">ALPHALAKE · FINANCIALS</p><h1>{co.name} <small>{co.ticker}</small></h1><p>申万：{co.industry ?? '未关联'}{co.financial ? ' · 金融企业，仅作事实阅读' : ''}</p>
         <p>最新正式报告期：<strong>{reportLabel(co.latest_report_period)}</strong> · {STATE[co.financial_status] ?? co.financial_status}</p></div>
         <div className="stock-price"><span>未复权收盘价</span><strong>{co.stock_price === null ? '—' : `${number(co.stock_price)?.toFixed(2)}元`}</strong><small>交易日 {co.quote_date ?? '未知'}</small></div></header>
-      <div className="stock-toolbar"><div role="group" aria-label="期间口径">{['quarter', 'ytd', 'ttm', 'annual'].map(b => <button key={b} aria-pressed={basis === b} onClick={() => update('basis', b)}>{BASIS[b]}</button>)}</div>
+      <div className="stock-toolbar"><div role="group" aria-label="期间口径">{['quarter', 'ytd', 'ttm', 'annual'].map(b => <button key={b} aria-pressed={overview.basis === b} onClick={() => update('basis', b)}>{BASIS[b]}</button>)}</div>
         {basis !== 'annual' && <div role="group" aria-label="历史窗口">{[12, 20].map(w => <button key={w} aria-pressed={limit === w} onClick={() => update('window', String(w))}>近{w}季</button>)}</div>}
-        <span>当前流量：{overview.periods.at(-1)?.label ?? '无数据'} · {BASIS[basis]}</span></div>
+        <span>当前流量：{overview.periods.at(-1)?.label ?? '无数据'} · {BASIS[overview.basis]}</span></div>
+      {pending && <p role="status" className="stock-muted">正在更新口径，当前仍显示上一批完整数据…</p>}
       <div className="stock-cards">{CARDS.map(id => {
         const series = overview.cards.find(s => s.metric_id === id);
         const p = series?.points.at(-1);
         const ratio = series?.unit === 'fraction';
         return <section className="stock-card" key={id}><h2><Term termId={series?.term_id ?? undefined}>{series?.name ?? id}</Term></h2>
           <strong title={p?.value === null ? status(p, overview.status_labels) : `原值 ${p?.value ?? '未知'} ${series?.unit}`}>{format(p?.value, series?.unit)}</strong>
-          <span>{BASIS[series?.period_basis ?? basis]} · {p?.period_end ?? '未知'}</span>
-          <small>{p?.yoy !== null && p?.yoy !== undefined ? ratio ? `同比变化 ${(Number(p.yoy) * 100).toFixed(2)}个百分点` : `同比 ${format(p.yoy, 'fraction')}` : p?.comparison_status === 'incomparable_base' ? `上期非正；同比变化 ${format(p.change, series?.unit)}` : '同比：缺可比组成'}</small>
+          <span>{series?.period_basis === 'instant' ? BASIS.instant : BASIS[overview.basis]} · {p?.period_end ?? '未知'}</span>
+          <small>{p?.yoy !== null && p?.yoy !== undefined ? ratio ? `同比变化 ${displayNumber(Number(p.yoy) * 100, 2)}个百分点` : `同比 ${format(p.yoy, 'fraction')}` : p?.comparison_status === 'incomparable_base' ? `上期非正；同比变化 ${format(p.change, series?.unit)}` : '同比：缺可比组成'}</small>
           {p && <small className={p.warning ? 'stock-warning' : ''}>{status(p, overview.status_labels)}</small>}
         </section>;
       })}</div>
-      <Charts key={`${ticker}-${basis}-${limit}`} data={overview} />
-      <section className="stock-statements"><h2>三表核心项目</h2><div className="stock-toolbar" role="group" aria-label="财务报表">{[['income', '利润表'], ['balance', '资产负债表'], ['cashflow', '现金流量表']].map(([id, name]) => <button key={id} aria-pressed={tab === id} onClick={() => update('tab', id)}>{name}</button>)}</div>
-        {current?.table && <DataTable series={current.table.series} labels={current.table.status_labels} caption={`${co.name} · ${BASIS[basis]} · 核心项目`} />}
+      <Charts key={`${ticker}-${overview.basis}-${overview.periods.length}`} data={overview} />
+      <section className="stock-statements" aria-busy={pending}><h2>三表核心项目</h2><div className="stock-toolbar" role="group" aria-label="财务报表">{[['income', '利润表'], ['balance', '资产负债表'], ['cashflow', '现金流量表']].map(([id, name]) => <button key={id} aria-pressed={current.table?.view === id} onClick={() => update('tab', id)}>{name}</button>)}</div>
+        {current?.table && <DeferredFinancialContent height={400}><DataTable series={current.table.series} labels={current.table.status_labels} caption={`${co.name} · ${BASIS[current.table.basis]} · 核心项目`} annual={current.table.basis === 'annual'} /></DeferredFinancialContent>}
       </section>
       <section className="stock-sources"><h2>数据与口径</h2><p>来源：TDX标准财务；金额为元、页面按亿元显示。单季优先使用合格直接值，否则以完整累计差分；TTM＝本期累计＋上年全年−上年同期累计。期末余额不做流量转换。</p>
         <p>报表范围：来源默认，未经全市场逐公司PDF认证。当前取得版本，不是严格历史PIT。图表空档与真实零分别保留，预告不当实绩；股本 {format(co.total_shares, 'share')}，基期 {co.share_date ?? '未知'}。</p>
