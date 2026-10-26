@@ -75,7 +75,17 @@ func ValidateGuidanceScope(ctx context.Context, db *sql.DB, scope []string, at t
 			return err
 		}
 		if id == 0 {
-			return fmt.Errorf("scope ticker has no unique temporal identity: %s", ticker)
+			// 源标识关闭不删除既有范围；公告本身仍按其日期严格解析身份。
+			prefix, _ := filingExchangePrefix(mic)
+			known := map[int64]bool{}
+			for _, x := range ids[parts[1]] {
+				if x.symbol == prefix+parts[1] && (!x.from.Valid || !dateUTC(at).Before(x.from.Time)) {
+					known[x.id] = true
+				}
+			}
+			if len(known) != 1 {
+				return fmt.Errorf("scope ticker has no unique known identity: %s", ticker)
+			}
 		}
 	}
 	return nil

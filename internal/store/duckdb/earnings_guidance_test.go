@@ -3,7 +3,70 @@ package duckdb
 import (
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/yinhm/alphalake/internal/domain"
 )
+
+func TestGuidanceScopeRetainsClosedIdentifierWithoutAssigningNewAnnouncements(t *testing.T) {
+	db, err := OpenInitialized(t.Context(), filepath.Join(t.TempDir(), "guidance.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	id, err := UpsertInstrument(t.Context(), db,
+		domain.InstrumentRef{Type: domain.InstrumentEquity, ExchangeMIC: "XSHE", Currency: "CNY", Name: "历史身份测试"},
+		domain.Identifier{Provider: "tdx", Type: "symbol", Value: "sz000016"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC)
+	if err = ValidateGuidanceScope(t.Context(), db, []string{"SZSE:000016"}, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`UPDATE core.instrument_identifier SET valid_to='2026-10-25' WHERE instrument_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err = ValidateGuidanceScope(t.Context(), db, []string{"SZSE:000016"}, at); err != nil {
+		t.Fatal("closed source identifier blocked the retained scope:", err)
+	}
+	observations := []domain.EarningsGuidance{
+		{ProviderCode: "000016", ExchangeMIC: "XSHE", AnnouncementDate: "2026-10-24"},
+		{ProviderCode: "000016", ExchangeMIC: "XSHE", AnnouncementDate: "2026-10-26"},
+	}
+	if err = ResolveGuidanceIdentities(t.Context(), db, observations, at); err != nil {
+		t.Fatal(err)
+	}
+	if observations[0].InstrumentID == nil || *observations[0].InstrumentID != id || observations[1].InstrumentID != nil || observations[1].IdentityStatus != "pending" {
+		t.Fatal("scope validation changed announcement identity boundaries:", observations)
+	}
+	for _, scope := range [][]string{{"SHSE:000016"}, {"SZSE:000017"}, {"SZSE:000016", "SZSE:000016"}} {
+		if err = ValidateGuidanceScope(t.Context(), db, scope, at); err == nil {
+			t.Fatal("invalid or unknown scope accepted:", scope)
+		}
+	}
+	if _, err = db.Exec(`UPDATE core.instrument_identifier SET valid_from='2026-10-27',valid_to=NULL WHERE instrument_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err = ValidateGuidanceScope(t.Context(), db, []string{"SZSE:000016"}, at); err == nil {
+		t.Fatal("future identity accepted")
+	}
+	other, err := UpsertInstrument(t.Context(), db,
+		domain.InstrumentRef{Type: domain.InstrumentEquity, ExchangeMIC: "XSHE", Currency: "CNY", Name: "另一历史身份"},
+		domain.Identifier{Provider: "tdx", Type: "symbol", Value: "sz000018"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`UPDATE core.instrument_identifier SET valid_from='2026-01-01',valid_to='2026-10-25' WHERE instrument_id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`UPDATE core.instrument_identifier SET identifier_value='sz000016',valid_from='2025-01-01',valid_to='2026-01-01' WHERE instrument_id=?`, other); err != nil {
+		t.Fatal(err)
+	}
+	if err = ValidateGuidanceScope(t.Context(), db, []string{"SZSE:000016"}, at); err == nil {
+		t.Fatal("ambiguous historical identity accepted")
+	}
+}
 
 func TestUpgradeEarningsGuidancePreservesFinancialFacts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "upgrade.duckdb")
