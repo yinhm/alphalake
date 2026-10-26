@@ -1,0 +1,126 @@
+{
+  "purpose": "current_adapter_contract_evidence_with_reviewed_margin_fix",
+  "recorded_at": "2026-10-26T07:55:44.652390+00:00",
+  "source_changes": {
+    "revision": "586677c2ecb0ddb886fe82dc64490e6a5f7159c2",
+    "added_zero_facts": 20,
+    "missing_to_zero_windows": 3,
+    "existing_fact_changes": 0,
+    "hashes": {
+      "facts.csv": {
+        "previous": "681bc21d3324b438173a2c776a976e0262edd1a2520f31201cec4336d3314c17",
+        "current": "1cb8ffd2dec29bddb30510c14295ec8c3ef4dc45adb6ebb8d569c2fa31c97814"
+      },
+      "windows.csv": {
+        "previous": "006fa8518d106cd1f642f870f3a8fd7ac56432e6448a82593ce8164210db326e",
+        "current": "39ab145ddf4c0f1f10e7f4b2c274c2858159f850897ac76cec78c187dca8e8da"
+      }
+    }
+  },
+  "method_change": {
+    "revision": "f85cf50",
+    "ledger": "E32",
+    "previous": "year1=start; years2..5=start+(target-start)*year/5",
+    "current": "years1..5=start+(target-start)*(year-1)/4",
+    "changes": [
+      {
+        "company": "anker",
+        "scenario": "central",
+        "operating_value_before": 52401.10819758242,
+        "operating_value_after": 52350.83333149692,
+        "per_share_before": 101.64374605804052,
+        "per_share_after": 101.55092620503324
+      },
+      {
+        "company": "moutai",
+        "scenario": "cautious",
+        "operating_value_before": 800365.2582005076,
+        "operating_value_after": 801715.3971819906,
+        "per_share_before": 733.7874568503961,
+        "per_share_after": 734.8275338857716
+      },
+      {
+        "company": "moutai",
+        "scenario": "central",
+        "operating_value_before": 1468623.8547433538,
+        "operating_value_after": 1468462.9501544407,
+        "per_share_before": 1269.019864567976,
+        "per_share_after": 1268.8949594766373
+      },
+      {
+        "company": "moutai",
+        "scenario": "expansive",
+        "operating_value_before": 2244723.7694386374,
+        "operating_value_after": 2243427.3915923075,
+        "per_share_before": 1888.8165157077221,
+        "per_share_after": 1887.8025045498127
+      }
+    ]
+  },
+  "contract_default_changes": {
+    "revision": "3014df4",
+    "requires_has_convertible": false,
+    "convertible_debt": {
+      "book_value": {
+        "previous": 0.0,
+        "current": null
+      },
+      "interest_expense": {
+        "previous": 0.0,
+        "current": null
+      }
+    }
+  },
+  "contract_additions": {
+    "financials": {
+      "consolidated_book_equity": null
+    },
+    "valuation_assumptions": {
+      "annual_sales_to_capital": null,
+      "research_tax": null,
+      "debt_tax_shield": null,
+      "annual_net_reinvestment": null
+    },
+    "convertible_debt": {
+      "face_value": 0.0,
+      "annual_coupon": null,
+      "coupon_frequency": 1,
+      "cashflows": [],
+      "discount_rate": null,
+      "conversion_shares": 0.0
+    },
+    "inputs": {
+      "historical_research_expenses": {}
+    },
+    "industry_data": {
+      "pretax_lease_research_adjusted_operating_margin": null,
+      "aftertax_lease_research_adjusted_operating_margin": null
+    }
+  },
+  "records": [
+    {
+      "source": "internal/ingest/testdata/anker-agent-adapter-2026/request.json",
+      "source_sha256": "0fbcddbd488387499e214ff34dd48584d1fe4a5545dbd777d020f4b5f1028a5f",
+      "file": "anker/request.json",
+      "sha256": "a96729cde5779a07afd0f3ca704b63ed32b63a80ca687ed04ab41105722ca8d7"
+    },
+    {
+      "source": "internal/ingest/testdata/anker-agent-adapter-2026/result.json",
+      "source_sha256": "640b79c2994e0bbace68034d81c92519c0305d12c78a959b03069e80309173f0",
+      "file": "anker/result.json",
+      "sha256": "d34bc9814d8dabaae71f6b16e0140f5d8c8f219587a4ef2acc350e52bdeb4665"
+    },
+    {
+      "source": "internal/ingest/testdata/moutai-agent-adapter-2026/requests.json",
+      "source_sha256": "a05944d3e0c09353adae6ae75fa41975ae9c2b79f52cf06944f73eeff2452564",
+      "file": "moutai/requests.json",
+      "sha256": "d4c532748797ff896640a589eac9cf12d1bbad0027a6816627b331504b4bdbea"
+    },
+    {
+      "source": "internal/ingest/testdata/moutai-agent-adapter-2026/result.json",
+      "source_sha256": "151a3f7bdef58549d9c96d69d69435150f548b1964612872712069a62a982b79",
+      "file": "moutai/result.json",
+      "sha256": "d3e234e27b9b471be7cadacebb4d1fb74207e6e74a0a180fbb9c780283a97274"
+    }
+  ]
+}

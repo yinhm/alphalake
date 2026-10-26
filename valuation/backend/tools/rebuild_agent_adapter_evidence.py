@@ -20,6 +20,25 @@ SOURCE_HASHES = {
         '006fa8518d106cd1f642f870f3a8fd7ac56432e6448a82593ce8164210db326e',
         '39ab145ddf4c0f1f10e7f4b2c274c2858159f850897ac76cec78c187dca8e8da'),
 }
+ASSUMPTION_ADDITIONS = {
+    'annual_sales_to_capital': None,
+    'research_tax': None,
+    'debt_tax_shield': None,
+    'annual_net_reinvestment': None,
+}
+CONVERTIBLE_ADDITIONS = {
+    'face_value': 0.0,
+    'annual_coupon': None,
+    'coupon_frequency': 1,
+    'cashflows': [],
+    'discount_rate': None,
+    'conversion_shares': 0.0,
+}
+CONVERTIBLE_DEFAULT_CHANGES = {
+    'book_value': {'previous': 0.0, 'current': None},
+    'interest_expense': {'previous': 0.0, 'current': None},
+}
+MARGIN_CHANGE_REVISION = 'f85cf50'
 
 
 def digest(raw):
@@ -107,7 +126,15 @@ def rebuild_request(frozen):
     current = deepcopy(frozen)
     inputs = current['inputs']
     add_fields(inputs['prepared_ttm']['financials'], {'consolidated_book_equity': None})
-    add_fields(inputs['valuation_assumptions'], {'annual_sales_to_capital': None})
+    add_fields(inputs['valuation_assumptions'], ASSUMPTION_ADDITIONS)
+    choices = inputs['methodology_choices']
+    convertible = choices['convertible_debt']
+    if choices['has_convertible'] is not False or any(
+            convertible[name] != change['previous'] for name, change in CONVERTIBLE_DEFAULT_CHANGES.items()):
+        raise ValueError('only disabled convertible defaults may be migrated')
+    for name, change in CONVERTIBLE_DEFAULT_CHANGES.items():
+        convertible[name] = change['current']
+    add_fields(convertible, CONVERTIBLE_ADDITIONS)
     add_fields(inputs, {'historical_research_expenses': {}})
     add_fields(inputs['industry_data'], {
         'pretax_lease_research_adjusted_operating_margin': None,
@@ -117,12 +144,54 @@ def rebuild_request(frozen):
     return current
 
 
+def rebuild_margin_result(result, request, company, scenario):
+    """只迁移已批准E32的第2至4年利润率，独立复算现金流及原实验股权桥。"""
+    inputs = request['inputs']
+    assumptions = inputs['valuation_assumptions']
+    start = assumptions['operating_margin_next_year']
+    target = assumptions['target_operating_margin']
+    if (assumptions['projection_years'], assumptions['margin_convergence_year']) != (10, 5):
+        raise ValueError('unreviewed adapter forecast horizon')
+    tax = inputs['macro_inputs']['tax_rate_effective']
+    for row in result['forecast']:
+        year = row['year']
+        row['margin'] = start + (target - start) * min((year - 1) / 4, 1)
+        row['fcff'] = row['revenue'] * row['margin'] * (1 - row.get('tax', tax)) - row['reinvestment']
+    growth = assumptions['growth_perpetuity_rate']
+    wacc = assumptions['cost_of_capital_stable_override']
+    roic = assumptions['roic_stable_override']
+    tax = inputs['macro_inputs']['tax_rate_marginal']
+    terminal = result['forecast'][-1]['revenue'] * (1 + growth) * target * (1 - tax)
+    terminal_value = terminal * (1 - growth / roic) / (wacc - growth)
+    enterprise = sum(r['fcff'] / (1 + wacc) ** r['year'] for r in result['forecast']) + terminal_value / (1 + wacc) ** 10
+    code = '300866' if company == 'anker' else '600519'
+    with (CHAIN / (code + '-equity-bridge.csv')).open() as source:
+        bridge = {r['item']: float(r['value']) / 1e6 for r in csv.DictReader(source) if r['scenario'] == scenario}
+    if company == 'anker':
+        with (CHAIN / 'inputs.csv').open() as source:
+            values = {r['item']: float(r['value']) / 1e6 for r in csv.DictReader(source) if r['code'] == code}
+        equity = enterprise + sum(v for k, v in bridge.items() if k != 'operating_enterprise_value')
+        shares = values['shares'] * 1.01
+        price = min(equity / shares, (equity + values['convertible_debt'] + values['convertible_equity_book']) /
+                    (shares + values['convertible_face'] / (values['conversion_price'] * 1e6)))
+        value_key, price_key = 'target_operating_value', 'target_forecast_with_alphalake_bridge_per_share'
+    else:
+        minority = result['operating_minority_fraction']
+        fixed = sum(v for k, v in bridge.items() if k not in ('liquor_enterprise_proxy', 'operating_minority_proxy'))
+        price = (enterprise * (1 - minority) + fixed) / inputs['prepared_ttm']['financials']['shares_outstanding']
+        value_key, price_key = 'target_enterprise', 'target_forecast_with_original_policy_bridge'
+    change = dict(company=company, scenario=scenario, operating_value_before=result[value_key],
+                  operating_value_after=enterprise, per_share_before=result[price_key], per_share_after=price)
+    result[value_key], result[price_key] = enterprise, price
+    return change
+
+
 def rebuild(output, recorded_at):
-    """只迁移列明的空契约字段和已审核来源哈希，全部数值/警告/缺项保持原值。"""
+    """只迁移列明空字段、来源哈希及E32修复，保留旧证据并列出数值影响。"""
     if datetime.fromisoformat(recorded_at).utcoffset() is None:
         raise ValueError('aware reconstruction time required')
     source_changes = verify_source_changes()
-    records, files = [], {}
+    records, files, margin_changes = [], {}, []
     for company in ('anker', 'moutai'):
         source = Path('internal/ingest/testdata') / f'{company}-agent-adapter-2026'
         request_name = 'request.json' if company == 'anker' else 'requests.json'
@@ -132,25 +201,37 @@ def rebuild(output, recorded_at):
             current = deepcopy(frozen)
             if filename == 'request.json':
                 current = rebuild_request(frozen)
+                requests = {'central': current}
             elif filename == 'requests.json':
                 for row in current:
                     row['request'] = rebuild_request(row['request'])
+                requests = {row['scenario']: row['request'] for row in current}
             else:
                 current['source_sha256'] = rebind_sources(frozen['source_sha256'])
                 if company == 'anker':
                     add_fields(current['prepared_base'], {'consolidated_book_equity': None})
                     current['prepared_base'] = validated_dump(RawFinancials, current['prepared_base'])
-                    add_fields(current['assumptions'], {'annual_sales_to_capital': None})
+                    add_fields(current['assumptions'], ASSUMPTION_ADDITIONS)
                     current['assumptions'] = validated_dump(ValuationAssumptions, current['assumptions'])
+                    margin_changes.append(rebuild_margin_result(current, requests['central'], company, 'central'))
+                else:
+                    for row in current['scenarios']:
+                        margin_changes.append(rebuild_margin_result(row, requests[row['scenario']], company, row['scenario']))
             relative = Path(company) / filename
             body = encode(current)
             files[relative] = body
             records.append(dict(source=(source / filename).as_posix(), source_sha256=digest(raw),
                                 file=relative.as_posix(), sha256=digest(body)))
-    receipt = dict(purpose='current_adapter_contract_evidence_preserving_frozen_numeric_results',
+    receipt = dict(purpose='current_adapter_contract_evidence_with_reviewed_margin_fix',
                    recorded_at=recorded_at, source_changes=source_changes,
+                   method_change=dict(revision=MARGIN_CHANGE_REVISION, ledger='E32',
+                       previous='year1=start; years2..5=start+(target-start)*year/5',
+                       current='years1..5=start+(target-start)*(year-1)/4', changes=margin_changes),
+                   contract_default_changes=dict(revision='3014df4', requires_has_convertible=False,
+                       convertible_debt=CONVERTIBLE_DEFAULT_CHANGES),
                    contract_additions={'financials': {'consolidated_book_equity': None},
-                       'valuation_assumptions': {'annual_sales_to_capital': None},
+                       'valuation_assumptions': ASSUMPTION_ADDITIONS,
+                       'convertible_debt': CONVERTIBLE_ADDITIONS,
                        'inputs': {'historical_research_expenses': {}},
                        'industry_data': {'pretax_lease_research_adjusted_operating_margin': None,
                            'aftertax_lease_research_adjusted_operating_margin': None}},

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parents[3]
 CHAIN = ROOT.parent / 'valuation-chain-2026'
 TARGET = REPO / 'valuation'
-CURRENT = TARGET / 'research/agent-adapters-current-contract-20260930/anker'
+CURRENT = TARGET / 'research/agent-adapters-current-contract-20261026/anker'
 
 
 def rows(path):
@@ -140,7 +140,7 @@ def main():
     for year in range(1, 11):
         growth = .12 if year <= 5 else .12 - .09 * (year - 5) / 5
         next_rev = rev * (1 + growth)
-        margin = base_margin if year == 1 else base_margin + (.10 - base_margin) * min(year / 5, 1)
+        margin = base_margin + (.10 - base_margin) * min((year - 1) / 4, 1)
         tax = .20 if year <= 5 else .20 + .01 * (year - 5)
         reinvestment = (next_rev - rev) / 3
         fcff = next_rev * margin * (1 - tax) - reinvestment

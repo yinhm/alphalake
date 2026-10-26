@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parents[3]
 CHAIN = ROOT.parent / 'valuation-chain-2026'
 TARGET = REPO / 'valuation'
-CURRENT = TARGET / 'research/agent-adapters-current-contract-20260930/moutai'
+CURRENT = TARGET / 'research/agent-adapters-current-contract-20261026/moutai'
 REVISION = '7ce156a7c6d568d41f480919d84b998bee599d54'
 
 
@@ -102,7 +102,7 @@ def main():
             g = growth if year <= 5 else growth + (s['terminal_growth'] - growth) * (year - 5) / 5
             revenue = rev * (1 + g)
             margin0 = raw.ebit / raw.revenues
-            margin = margin0 if year == 1 else margin0 + (s['margin'] - margin0) * min(year / 5, 1)
+            margin = margin0 + (s['margin'] - margin0) * min((year - 1) / 4, 1)
             reinvestment = (revenue - rev) * capital_ratio
             fcff = revenue * margin * (1 - s['tax_rate']) - reinvestment
             for a, b in [(report.dcf.revenue_projections[year-1], revenue),
