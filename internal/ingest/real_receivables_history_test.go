@@ -33,7 +33,7 @@ func TestRealAnkerReceivablesHistory(t *testing.T) {
 	db, err := duckstore.Open(ctx, path)
 	check(err)
 	defer func() { db.Close() }()
-	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE source='tdx' AND provider_field='FN13'`)
+	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE source='tdx' AND provider_field='FN13' AND valid_to IS NULL`)
 	check(err)
 	_, err = MaterializeProviderFundamentals(ctx, db, "tdx")
 	check(err)
@@ -62,14 +62,14 @@ func TestRealAnkerReceivablesHistory(t *testing.T) {
 			t.Fatalf("PIT %s: %d", delta, n)
 		}
 	}
-	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE source='tdx' AND provider_field='FN13'`)
+	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE source='tdx' AND provider_field='FN13' AND valid_to IS NULL`)
 	check(err)
 	removed, err := MaterializeProviderFundamentals(ctx, db, "tdx")
 	check(err)
 	if removed.Removed != 1 {
 		t.Fatalf("revoked mapping %+v", removed)
 	}
-	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET valid_from=DATE '2024-12-31' WHERE source='tdx' AND provider_field='FN13'`)
+	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET valid_from=DATE '2024-12-31' WHERE source='tdx' AND provider_field='FN13' AND valid_to IS NULL`)
 	check(err)
 	restored, err := MaterializeProviderFundamentals(ctx, db, "tdx")
 	check(err)

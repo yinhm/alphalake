@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -48,7 +49,7 @@ func TestMarketCapitalArchiveReplay(t *testing.T) {
 			calls++
 			b := raw
 			if bad {
-				b = []byte("bad PDF")
+				b = []byte("%PDF-1.7\ninvalid PDF body")
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(b)), Header: make(http.Header)}, nil
 		})}
@@ -59,9 +60,10 @@ func TestMarketCapitalArchiveReplay(t *testing.T) {
 		}
 		shareIDs[tc.code] = out.ReleaseID
 		bad = true
-		failed, e := SyncShareClasses(ctx, db, dir, tc.code, opts)
-		if e == nil || failed.ReleaseID != 0 {
-			t.Fatal("bad PDF published", failed)
+		// 独立空归档确保坏响应真正进入解析器，不复用上一轮健康PDF。
+		failed, e := SyncShareClasses(ctx, db, t.TempDir(), tc.code, opts)
+		if e == nil || !strings.Contains(e.Error(), "reference parser:") || failed.ReleaseID != 0 || calls != 2 {
+			t.Fatal("bad PDF did not reach parser rejection", failed, e, calls)
 		}
 		opts.Offline = true
 		again, e := SyncShareClasses(ctx, db, dir, tc.code, opts)
@@ -93,7 +95,7 @@ func TestMarketCapitalArchiveReplay(t *testing.T) {
 			calls++
 			b := body
 			if bad {
-				b = []byte("bad PDF")
+				b = []byte("%PDF-1.7\ninvalid PDF body")
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(b)), Header: make(http.Header)}, nil
 		})}}
@@ -103,8 +105,9 @@ func TestMarketCapitalArchiveReplay(t *testing.T) {
 		}
 		fundingIDs = append(fundingIDs, result.ReleaseID)
 		bad = true
-		if _, err = SyncEquityProceeds(ctx, db, dir, event, options); err == nil {
-			t.Fatal("bad proceeds PDF accepted")
+		failed, err := SyncEquityProceeds(ctx, db, t.TempDir(), event, options)
+		if err == nil || !strings.Contains(err.Error(), "reference parser:") || failed.ReleaseID != 0 || calls != 2 {
+			t.Fatal("bad proceeds PDF did not reach parser rejection", failed, err, calls)
 		}
 		options.Offline = true
 		replay, err := SyncEquityProceeds(ctx, db, dir, event, options)

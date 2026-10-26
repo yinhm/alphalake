@@ -72,13 +72,13 @@ func TestRealAnkerCashHistory(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	copyFinancialTestArchives(t, db, filepath.Dir(base), output)
 	t.Setenv("ALPHALAKE_WORKSPACE", output)
-	// 显式收窄审核范围，验证未审核历史被拒绝及恢复后的物化。
+	// 只收窄未结束的审核版本；历史映射保留原生效区间，避免同日主键冲突。
 	check(duckstore.Initialize(ctx, db))
-	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE source='tdx' AND provider_field='FN114'`)
+	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE source='tdx' AND provider_field='FN114' AND valid_to IS NULL`)
 	check(err)
 	var schema int
 	check(db.QueryRowContext(ctx, `SELECT max(version) FROM meta.schema_version`).Scan(&schema))
-	_, err = db.ExecContext(ctx, `CREATE TEMP TABLE cash_before AS SELECT * FROM fundamental.financial_observations(NULL,NULL,NULL,NULL); CREATE TEMP TABLE cash_catalog_before AS SELECT * FROM fundamental.provider_field WHERE provider_field<>'FN114'`)
+	_, err = db.ExecContext(ctx, `CREATE TEMP TABLE cash_before AS SELECT * FROM fundamental.financial_observations(NULL,NULL,NULL,NULL); CREATE TEMP TABLE cash_catalog_before AS SELECT * FROM fundamental.provider_field WHERE provider_field<>'FN114' OR valid_to IS NOT NULL`)
 	check(err)
 	asof, err := time.Parse(time.RFC3339Nano, "2026-09-10T22:18:56.906406Z")
 	check(err)
@@ -106,7 +106,7 @@ func TestRealAnkerCashHistory(t *testing.T) {
 		t.Fatalf("scope upgrade %+v", upgraded)
 	}
 	var changed int
-	check(db.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT * FROM cash_catalog_before EXCEPT SELECT * FROM fundamental.provider_field WHERE provider_field<>'FN114')`).Scan(&changed))
+	check(db.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT * FROM cash_catalog_before EXCEPT SELECT * FROM fundamental.provider_field WHERE provider_field<>'FN114' OR valid_to IS NOT NULL)`).Scan(&changed))
 	if changed != 0 {
 		t.Fatal("other mappings changed")
 	}
@@ -151,14 +151,14 @@ func TestRealAnkerCashHistory(t *testing.T) {
 			}
 		}
 	}
-	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE source='tdx' AND provider_field='FN114'`)
+	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE source='tdx' AND provider_field='FN114' AND valid_to IS NULL`)
 	check(err)
 	removed, err := MaterializeProviderFundamentals(ctx, db, "tdx")
 	check(err)
 	if removed.Removed != 3 || countCapex() != 0 {
 		t.Fatal("withdrawal did not remove unsupported history", removed)
 	}
-	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET valid_from=DATE '2024-06-30' WHERE source='tdx' AND provider_field='FN114'`)
+	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET valid_from=DATE '2024-06-30' WHERE source='tdx' AND provider_field='FN114' AND valid_to IS NULL`)
 	check(err)
 	restored, err := MaterializeProviderFundamentals(ctx, db, "tdx")
 	check(err)
@@ -322,7 +322,7 @@ func TestRealHistoricalRevenue(t *testing.T) {
 	if err != nil || revenue != float64(float32(24710080329.34)) || unit != "CNY" || period != "FY" {
 		t.Fatal(revenue, unit, period, err)
 	}
-	_, err = db.ExecContext(t.Context(), `UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE canonical_field='revenue_cumulative'`)
+	_, err = db.ExecContext(t.Context(), `UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE canonical_field='revenue_cumulative' AND valid_to IS NULL`)
 	if err != nil {
 		t.Fatal(err)
 	}

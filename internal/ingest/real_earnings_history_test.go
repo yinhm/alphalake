@@ -64,12 +64,12 @@ func TestRealAnkerEarningsHistory(t *testing.T) {
 	copyFinancialTestArchives(t, db, filepath.Dir(base), output)
 	t.Setenv("ALPHALAKE_WORKSPACE", output)
 	const fields = "('FN86','FN305','FN306','FN83','FN82','FN301')"
-	// 收窄六个字段的审核范围，再恢复当前审核目录。
-	_, err = db.ExecContext(ctx, "UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE source='tdx' AND provider_field IN "+fields+"")
+	// 只收窄当前审核版本，保留已结束的历史映射区间。
+	_, err = db.ExecContext(ctx, "UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE source='tdx' AND valid_to IS NULL AND provider_field IN "+fields)
 	check(err)
 	_, err = MaterializeProviderFundamentals(ctx, db, "tdx")
 	check(err)
-	_, err = db.ExecContext(ctx, "CREATE TEMP TABLE earnings_before AS SELECT * FROM fundamental.financial_observations(NULL,NULL,NULL,NULL); CREATE TEMP TABLE earnings_catalog_before AS SELECT * FROM fundamental.provider_field WHERE provider_field NOT IN "+fields)
+	_, err = db.ExecContext(ctx, "CREATE TEMP TABLE earnings_before AS SELECT * FROM fundamental.financial_observations(NULL,NULL,NULL,NULL); CREATE TEMP TABLE earnings_catalog_before AS SELECT * FROM fundamental.provider_field WHERE valid_to IS NOT NULL OR provider_field NOT IN "+fields)
 	check(err)
 	currentEnd := time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)
 	asof := time.Date(2026, 9, 10, 0, 0, 0, 0, time.UTC)
@@ -116,14 +116,14 @@ func TestRealAnkerEarningsHistory(t *testing.T) {
 			}
 		}
 	}
-	_, err = db.ExecContext(ctx, "UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE source='tdx' AND provider_field IN "+fields)
+	_, err = db.ExecContext(ctx, "UPDATE fundamental.provider_field SET valid_from=DATE '2025-01-01' WHERE source='tdx' AND valid_to IS NULL AND provider_field IN "+fields)
 	check(err)
 	removed, err := MaterializeProviderFundamentals(ctx, db, "tdx")
 	check(err)
 	if removed.Removed != 18 {
 		t.Fatal("withdrawal", removed)
 	}
-	_, err = db.ExecContext(ctx, "UPDATE fundamental.provider_field SET valid_from=DATE '2024-06-30' WHERE source='tdx' AND provider_field IN "+fields)
+	_, err = db.ExecContext(ctx, "UPDATE fundamental.provider_field SET valid_from=DATE '2024-06-30' WHERE source='tdx' AND valid_to IS NULL AND provider_field IN "+fields)
 	check(err)
 	restored, err := MaterializeProviderFundamentals(ctx, db, "tdx")
 	check(err)
@@ -131,7 +131,7 @@ func TestRealAnkerEarningsHistory(t *testing.T) {
 		t.Fatal("restoration", restored)
 	}
 	var changed int
-	check(db.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT * FROM earnings_catalog_before EXCEPT SELECT * FROM fundamental.provider_field WHERE provider_field NOT IN "+fields+")").Scan(&changed))
+	check(db.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT * FROM earnings_catalog_before EXCEPT SELECT * FROM fundamental.provider_field WHERE valid_to IS NOT NULL OR provider_field NOT IN "+fields+")").Scan(&changed))
 	if changed != 0 {
 		t.Fatal("unrelated mappings changed")
 	}
