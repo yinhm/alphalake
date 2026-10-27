@@ -121,6 +121,42 @@ def test_zero_negative_missing_and_direct_quarter_policy():
     assert period_start(end,'ttm')==date(2025,7,1)
 
 
+@pytest.mark.parametrize('metric,field', [('net_income_parent','net_income_parent_ytd'),('operating_margin','operating_profit_cumulative')])
+@pytest.mark.parametrize('prior', ['0','-10'])
+@pytest.mark.parametrize('current', [None,'0','10'])
+def test_comparison_requires_current_before_rejecting_nonpositive_base(tmp_path,monkeypatch,metric,field,prior,current):
+    monkeypatch.setenv('ALPHALAKE_WORKSPACE',str(tmp_path))
+    directory=tmp_path/'inputs'
+    scope=export_fixture(directory)
+    records=[json.loads(line) for line in (directory/'records.jsonl').read_text().splitlines()]
+    # 补齐上年同期TTM组成，使负／零基期不是缺历史造成的假象。
+    records.append(dict(records[0],period='2024-06-30',source_record_id=999))
+    for row in records:
+        if row['instrument_id']==1:
+            if row['period']=='2025-06-30':row[field]=prior
+            elif row['period']=='2026-06-30':row[field]=current
+    (directory/'records.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in sorted(records,key=lambda r:(r['instrument_id'],r['period']))))
+    candidate=tmp_path/'candidate.sqlite'
+    build(directory,candidate,scope,{'SHSE:600036':True},'2026-10-20T00:00:00Z',date(2026,9,30))
+    receipts=tmp_path/'receipts';receipts.mkdir()
+    publish(candidate,tmp_path/'stock'/'stock.sqlite',scope,receipts)
+    for basis in ('quarter','ytd','ttm'):
+        result=request('/api/stock/SZSE:300866/financials?basis='+basis).json()
+        points=next(s['points'] for s in result['series'] if s['metric_id']==metric)
+        before=next(p for p in points if p['period_end']=='2025-06-30')
+        point=next(p for p in points if p['period_end']=='2026-06-30')
+        assert before['value'] is not None and Decimal(before['value'])<=0
+        if current is None:
+            assert point['value'] is None and point['yoy'] is None and point['change'] is None
+            assert point['comparison_status']=='missing_component'
+        elif metric=='net_income_parent':
+            assert point['value'] is not None and point['change'] is not None and point['yoy'] is None
+            assert point['comparison_status']=='incomparable_base'
+        else:
+            assert point['value'] is not None and point['yoy'] is not None and point['change'] is not None
+            assert point['comparison_status']=='derived'
+
+
 def test_replay_keeps_inode_and_failed_publish_rolls_back(publication,tmp_path,monkeypatch):
     directory,scope,output,release,audit,receipts=publication
     candidate=tmp_path/'repeat.sqlite'

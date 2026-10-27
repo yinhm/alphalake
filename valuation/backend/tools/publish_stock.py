@@ -89,7 +89,7 @@ def insert_rows(conn, ticker, records, rejected, financial, row_hash, coverage):
                         values[prefix+'_yoy'] = text(rate(change))
                     else:
                         values[prefix+'_yoy'] = text(rate(change/prior)) if change is not None and prior > 0 else None
-                    if values[prefix+'_yoy'] is None and prior is not None and prior <= 0:
+                    if current is not None and values[prefix+'_yoy'] is None and prior is not None and prior <= 0:
                         states.setdefault('incomparable_base', []).append(prefix+'_yoy')
             for field in BASE_FIELDS:
                 number = record.get(field)
