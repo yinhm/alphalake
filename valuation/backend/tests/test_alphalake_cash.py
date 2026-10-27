@@ -137,11 +137,13 @@ def test_uncertainty_metadata_matches_frozen_results_and_cannot_mutate_shared_ev
 
 
 @pytest.mark.full
-def test_real_standard_history_to_company_cash_check(tmp_path):
+def test_real_standard_history_to_company_cash_check(tmp_path,monkeypatch):
     import os,subprocess,sys
     from data_sources.alphalake import content_hash
     output=tmp_path/'standard';binary=tmp_path/'alphalake';runs=tmp_path/'runs'
-    env=os.environ|{'GOPROXY':'off','GOSUMDB':'off','ALPHALAKE_CASH_HISTORY_EXPORT_DIR':str(output),'ALPHALAKE_VALUATION_RUN_DIR':str(runs)}
+    outer=tmp_path/'unrelated-workspace';outer.mkdir()
+    monkeypatch.setenv('ALPHALAKE_WORKSPACE',str(outer))
+    env=os.environ|{'GOPROXY':'off','GOSUMDB':'off','ALPHALAKE_WORKSPACE':str(output),'ALPHALAKE_CASH_HISTORY_EXPORT_DIR':str(output),'ALPHALAKE_VALUATION_RUN_DIR':str(runs)}
     env.pop('ALPHALAKE_CASH_HISTORY_BASE_DB',None)
     subprocess.run(['go','test','-tags=full','./internal/ingest','-run','^TestRealAnkerCashHistory$','-count=1'],cwd=ROOT,env=env,check=True,capture_output=True)
     subprocess.run(['go','build','-o',str(binary),'./cmd/alphalake'],cwd=ROOT,env=env,check=True,capture_output=True)
@@ -149,6 +151,7 @@ def test_real_standard_history_to_company_cash_check(tmp_path):
           '--as-of','2026-09-10T22:18:56.906406Z','--policy',str(ROOT/'valuation/examples/nonfinancial-baseline-2026H1-pilot.json'),'--alphalake',str(binary)]
     def run(extra):return json.loads(subprocess.check_output(args+extra,cwd=ROOT/'valuation/backend',env=env,text=True))
     baseline=run([]);checked=run(['--cash-check']);cash=checked['cash_check']
+    assert not any(outer.iterdir())
     assert baseline['valuation']==checked['valuation'] and baseline['status']==checked['status']=='illustrative_book_equity_scenario'
     assert cash['status']=='research_crosscheck_available' and cash['missing']==[]
     assert cash['valuation_run_id']==baseline['valuation']['run_id']
