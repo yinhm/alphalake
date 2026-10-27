@@ -2,6 +2,14 @@
 
 本页区分现有实现、显式条件与待审批方法，不能作为对全部修改的符合性认证。逐提交依据及架构边界统一见[引擎调整台账](engine-change-ledger.md)；转债取低已按明确批准替换为下述市场拆分，税盾比例/固定融资等本地条件仍须明示，不因测试通过而追认为达摩达兰原文规定。
 
+## 多分部风险输入完整性
+
+达摩达兰[第8章第22–25页](https://pages.stern.nyu.edu/~adamodar/pdfiles/valn2ed/ch8.pdf)按全部业务的价值权重组合Beta；[国家风险说明](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/valquestions/CountryRisk.htm)要求考察经营暴露，而不是只看注册地。这些原则不支持将未解析业务／地域删除后，把其余部分当整家公司。
+
+当前保留既有业务“收入×行业EV/Sales”价值代理及地域收入加权ERP公式，只修覆盖BUG：每个正权重分部须有完整权重及参考；复合地域成员同样检查。显式0权重可不要求参考，缺权重不是0；合法0 Beta／ERP不触发回退。选择多分部却缺输入时422，不自动改成单行业、注册地或Global；用户可沿既有入口补映射或显式选择整体风险条件。CIQ阅读保留未分配、未解析和缺收入分部，百分比分母采用报告公司收入，不能把前十个已取到分部重新归一化为100%。
+
+完整性检查不是经济适用性认证：手工分部列表仍需核对是否覆盖实际公司，同业EV/Sales及地域代理仍需公司依据。本次不开发自动分摊、分类、Lambda或新的风险模型。
+
 ## LTM基期与比较用途
 
 LTM/TTM均为最近十二个月。达摩达兰[课程第119页](https://pages.stern.nyu.edu/~adamodar/podcasts/valUGspr24/session8slides.pdf)给出“最近年报减上年同期累计，加本年累计”的更新公式；《Investment Valuation》[第23章pp9–12、表23.1](https://pages.stern.nyu.edu/~adamodar/pdfiles/valn2ed/ch23.pdf)用更新后的收入/利润预测未来，并分别采用最新现金、债务及股数。[项目说明第11问](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/DCFprojectreview.htm)要求尽量使用最新可得信息；允许年报值作缺少更新的输入，但不等于允许将其伪称已披露TTM。本项目不自动启用跨期估计，保留显式估计的审批边界。

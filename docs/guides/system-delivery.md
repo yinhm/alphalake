@@ -51,7 +51,7 @@ journalctl -u alphalake-native-publish --no-pager
 
 证券清单从主库全范围身份导出固定，不从准入或计算成功结果反推。先用`export-financial-snapshot`的`companies.jsonl`取得已解析身份，再一次调用`sync-valuation-quotes`刷新对应窗口；不能逐证券启动进程。所有命令仍须串行执行于独立1GiB服务。财务已取得且物化后，使用同一完整`--codes-file`及`--source-mode local`调用上述发布入口；前置实际在线来源日志和local发布收据分别保存。`tools.export_alphalake_sqlite --all`可独立构建全范围候选，`tools.audit_native_coverage`核对全部证券的财务准入、金融范围外及分类待定；采集、输入准入和DCF产出分别计数。
 
-部署目标、运行提交、Python依赖版本、SQLite/参考版本及知识库发布版本必须明确。候选须完整性检查、原生API验收及实际服务复验；采用原子切换，失败恢复旧文件。生产网页使用只读SQLite与独立知识库，不把主DuckDB交给网页写入。原API会话保存在进程内，当前运行单worker；重启会丢失临时会话，数据快照及已保存运行证据不受影响。不能据此宣称有持久化会话或多worker支持；不自动安装调度。批量候选／真实服务验收在取得完整响应后通过`DELETE /api/valuation/{session_id}`释放本次创建的临时会话，避免按公司数永久累积；不会清理其他用户会话。客户端可显式释放自己的会话，释放后读取／修改返回404，不影响已保存的响应证据。
+部署目标、运行提交、Python依赖版本、SQLite/参考版本及知识库发布版本必须明确。候选须完整性检查、原生API验收及实际服务复验；采用原子切换，失败恢复旧文件。生产网页使用只读SQLite与独立知识库，不把主DuckDB交给网页写入。原API会话保存在进程内，当前运行单worker；重启会丢失临时会话，数据快照及已保存运行证据不受影响。不能据此宣称有持久化会话或多worker支持；不自动安装调度。批量候选／真实服务验收在取得完整响应后通过`DELETE /api/valuation/{session_id}`释放本次创建的临时会话，避免按公司数永久累积；不会清理其他用户会话。客户端可显式释放自己的会话，释放后读取／修改返回404，不影响已保存的响应证据。每进程最多128个临时会话、空闲一小时后惰性回收；满额在取数／计算前503拒绝，不自动挤掉有效会话。请求、预测、工作簿与并发预算见[计算服务契约](../valuation/data-contract.md#公开计算服务预算)，客户端不能将容量错误当成财务缺项或重试风暴。
 
 刷新同一范围时沿用相同清单、报告期及默认／显式利率选择；默认来源值可以随新参考合法变化。`online`必须提供`--quote-date`；公告目录日期范围仅在需要补充核验时传入。成功后取`workspace/derived/system-delivery/valuation.sqlite.delivery.json`所指`run.json`中的`information_as_of`，用相同`--as-of`、`--source-mode local`重放，可验证同输入不重导、不重算且网页文件不替换。仅改变显式验收利率时，SQLite可复用，但必须重新验算及真实HTTP核对，不将旧利率的结果当作新结果。
 

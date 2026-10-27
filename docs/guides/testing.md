@@ -31,6 +31,8 @@ Go的`full`构建标签才包含重型测试；`-run`不代替标签，遗漏标
 
 个股财务轻量回归为`pytest valuation/backend/tests/test_stock_pages.py`及`npx playwright test tests/stock.spec.ts`：覆盖单季／累计／TTM／年度、零／负数／缺组成、归母与整体、金融事实阅读、同版切换、只读API、撤回及完整范围。真实主库全范围验收由`tools.publish_stock`在独立1GiB服务显式执行，逐股经Stock ASGI接口但不算估值；性能入口`node valuation/frontend/scripts/stock-performance.mjs`仅显式执行，不进入默认测试。契约及资源边界见[个股栏目](../stock-page-spec.md)。
 
+公开计算及源输入轻量回归为`test_service_budget.py`、`test_ciq_contract.py`和`engine/test_segment_coverage.py`：实际百年预测上限、创建／PATCH拒绝及旧会话不变、并发预留／满额／时钟模拟回收、分块请求和压缩包预算；真实XLSX容器中的公式路由、逐期间日期、单季／累计边界、真实0与未知；全部分部和复合成员覆盖、合法零权重及显式整体风险。XLSX数值是明示合成夹具，不冒充CIQ终端或真实公司证据；四个缺上游工作簿的测试仍明确skip。
+
 发布比较还覆盖新增覆盖／统计期／历史、零与未知、数值与来源修订、区间／定义变更、ID重排及Decimal精度；宏观与研究互链变化同时执行`tests/research.spec.ts`，包含非法本地链接拒绝。全负数柱图也须保留零基线。比较及阅读请求不得启动Go或估值计算。
 
 ## 保留范围
