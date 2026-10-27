@@ -380,8 +380,8 @@ class MethodologyChoices(BaseModel):
             "'direct' = analyst types WACC (supported); "
             "'detailed' = build from CAPM (supported, default); "
             "'reference_snapshot' = explicit reference inputs and target capital weights; "
-            "'industry_average' = Damodaran industry WACC + RF adjustment (NOT IMPLEMENTED); "
-            "'decile' = regional risk-quartile lookup (NOT IMPLEMENTED)."
+            "'industry_average' = Damodaran industry WACC + RF adjustment (implemented; requires industry WACC and model RF benchmark); "
+            "'decile' = regional risk-quartile lookup (implemented using frozen model references)."
         ),
     )
     model_config = ConfigDict(allow_inf_nan=False)
@@ -394,8 +394,8 @@ class MethodologyChoices(BaseModel):
         description=(
             "'single_business_us' = Damodaran US industry β_u (supported, default); "
             "'single_business_global' = Damodaran Global industry β_u (supported via region); "
-            "'multi_business_us' = EV-weighted across business segments, US industries (NOT IMPLEMENTED); "
-            "'multi_business_global' = EV-weighted, Global industries (NOT IMPLEMENTED); "
+            "'multi_business_us' = EV-weighted across business segments, US industries (implemented; incomplete coverage remains a known limitation); "
+            "'multi_business_global' = EV-weighted, Global industries (implemented; incomplete coverage remains a known limitation); "
             "'direct_levered' = analyst provides β_L directly, skipping unlever/relever (supported); "
             "'direct_unlevered' = analyst provides β_U directly, relever still runs (supported)."
         ),
@@ -407,8 +407,8 @@ class MethodologyChoices(BaseModel):
         default="country_of_incorporation",
         description=(
             "'country_of_incorporation' = Damodaran country ERP (supported, default); "
-            "'operating_countries' = revenue-weighted blend across countries firm earns in (NOT IMPLEMENTED); "
-            "'operating_regions' = revenue-weighted blend across Damodaran regions (NOT IMPLEMENTED); "
+            "'operating_countries' = revenue-weighted blend across resolved countries (implemented; incomplete coverage remains a known limitation); "
+            "'operating_regions' = revenue-weighted blend across resolved Damodaran regions (implemented; incomplete coverage remains a known limitation); "
             "'direct' = analyst types ERP directly (supported)."
         ),
     )
@@ -420,8 +420,8 @@ class MethodologyChoices(BaseModel):
         description=(
             "'direct' = analyst types Kd_pretax directly (supported); "
             "'industry_fallback' = Damodaran industry avg Kd (supported, default); "
-            "'synthetic_rating' = derive from interest coverage → rating → spread (NOT IMPLEMENTED, needs synthrating.xls); "
-            "'actual_rating' = rating → spread lookup (NOT IMPLEMENTED, needs ratings.xls)."
+            "'synthetic_rating' = derive from interest coverage → rating → spread (implemented using frozen coverage/spread references); "
+            "'actual_rating' = rating → spread lookup (implemented using frozen rating/spread references)."
         ),
     )
     kd_direct_input: float | None = Field(default=None, gt=-1)
