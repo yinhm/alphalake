@@ -23,6 +23,7 @@ from openpyxl.utils import get_column_letter
 
 # Add parent to path so we can import from data_sources
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from data_sources.paths import workspace_path
 
 from data_sources.capiq_formula_map import (
     INCOME_STATEMENT_FIELDS,
@@ -42,7 +43,7 @@ YEARS_BACK = 10
 QUARTERLY_BACK = 8
 RD_YEARS_BACK = 10
 
-OUTPUT_DIR = Path(__file__).resolve().parent.parent.parent / "knowledge_base" / "ciq_fetches"
+OUTPUT_DIR = workspace_path('capital_iq', 'fetches')
 
 # ── Styles ─────────────────────────────────────────────────────
 HEADER_FILL = PatternFill("solid", fgColor="4472C4")
@@ -230,8 +231,10 @@ def generate_template(default_ticker: str = "NVDA") -> Path:
 
     # ── Period Dates ───────────────────────────────────────────
     add_section("PERIOD DATES")
-    add_formula_row("period_date_annual", "IQ_PERIODDATE", "IQ_FY-0", "Most recent 10-K period end date")
-    add_formula_row("period_date_quarterly", "IQ_PERIODDATE", "IQ_FQ-0", "Most recent 10-Q period end date")
+    for offset in range(max(YEARS_BACK, RD_YEARS_BACK) + 1):
+        add_formula_row('period_date_annual', 'IQ_PERIODDATE', f'IQ_FY-{offset}', f'Fiscal year {offset} period end date')
+    for offset in range(QUARTERLY_BACK):
+        add_formula_row('period_date_quarterly', 'IQ_PERIODDATE', f'IQ_FQ-{offset}', f'Quarter {offset} period end date')
 
     # ── Geographic Segments ───────────────────────────────────
     # Uses the IQ_GEO_SEG_NAME_ABS / IQ_GEO_SEG_REV_ABS mnemonic family with

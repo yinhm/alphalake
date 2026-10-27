@@ -115,25 +115,28 @@ def _multi_business_ev_weighted_beta(
     β_u = Σ segment β_u × weight.
 
     Requires industry_lookup(industry_name, region) that returns an IndustryData
-    (or None). Warnings are returned for segments we couldn't find data for.
+    (or None). Every positive-revenue segment must have valid reference data.
     """
     warnings: list[str] = []
     weighted_ev_list: list[tuple[float, float]] = []  # (seg_ev, seg_beta_u)
     total_ev = 0.0
     for seg in segments:
+        if seg.revenue is None or not math.isfinite(seg.revenue) or seg.revenue < 0:
+            raise InvalidValuationInput(f"Segment '{seg.name}': finite nonnegative revenue is required; missing is not zero")
+        if seg.revenue == 0:
+            continue
         ind_name = seg.industry_global if is_global else seg.industry_us
         if not ind_name:
-            warnings.append(f"Segment '{seg.name}': no industry specified; skipped.")
-            continue
+            raise InvalidValuationInput(f"Segment '{seg.name}': industry missing; map every positive-weight segment or explicitly choose direct beta")
         ind = industry_lookup(ind_name, "Global" if is_global else "US")
-        if ind is None or ind.ev_sales is None or ind.beta_u is None:
-            warnings.append(f"Segment '{seg.name}' (industry '{ind_name}'): beta or EV/Sales not found; skipped.")
-            continue
+        if (ind is None or ind.ev_sales is None or ind.beta_u is None
+                or not math.isfinite(ind.ev_sales) or ind.ev_sales <= 0 or not math.isfinite(ind.beta_u)):
+            raise InvalidValuationInput(f"Segment '{seg.name}' (industry '{ind_name}'): finite beta and positive EV/Sales required; partial coverage cannot be reweighted")
         seg_ev = seg.revenue * ind.ev_sales
         weighted_ev_list.append((seg_ev, ind.beta_u))
         total_ev += seg_ev
-    if total_ev <= 0 or not weighted_ev_list:
-        return (0.0, warnings + ["Multi-business beta failed: no valid segments. Falling back to single-industry."])
+    if not math.isfinite(total_ev) or total_ev <= 0 or not weighted_ev_list:
+        raise InvalidValuationInput('Multi-business beta requires a positive finite total segment EV')
     beta_u = sum(ev * b / total_ev for ev, b in weighted_ev_list)
     return (beta_u, warnings)
 
@@ -144,25 +147,35 @@ def _multi_location_weighted_erp(
     """Revenue-weighted ERP from explicitly resolved segment evidence."""
     warnings: list[str] = []
     weighted: list[tuple[float, float]] = []
-    total_rev = 0.0
+    if any(s.revenue is None or not math.isfinite(s.revenue) or s.revenue < 0 for s in segments):
+        raise InvalidValuationInput('Geographic ERP requires every segment revenue; missing or negative weights cannot be dropped')
+    if any(s.pct is not None for s in segments) and (any(s.pct is None for s in segments)
+            or any(not math.isfinite(s.pct) or not 0 <= s.pct <= 1 for s in segments if s.pct is not None)
+            or not math.isclose(sum(s.pct for s in segments), 1, abs_tol=1e-6)):
+        raise InvalidValuationInput('Geographic segment shares must cover the full reported denominator')
+    total_rev = sum(s.revenue for s in segments)
+    if not math.isfinite(total_rev) or total_rev <= 0:
+        raise InvalidValuationInput('Geographic ERP requires positive finite total segment revenue')
     for seg in segments:
+        if seg.revenue == 0:
+            if seg.pct not in (None, 0):
+                raise InvalidValuationInput(f"Location '{seg.name}': positive share conflicts with zero revenue")
+            continue
         # Prefer the resolved ERP if available
         resolved_erp = None
         if seg.resolution is not None:
             resolved_erp = seg.resolution.erp
-            if seg.resolution.mapped_kind == "unresolved":
-                warnings.append(
-                    f"Segment '{seg.name}' ({(seg.pct or 0)*100:.1f}%): unresolved — "
-                    f"please map manually via the Geographic Segments panel."
-                )
-                continue
-        if resolved_erp is None:
-            warnings.append(f"Location '{seg.name}': ERP not found; skipped.")
-            continue
+            if seg.resolution.mapped_kind not in ('country', 'region', 'composite'):
+                raise InvalidValuationInput(f"Location '{seg.name}': unresolved; map every positive-weight segment or explicitly choose direct ERP")
+            if seg.resolution.mapped_kind == 'composite':
+                members = seg.resolution.members
+                if (not members or any(not math.isfinite(m.weight) or m.weight < 0
+                        or (m.weight > 0 and (m.erp is None or not math.isfinite(m.erp))) for m in members)
+                        or not math.isclose(sum(m.weight for m in members), 1, abs_tol=1e-6)):
+                    raise InvalidValuationInput(f"Location '{seg.name}': composite ERP requires complete member weights and references")
+        if resolved_erp is None or not math.isfinite(resolved_erp):
+            raise InvalidValuationInput(f"Location '{seg.name}': ERP missing; partial coverage cannot be reweighted")
         weighted.append((seg.revenue, resolved_erp))
-        total_rev += seg.revenue
-    if total_rev <= 0 or not weighted:
-        return (0.0, warnings + ["Multi-location ERP failed: no valid locations."])
     erp = sum(rev * e / total_rev for rev, e in weighted)
     return (erp, warnings)
 
@@ -414,18 +427,13 @@ def compute_cost_of_capital(
             beta_u = industry.beta_u_corrected_for_cash or industry.beta_u or 0.0
     elif m.beta_approach in ("multi_business_us", "multi_business_global"):
         if not m.business_segments or industry_lookup is None:
-            warnings.append(f"{m.beta_approach}: business_segments empty or industry_lookup not available; falling back to single-industry.")
-            beta_u = industry.beta_u_corrected_for_cash or industry.beta_u or 0.0
-            beta_branch = "single_business_us (fallback)"
+            raise InvalidValuationInput(f"{m.beta_approach}: business segments and industry references are required")
         else:
             is_global = m.beta_approach == "multi_business_global"
             beta_u, seg_warnings = _multi_business_ev_weighted_beta(
                 m.business_segments, is_global, industry_lookup
             )
             warnings.extend(seg_warnings)
-            if beta_u == 0.0:
-                beta_u = industry.beta_u_corrected_for_cash or industry.beta_u or 0.0
-                beta_branch = "single_business_us (fallback)"
     elif m.beta_approach == "direct_unlevered":
         if m.beta_direct_input is None:
             warnings.append("direct_unlevered: no beta_direct_input; falling back to industry β_u.")
@@ -454,26 +462,16 @@ def compute_cost_of_capital(
             erp = m.erp_direct_input
     elif m.erp_approach == "operating_countries":
         if not m.geographic_segments:
-            warnings.append("operating_countries: geographic_segments empty; falling back to country of incorporation.")
-            erp = macro.equity_risk_premium + (macro.country_risk_premium or 0.0)
-            erp_branch = "country_of_incorporation (fallback)"
+            raise InvalidValuationInput('operating_countries: geographic segments are required')
         else:
             erp, geo_warns = _multi_location_weighted_erp(m.geographic_segments)
             warnings.extend(geo_warns)
-            if erp == 0.0:
-                erp = macro.equity_risk_premium + (macro.country_risk_premium or 0.0)
-                erp_branch = "country_of_incorporation (fallback)"
     elif m.erp_approach == "operating_regions":
         if not m.geographic_segments:
-            warnings.append("operating_regions: geographic_segments empty; falling back to country.")
-            erp = macro.equity_risk_premium + (macro.country_risk_premium or 0.0)
-            erp_branch = "country_of_incorporation (fallback)"
+            raise InvalidValuationInput('operating_regions: geographic segments are required')
         else:
             erp, reg_warns = _multi_location_weighted_erp(m.geographic_segments)
             warnings.extend(reg_warns)
-            if erp == 0.0:
-                erp = macro.equity_risk_premium + (macro.country_risk_premium or 0.0)
-                erp_branch = "country_of_incorporation (fallback)"
     else:
         warnings.append(f"Unknown erp_approach='{m.erp_approach}'; using country of incorporation.")
         erp = macro.equity_risk_premium + (macro.country_risk_premium or 0.0)

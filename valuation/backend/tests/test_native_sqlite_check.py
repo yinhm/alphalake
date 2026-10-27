@@ -10,8 +10,8 @@ def test_delete_releases_only_requested_session(monkeypatch):
     from fastapi.testclient import TestClient
     from api.main import app
     from api import session_store
-    other = object()
-    monkeypatch.setattr(session_store, '_sessions', {'verification':object(), 'user':other})
+    other = SimpleNamespace(last_access=session_store.monotonic())
+    monkeypatch.setattr(session_store, '_sessions', {'verification':SimpleNamespace(last_access=session_store.monotonic()), 'user':other})
     with TestClient(app) as client:
         assert client.delete('/api/valuation/verification').status_code == 204
         assert client.get('/api/valuation/verification').status_code == 404

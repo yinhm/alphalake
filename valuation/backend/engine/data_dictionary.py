@@ -13,6 +13,9 @@ import json
 import math
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+# Engineering work budget, not a prescribed economic forecast horizon.
+MAX_CALCULATION_YEARS = 100
+
 
 class InvalidValuationInput(ValueError):
     """Selected inputs cannot support a finite, internally consistent calculation."""
@@ -77,11 +80,11 @@ class QuarterlyFinancials(RawFinancials):
 
 class AdjustmentInputs(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
-    amortization_period_n: int = Field(default=5, description="R&D amortization period in years")
+    amortization_period_n: int = Field(default=5, ge=1, le=MAX_CALCULATION_YEARS, description="R&D amortization period in years")
     r_and_d_expense_current: float = Field(default=0.0, description="Current year R&D expense")
-    r_and_d_expense_past: list[float] = Field(default_factory=list, description="Past R&D expenses [t=1..n], most recent first")
+    r_and_d_expense_past: list[float] = Field(default_factory=list, max_length=MAX_CALCULATION_YEARS, description="Past R&D expenses [t=1..n], most recent first")
     operating_lease_expense_current: float = Field(default=0.0, description="Current operating lease expense")
-    operating_lease_commitments: list[float] = Field(default_factory=list, description="Future lease commitments by year")
+    operating_lease_commitments: list[float] = Field(default_factory=list, max_length=6, description="Future lease commitments: years 1–5 and beyond")
     has_r_and_d: bool = Field(default=False, description="Whether to capitalize R&D")
     has_operating_leases: bool = Field(default=False, description="Whether to capitalize leases")
 
@@ -273,7 +276,7 @@ class BusinessSegment(BaseModel):
     name: str = Field(description="Segment label")
     industry_us: str | None = Field(default=None, description="Matches a Damodaran US industry name")
     industry_global: str | None = Field(default=None, description="Matches a Damodaran Global industry name")
-    revenue: float = Field(default=0.0, description="Segment revenue in reporting currency units")
+    revenue: float | None = Field(default=None, allow_inf_nan=False, description="Segment revenue; missing is not a zero weight")
 
 
 class SegmentMember(BaseModel):
@@ -290,7 +293,7 @@ class SegmentResolution(BaseModel):
     mapped_to: str | None = Field(default=None, description="Canonical country/region, or None if unresolved")
     mapped_kind: str = Field(default="unresolved", description="'country' | 'region' | 'composite' | 'unresolved'")
     erp: float | None = Field(default=None, description="Blended ERP for this segment")
-    members: list[SegmentMember] = Field(default_factory=list, description="Non-empty for composites")
+    members: list[SegmentMember] = Field(default_factory=list, max_length=100, description="Non-empty for composites")
     confidence: float = Field(default=0.0, description="0..1 — 1.0 = exact, 0.3 = weak default")
     source: str = Field(default="auto", description="'exact_country' | 'alias' | 'composite' | 'weak_default' | 'unresolved' | 'user'")
     note: str | None = Field(default=None)
@@ -299,8 +302,8 @@ class SegmentResolution(BaseModel):
 class GeographicSegment(BaseModel):
     """One country/region revenue share for multi-country ERP calculation."""
     name: str = Field(description="Country or region label")
-    revenue: float = Field(default=0.0, description="Revenue earned in this location")
-    pct: float | None = Field(default=None, description="Percentage of total segment revenue")
+    revenue: float | None = Field(default=None, allow_inf_nan=False, description="Revenue earned in this location; missing is not zero")
+    pct: float | None = Field(default=None, allow_inf_nan=False, description="Percentage of total segment revenue")
     resolution: SegmentResolution | None = Field(default=None, description="Auto-resolved mapping to Damodaran")
 
 
@@ -394,8 +397,8 @@ class MethodologyChoices(BaseModel):
         description=(
             "'single_business_us' = Damodaran US industry β_u (supported, default); "
             "'single_business_global' = Damodaran Global industry β_u (supported via region); "
-            "'multi_business_us' = EV-weighted across business segments, US industries (implemented; incomplete coverage remains a known limitation); "
-            "'multi_business_global' = EV-weighted, Global industries (implemented; incomplete coverage remains a known limitation); "
+            "'multi_business_us' = EV-weighted across all supplied business segments, US industries (complete coverage required); "
+            "'multi_business_global' = EV-weighted, Global industries (complete coverage required); "
             "'direct_levered' = analyst provides β_L directly, skipping unlever/relever (supported); "
             "'direct_unlevered' = analyst provides β_U directly, relever still runs (supported)."
         ),
@@ -407,8 +410,8 @@ class MethodologyChoices(BaseModel):
         default="country_of_incorporation",
         description=(
             "'country_of_incorporation' = Damodaran country ERP (supported, default); "
-            "'operating_countries' = revenue-weighted blend across resolved countries (implemented; incomplete coverage remains a known limitation); "
-            "'operating_regions' = revenue-weighted blend across resolved Damodaran regions (implemented; incomplete coverage remains a known limitation); "
+            "'operating_countries' = revenue-weighted blend across all supplied countries (complete coverage required); "
+            "'operating_regions' = revenue-weighted blend across all supplied regions (complete coverage required); "
             "'direct' = analyst types ERP directly (supported)."
         ),
     )
@@ -466,8 +469,8 @@ class MethodologyChoices(BaseModel):
     )
 
     # --- Segments for multi-business and multi-country variants ---
-    business_segments: list[BusinessSegment] = Field(default_factory=list)
-    geographic_segments: list[GeographicSegment] = Field(default_factory=list)
+    business_segments: list[BusinessSegment] = Field(default_factory=list, max_length=100)
+    geographic_segments: list[GeographicSegment] = Field(default_factory=list, max_length=100)
 
     # --- Convertible debt ---
     convertible_debt: ConvertibleDebt = Field(default_factory=ConvertibleDebt)
@@ -494,8 +497,8 @@ class ResearchTaxForecast(BaseModel):
     """显式研发费用/税务扣除，金额沿用报表单位；抵亏假设无到期或上限。"""
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
     policy_id: str = Field(min_length=1)
-    expenses: list[float]
-    deductions: list[float]
+    expenses: list[float] = Field(max_length=MAX_CALCULATION_YEARS)
+    deductions: list[float] = Field(max_length=MAX_CALCULATION_YEARS)
     terminal_expense: float = Field(ge=0)
     terminal_deduction: float = Field(ge=0)
     tax_rate_basis: Literal['taxable_profit_rate', 'reported_effective_rate_proxy']
@@ -523,17 +526,17 @@ class DebtTaxShieldYear(BaseModel):
 class DebtTaxShieldForecast(BaseModel):
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
     policy_id: str = Field(min_length=1)
-    years: list[DebtTaxShieldYear]
+    years: list[DebtTaxShieldYear] = Field(max_length=MAX_CALCULATION_YEARS)
     terminal: DebtTaxShieldYear
 
 
 class ValuationAssumptions(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
-    annual_forecast: list[ForecastYear] | None = None
+    annual_forecast: list[ForecastYear] | None = Field(default=None, max_length=MAX_CALCULATION_YEARS)
     research_tax: ResearchTaxForecast | None = None
     debt_tax_shield: DebtTaxShieldForecast | None = None
-    annual_sales_to_capital: list[float] | None = Field(default=None, description="Explicit positive sales/capital per forecast investment year; overrides two-stage ratios")
-    annual_net_reinvestment: list[float] | None = Field(default=None, description="Explicit total net reinvestment per actual forecast investment year, in millions of reporting currency; includes capitalized research net investment, not an additional deduction")
+    annual_sales_to_capital: list[float] | None = Field(default=None, max_length=MAX_CALCULATION_YEARS, description="Explicit positive sales/capital per forecast investment year; overrides two-stage ratios")
+    annual_net_reinvestment: list[float] | None = Field(default=None, max_length=MAX_CALCULATION_YEARS, description="Explicit total net reinvestment per actual forecast investment year, in millions of reporting currency; includes capitalized research net investment, not an additional deduction")
 
     @model_validator(mode='after')
     def forecast_length(self):
@@ -557,7 +560,7 @@ class ValuationAssumptions(BaseModel):
                 raise ValueError('annual net reinvestment must cover every projection year')
         return self
 
-    projection_years: int = Field(default=10, ge=1, description="Total projection years (high growth + transition)")
+    projection_years: int = Field(default=10, ge=1, le=MAX_CALCULATION_YEARS, description="Total projection years; engineering budget ≤100, not a valuation prescription")
     high_growth_years: int = Field(default=5, ge=1, description="High-growth period length")
     stable_growth_rate: float | None = Field(default=None, description="Terminal growth (defaults to risk_free_rate)")
     revenue_growth_next_year: float | None = Field(default=None, ge=-1)
@@ -777,9 +780,9 @@ class CompanyValuationInput(BaseModel):
     fx_rate_date: str | None = Field(default=None, description="Date of the FX rate (usually the LTM balance-sheet date)")
     prepared_ttm: PreparedTTM | None = None
     equity_bridge: EquityBridgeInputs | None = None
-    raw_financials: list[RawFinancials] = Field(default_factory=list, description="Multi-year, most recent first")
-    historical_research_expenses: dict[int, float] = Field(default_factory=dict, description="Annual R&D observations for years absent from complete financial rows; reporting-currency units")
-    quarterly_financials: list[RawFinancials | QuarterlyFinancials] = Field(default_factory=list, description="Quarterly positions for LTM; unused positions may contain null fields")
+    raw_financials: list[RawFinancials] = Field(default_factory=list, max_length=MAX_CALCULATION_YEARS, description="Multi-year, most recent first")
+    historical_research_expenses: dict[int, float] = Field(default_factory=dict, max_length=MAX_CALCULATION_YEARS, description="Annual R&D observations for years absent from complete financial rows; reporting-currency units")
+    quarterly_financials: list[RawFinancials | QuarterlyFinancials] = Field(default_factory=list, max_length=100, description="Quarterly positions for LTM; unused positions may contain null fields")
     quarters_since_10k: int = Field(default=0, description="Quarters since last annual filing (1-4)")
     period_date_10k: str | None = Field(default=None, description="Most recent 10-K period end date")
     period_date_10q: str | None = Field(default=None, description="Most recent 10-Q period end date")

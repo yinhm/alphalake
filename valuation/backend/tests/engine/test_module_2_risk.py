@@ -184,5 +184,6 @@ def test_geographic_erp_uses_resolved_evidence_without_lookup(us_macro, tech_ind
     result = compute_cost_of_capital(AdjustedFinancials(adjusted_ebit=100), us_macro, tech_industry,
         1000, MethodologyChoices(erp_approach='operating_countries', geographic_segments=segments), book_debt=0)
     assert result.equity_risk_premium == pytest.approx(.07)
-    erp, warnings = _multi_location_weighted_erp([GeographicSegment(name='China', revenue=100)])
-    assert erp == 0 and warnings
+    from engine.data_dictionary import InvalidValuationInput
+    with pytest.raises(InvalidValuationInput, match='ERP missing'):
+        _multi_location_weighted_erp([GeographicSegment(name='China', revenue=100)])

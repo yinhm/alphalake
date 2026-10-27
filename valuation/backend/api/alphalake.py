@@ -10,7 +10,8 @@ import os
 from pathlib import Path
 import tempfile
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from .session_store import calculation_slot
 from fastapi.encoders import jsonable_encoder
 from data_sources.alphalake import AlphaLakeRequest, MissingInputs, build_inputs, content_hash
 from engine.orchestrator import run_full_valuation
@@ -233,7 +234,7 @@ def evaluate(request: AlphaLakeRequest):
     return _evaluate(request)[0]
 
 
-@router.post('/from-alphalake')
+@router.post('/from-alphalake', dependencies=[Depends(calculation_slot)])
 def from_alphalake(request: AlphaLakeRequest):
     try:
         return evaluate(request)

@@ -12,7 +12,7 @@ last fiscal year end, Current_YTD = FQ-0..FQ-(K-1) and Prior_YTD = FQ-4..FQ-(K+3
 
 from __future__ import annotations
 
-from .data_dictionary import RawFinancials
+from .data_dictionary import RawFinancials, InvalidValuationInput
 
 
 FLOW_FIELDS = {
@@ -39,7 +39,7 @@ def compute_ltm_financials(
     Insufficient quarters fail; missing optional flow components propagate as None.
     """
     if not 0 <= quarters_since_10k <= 4:
-        raise ValueError("quarters_since_10k must be between 0 and 4")
+        raise InvalidValuationInput("quarters_since_10k must be between 0 and 4")
     K = quarters_since_10k
 
     if K == 0:
@@ -47,7 +47,7 @@ def compute_ltm_financials(
         return fy0.model_copy()
 
     if len(quarterly) < K + 4:
-        raise ValueError("insufficient quarterly data for LTM")
+        raise InvalidValuationInput("insufficient quarterly data for LTM")
     data = fy0.model_dump()
 
     for field in FLOW_FIELDS:
@@ -57,7 +57,7 @@ def compute_ltm_financials(
         values = [getattr(quarterly[i], field) for i in list(range(K)) + list(range(4, 4 + K))]
         if any(v is None for v in values):
             if field in ("revenues", "ebit"):
-                raise ValueError(f"incomplete LTM field: {field}")
+                raise InvalidValuationInput(f"incomplete LTM field: {field}")
             data[field] = None
             continue
         current_sum = sum(values[:K])

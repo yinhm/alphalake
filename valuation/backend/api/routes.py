@@ -9,7 +9,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -22,7 +22,7 @@ from engine.source_tracker import SourceTracker
 from data_sources.damodaran_store import DamodaranStore
 from data_sources.industry_mapper import IndustryMapper
 from data_sources.exchange_currency_map import get_stock_price_currency
-from .session_store import create_session, get_session, delete_session
+from .session_store import create_session, get_session, delete_session, calculation_slot, new_session_slot
 
 logger = logging.getLogger(__name__)
 
@@ -322,7 +322,7 @@ class FetchRequest(BaseModel):
     industry_override: str | None = None
 
 
-@router.post("/valuation/fetch")
+@router.post("/valuation/fetch", dependencies=[Depends(calculation_slot), Depends(new_session_slot)])
 def fetch_and_run(req: FetchRequest):
     """Look up ticker in Damodaran/industry data, build inputs, run full pipeline."""
     store = _get_damodaran_store()
@@ -498,7 +498,7 @@ class FileUploadFetchRequest(BaseModel):
     industry_override: str | None = None
 
 
-@router.post("/valuation/fetch-from-file")
+@router.post("/valuation/fetch-from-file", dependencies=[Depends(calculation_slot), Depends(new_session_slot)])
 async def fetch_from_file(
     file: UploadFile = File(...),
     region: str = Form("US"),
@@ -626,18 +626,14 @@ async def fetch_from_file(
     if isinstance(_rc, str) and _rc.strip():
         reporting_currency = _rc.strip()
 
-    # Derive base fiscal year from period_date_annual (FY-0)
-    # e.g., "Mar 31, 2025" → 2025; "Jan 26, 2026" → 2026
-    base_fy_year = datetime.now().year  # fallback
-    fy0_date_str = period_dates.get("period_date_annual")
-    if fy0_date_str:
-        try:
-            from dateutil import parser as dateparser
-            fy0_date = dateparser.parse(fy0_date_str)
-            if fy0_date:
-                base_fy_year = fy0_date.year
-        except Exception:
-            pass
+    from data_sources.capiq_adapter import map_ciq_financials, map_ciq_adjustments
+    mapped = map_ciq_financials(annual, ciq_data['quarterly'], current, period_dates)
+    raw_financials = mapped['raw_financials']
+    quarterly_financials = mapped['quarterly_financials']
+    period_date_10k = mapped['period_date_10k']
+    period_date_10q = mapped['period_date_10q']
+    quarters_since = mapped['quarters_since_10k']
+    period_dates_annual = mapped['period_dates_annual']
 
     # Derive the listing→reporting FX rate BEFORE the raw-financials loop
     # so the reporting-currency mv_equity fallback (when the CIQ template
@@ -657,115 +653,16 @@ async def fetch_from_file(
     elif sp_listing_cur and sp_reporting_cur is None:
         fx_rate_source = "unavailable (CIQ template missing stock_price_reporting)"
 
-    raw_financials = []
-    for fy_offset in sorted(annual.keys()):
-        data = annual[fy_offset]
-        if fy_offset == 0:
-            data.update({k: v for k, v in current.items()
-                         if k not in ("reporting_currency", "primary_exchange")
-                         and v is not None})
-        # Currency handling (FY0 only — market/listing data doesn't exist for prior years):
-        # - `mv_equity` is populated with the REPORTING-currency value for WACC math.
-        #   If the <FILING>-override field is missing (e.g., CIQ template hasn't been
-        #   regenerated with the new fields yet), fall back to the listing-currency
-        #   mv_equity as the math payload. This degrades gracefully: the Phase-2
-        #   fallback UI will flag it.
-        # - `mv_equity_listing` preserves the as-traded (listing-ccy) value for UI display.
-        # - `stock_price` stays as the listing-ccy price (UI continuity with brokers).
-        # - `stock_price_reporting` is the same price converted to reporting ccy.
-        if fy_offset == 0:
-            mv_listing   = _fval_or_none(data, "mv_equity")              # always listing ccy
-            mv_reporting = _fval_or_none(data, "mv_equity_reporting")    # None if old template
-            # Fallback: derive reporting-currency mv_equity via the derived
-            # fx_rate when the CIQ template didn't supply mv_equity_reporting
-            # directly. Prevents the downstream currency-mixing bug where
-            # mv_for_math ends up in listing currency but bv_debt / cash stay
-            # in reporting, corrupting EV and the market multiples.
-            if mv_reporting is None and mv_listing is not None and fx_rate is not None:
-                mv_reporting = mv_listing * fx_rate
-            mv_for_math  = mv_reporting if mv_reporting is not None else mv_listing
-            sp_listing   = _fval_or_none(data, "stock_price")
-            sp_reporting = _fval_or_none(data, "stock_price_reporting")
-        else:
-            mv_listing = mv_reporting = mv_for_math = None
-            sp_listing = sp_reporting = None
-        rf = RawFinancials(
-            fiscal_year=base_fy_year - fy_offset,
-            revenues=_fval(data, "revenues"),
-            ebit=_fval(data, "ebit"),
-            ebitda=_fval_or_none(data, "ebitda"),
-            net_income=_fval_or_none(data, "net_income"),
-            interest_expense=_fval_or_none(data, "interest_expense"),
-            capex=_fval_or_none(data, "capex"),
-            d_a=_fval_or_none(data, "d_a"),
-            noncash_wc=_fval_or_none(data, "noncash_wc"),
-            change_in_noncash_wc=_fval_or_none(data, "change_in_noncash_wc"),
-            net_debt_issued=_fval_or_none(data, "net_debt_issued"),
-            cash_and_marketable_securities=_fval_or_none(data, "cash_and_marketable_securities"),
-            bv_equity=_fval_or_none(data, "bv_equity"),
-            bv_debt=_fval_or_none(data, "bv_debt"),
-            mv_equity=mv_for_math if fy_offset == 0 else _fval_or_none(data, "mv_equity"),
-            mv_equity_listing=mv_listing,
-            mv_debt=_fval_or_none(data, "mv_debt"),
-            shares_outstanding=_fval_or_none(data, "shares_outstanding"),
-            stock_price=sp_listing if fy_offset == 0 else _fval_or_none(data, "stock_price"),
-            stock_price_reporting=sp_reporting,
-            cross_holdings=_fval_or_none(data, "cross_holdings"),
-            minority_interests=_fval_or_none(data, "minority_interests"),
-            r_and_d_expense=_fval_or_none(data, "r_and_d_expense"),
-            earnings_before_tax=_fval_or_none(data, "earnings_before_tax"),
-            total_tax_expense=_fval_or_none(data, "total_tax_expense"),
-        )
-        raw_financials.append(rf)
-
-    # Build quarterly financials
-    quarterly = ciq_data["quarterly"]
-    quarterly_financials = []
-    for q_offset in sorted(quarterly.keys()):
-        qdata = quarterly[q_offset]
-        qrf = RawFinancials(
-            fiscal_year=q_offset,
-            revenues=_fval(qdata, "revenues"),
-            ebit=_fval(qdata, "ebit"),
-            ebitda=_fval_or_none(qdata, "ebitda"),
-            net_income=_fval_or_none(qdata, "net_income"),
-            interest_expense=_fval_or_none(qdata, "interest_expense"),
-            capex=_fval_or_none(qdata, "capex"),
-            d_a=_fval_or_none(qdata, "d_a"),
-            noncash_wc=_fval_or_none(qdata, "noncash_wc"),
-            change_in_noncash_wc=_fval_or_none(qdata, "change_in_noncash_wc"),
-            net_debt_issued=_fval_or_none(qdata, "net_debt_issued"),
-            cash_and_marketable_securities=_fval_or_none(qdata, "cash_and_marketable_securities"),
-            bv_equity=_fval_or_none(qdata, "bv_equity"),
-            bv_debt=_fval_or_none(qdata, "bv_debt"),
-            shares_outstanding=_fval_or_none(qdata, "shares_outstanding"),
-            cross_holdings=_fval_or_none(qdata, "cross_holdings"),
-            minority_interests=_fval_or_none(qdata, "minority_interests"),
-            r_and_d_expense=_fval_or_none(qdata, "r_and_d_expense"),
-            earnings_before_tax=_fval_or_none(qdata, "earnings_before_tax"),
-            total_tax_expense=_fval_or_none(qdata, "total_tax_expense"),
-        )
-        quarterly_financials.append(qrf)
-
-    # Extract currencies
-    reporting_currency = None
-    rc = current.get("reporting_currency")
-    if rc and isinstance(rc, str):
-        reporting_currency = rc
-
-    # Build R&D past expenses
-    r_and_d_past = []
-    for yr in range(1, 11):
-        yr_data = annual.get(yr, {})
-        rd = _fval_or_none(yr_data, "r_and_d_expense")
-        r_and_d_past.append(rd or 0.0)
-
-    yr0_data = annual.get(0, {})
-    lease_commitments = []
-    for key in ["lease_commitment_yr1", "lease_commitment_yr2", "lease_commitment_yr3",
-                 "lease_commitment_yr4", "lease_commitment_yr5", "lease_commitment_beyond"]:
-        val = _fval_or_none(current, key) or _fval_or_none(yr0_data, key)
-        lease_commitments.append(val or 0.0)
+    # Preserve the existing explicit market/FX contract independently of annual flows.
+    fy0 = raw_financials[0]
+    mv_listing = _fval_or_none(current, 'mv_equity')
+    mv_reporting = _fval_or_none(current, 'mv_equity_reporting')
+    if mv_reporting is None and mv_listing is not None and fx_rate is not None:
+        mv_reporting = mv_listing * fx_rate
+    fy0.mv_equity_listing = mv_listing
+    fy0.mv_equity = mv_reporting if mv_reporting is not None else mv_listing
+    fy0.stock_price = _fval_or_none(current, 'stock_price')
+    fy0.stock_price_reporting = _fval_or_none(current, 'stock_price_reporting')
 
     # Damodaran industry-specific R&D amortization period recommendation.
     # Shorter horizons for fast-moving tech/consumer; longer for pharma/aerospace.
@@ -783,15 +680,8 @@ async def fetch_from_file(
     }
     amort_default = _AMORT_PERIOD_BY_INDUSTRY.get(industry_name, 5)
 
-    adj_inputs = AdjustmentInputs(
-        amortization_period_n=amort_default,
-        r_and_d_expense_current=_fval(yr0_data, "r_and_d_expense"),
-        r_and_d_expense_past=r_and_d_past,
-        operating_lease_expense_current=_fval(yr0_data, "operating_lease_expense"),
-        operating_lease_commitments=lease_commitments,
-        has_r_and_d=_fval(yr0_data, "r_and_d_expense") > 0,
-        has_operating_leases=_fval(yr0_data, "operating_lease_expense") > 0,
-    )
+    adj_inputs = map_ciq_adjustments(annual, current, period_dates_annual, amort_default,
+        quarterly=ciq_data['quarterly'], quarters_since=quarters_since)
 
     option_inputs = OptionInputs(
         number_of_options=_fval(current, "options_outstanding"),
@@ -799,30 +689,6 @@ async def fetch_from_file(
         average_maturity=_fval(current, "options_avg_maturity"),
         has_options=_fval(current, "options_outstanding") > 0,
     )
-
-    # Extract period dates (period_dates already extracted above)
-    period_date_10k = period_dates.get("period_date_annual") or period_dates.get("period_date_10k")
-    period_date_10q = period_dates.get("period_date_quarterly") or period_dates.get("period_date_10q")
-
-    # Compute quarters_since_10k from period dates
-    quarters_since = 0
-    if period_date_10k and period_date_10q:
-        try:
-            from dateutil import parser as dateparser
-            d10k = dateparser.parse(period_date_10k)
-            d10q = dateparser.parse(period_date_10q)
-            if d10k and d10q:
-                months_diff = (d10q.year - d10k.year) * 12 + (d10q.month - d10k.month)
-                quarters_since = max(0, round(months_diff / 3))
-        except Exception:
-            pass
-
-    # Build per-year period dates map: {"0": "46047", "1": "45661", ...}
-    period_dates_annual: dict[str, str | None] = {}
-    for key, val in period_dates.items():
-        if key.startswith("period_date_annual_fy"):
-            fy_off = key.replace("period_date_annual_fy", "")
-            period_dates_annual[fy_off] = val
 
     # Get CIQ-fetched effective tax rate (from current/market data)
     effective_tax_rate_ciq_val = _fval_or_none(current, "effective_tax_rate_ciq")
@@ -879,6 +745,7 @@ async def fetch_from_file(
         fx_rate_source=fx_rate_source,
         fx_rate_date=period_date_10k or period_date_10q,
         raw_financials=raw_financials,
+        historical_research_expenses=mapped['historical_research_expenses'],
         quarterly_financials=quarterly_financials,
         period_date_10k=period_date_10k,
         period_date_10q=period_date_10q,
@@ -1069,7 +936,7 @@ def list_erp_catalog():
     return {"countries": countries, "regions": regions}
 
 
-@router.post("/valuation")
+@router.post("/valuation", dependencies=[Depends(calculation_slot), Depends(new_session_slot)])
 def create_valuation(req: ValuationRequest):
     """Run full valuation pipeline and return results."""
     store = _get_damodaran_store()
@@ -1095,7 +962,7 @@ def discard_valuation(session_id: str):
         raise HTTPException(status_code=404, detail="Session not found")
 
 
-@router.patch("/valuation/{session_id}")
+@router.patch("/valuation/{session_id}", dependencies=[Depends(calculation_slot)])
 def patch_valuation(session_id: str, req: OverrideRequest):
     """Apply overrides to inputs and recompute."""
     session = get_session(session_id)
@@ -1186,7 +1053,7 @@ def patch_valuation(session_id: str, req: OverrideRequest):
     return _report_to_dict(session)
 
 
-@router.post("/valuation/{session_id}/sensitivity")
+@router.post("/valuation/{session_id}/sensitivity", dependencies=[Depends(calculation_slot)])
 def sensitivity(session_id: str):
     """Run the Damodaran-style sensitivity tornado.
 

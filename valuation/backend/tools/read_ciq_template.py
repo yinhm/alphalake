@@ -32,9 +32,11 @@ Returns:
 from __future__ import annotations
 
 import logging
+import math
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
+from zipfile import ZipFile
 
 import openpyxl
 
@@ -174,6 +176,13 @@ def route_period(period) -> tuple[str, int | None]:
 # ── Main entry ────────────────────────────────────────────────────────────
 
 
+def validate_ciq_archive(file_path: str | Path) -> None:
+    """A small upload must not expand into an unbounded in-memory workbook."""
+    with ZipFile(file_path) as archive:
+        if len(archive.infolist()) > 128 or sum(info.file_size for info in archive.infolist()) > 4 * 1024 * 1024:
+            raise ValueError('CIQ workbook exceeds the 4 MiB uncompressed service budget')
+
+
 def read_ciq_template(file_path: str | Path) -> dict:
     """Read a resolved CIQ template and return structured data.
 
@@ -183,6 +192,7 @@ def read_ciq_template(file_path: str | Path) -> dict:
     but its period field is ignored in favor of the parsed form.
     """
     path = str(file_path)
+    validate_ciq_archive(path)
 
     # Load the workbook twice — once with formulas, once with cached values.
     # Column D holds `=C{row}`, which in data_only=True evaluates to the
@@ -192,6 +202,10 @@ def read_ciq_template(file_path: str | Path) -> dict:
     wb_v = openpyxl.load_workbook(path, data_only=True)
     ws_f = wb_f["CIQ_Data"]
     ws_v = wb_v["CIQ_Data"]
+    if ws_f.max_row > 2500 or ws_f.max_column > 32:
+        wb_f.close()
+        wb_v.close()
+        raise ValueError('CIQ worksheet exceeds the 2500-row/32-column service budget')
 
     # Ticker from B1 (same in both)
     ticker = str(ws_v["B1"].value or "").strip()
@@ -262,7 +276,9 @@ def read_ciq_template(file_path: str | Path) -> dict:
                 if offset == 0:
                     period_dates["period_date_annual"] = formatted
             elif bucket == "quarterly":
-                period_dates["period_date_quarterly"] = formatted
+                period_dates[f"period_date_quarterly_fq{offset}"] = formatted
+                if offset == 0:
+                    period_dates["period_date_quarterly"] = formatted
             else:
                 period_dates[variable] = formatted
             continue
@@ -295,26 +311,21 @@ def read_ciq_template(file_path: str | Path) -> dict:
             len(unknown_rows), unknown_rows[:5],
         )
 
-    # R&D fallback: if r_and_d_expense is zero/null, use r_and_d_expense_fn
+    # R&D footnote fallback only for unknown primary values; retain a reported zero.
     for dataset in [annual, quarterly]:
         for offset, data in dataset.items():
             primary = data.get("r_and_d_expense")
             fallback = data.get("r_and_d_expense_fn")
-            if (primary is None or primary == 0) and fallback and fallback != 0:
+            if primary is None and fallback is not None:
                 data["r_and_d_expense"] = fallback
             data.pop("r_and_d_expense_fn", None)
 
     # Also apply to current[] — some templates fetch R&D as current-period only.
-    if current.get("r_and_d_expense") in (None, 0) and current.get("r_and_d_expense_fn"):
+    if current.get("r_and_d_expense") is None and current.get("r_and_d_expense_fn") is not None:
         current["r_and_d_expense"] = current["r_and_d_expense_fn"]
     current.pop("r_and_d_expense_fn", None)
 
     # ── Geographic segments post-processing ───────────────────────────────
-    _JUNK_LABELS = (
-        "headquarters", "corporate", "unallocated", "eliminations",
-        "inter-segment", "intersegment", "restructuring", "finance income",
-        "finance costs", "finance expense", "hq",
-    )
     geo_segments: list[dict] = []
 
     if _GEO_RAW:
@@ -323,12 +334,12 @@ def read_ciq_template(file_path: str | Path) -> dict:
             name = _GEO_RAW.get(f"geo_seg_name_{rank}")
             rev = _GEO_RAW.get(f"geo_seg_rev_{rank}")
             if not isinstance(name, str) or not name.strip():
-                continue
-            if not isinstance(rev, (int, float)) or rev <= 0:
-                continue
-            if any(j in name.lower() for j in _JUNK_LABELS):
-                continue
-            geo_segments.append({"rank": rank, "name": name.strip(), "revenue": float(rev)})
+                if rev in (None, 0):
+                    continue
+                name = f'[unresolved rank {rank}]'
+            if not isinstance(rev, (int, float)):
+                rev = None
+            geo_segments.append({"rank": rank, "name": name.strip(), "revenue": float(rev) if rev is not None else None})
     else:
         # Fallback — scan the sheet for IQ_GEO_SEG_*_ABS formulas in any
         # column. User may have hand-added them without touching _RowMap.
@@ -361,18 +372,17 @@ def read_ciq_template(file_path: str | Path) -> dict:
             row = scanned[rank]
             name = row.get("name"); rev = row.get("revenue")
             if not isinstance(name, str) or not name.strip():
-                continue
-            if not isinstance(rev, (int, float)) or rev <= 0:
-                continue
-            if any(j in name.lower() for j in _JUNK_LABELS):
-                continue
-            geo_segments.append({"rank": rank, "name": name.strip(), "revenue": float(rev)})
+                if rev in (None, 0):
+                    continue
+                name = f'[unresolved rank {rank}]'
+            geo_segments.append({"rank": rank, "name": name.strip(), "revenue": float(rev) if rev is not None else None})
 
     if geo_segments:
-        total_rev = sum(s["revenue"] for s in geo_segments)
-        if total_rev > 0:
+        total_rev = annual.get(0, {}).get('revenues')
+        if isinstance(total_rev, (int, float)) and math.isfinite(total_rev) and total_rev > 0:
             for s in geo_segments:
-                s["pct"] = s["revenue"] / total_rev
+                # Keep the company denominator, including omitted/unresolved revenue.
+                s["pct"] = s['revenue'] / total_rev if s['revenue'] is not None else None
 
     return {
         "ticker": ticker,

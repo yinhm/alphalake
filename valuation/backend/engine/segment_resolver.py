@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import math
 import re
 import unicodedata
 from pathlib import Path
@@ -275,10 +276,13 @@ def resolve_segment(raw_name: str, store) -> dict:
                 weight = float(m.get("weight", 0))
                 mem_erp = _get_country_erp(to, store) if kind == "country" else _get_regional_erp(to, store)
                 members.append({"to": to, "kind": kind, "weight": weight, "erp": mem_erp})
+                total_weight += weight
                 if mem_erp is not None and weight > 0:
                     total_erp += weight * mem_erp
-                    total_weight += weight
-            blended = (total_erp / total_weight) if total_weight > 0 else None
+            complete = (math.isclose(total_weight, 1, abs_tol=1e-6)
+                and all(math.isfinite(m['weight']) and m['weight'] >= 0
+                    and (m['weight'] == 0 or (m['erp'] is not None and math.isfinite(m['erp']))) for m in members))
+            blended = total_erp / total_weight if complete else None
             return {
                 "raw_name": raw_name,
                 "mapped_to": comp_entry.get("label") or canonical_key,
@@ -363,8 +367,8 @@ def resolve_segments(raw_segments: list[dict], store) -> list[dict]:
         res = resolve_segment(s["name"], store)
         resolved.append({
             "name": s["name"],
-            "revenue": s.get("revenue") or 0.0,
-            "pct": s.get("pct", 0.0),
+            "revenue": s.get("revenue"),
+            "pct": s.get("pct"),
             "resolution": res,
         })
 
@@ -383,8 +387,14 @@ def resolve_segments(raw_segments: list[dict], store) -> list[dict]:
                     "resolution": {**res},
                     "_raw_names": [],
                 }
-            buckets[key]["revenue"] += item["revenue"]
-            buckets[key]["pct"] += item["pct"]
+            if buckets[key]['revenue'] is None or item['revenue'] is None:
+                buckets[key]['revenue'] = None
+            else:
+                buckets[key]["revenue"] += item["revenue"]
+            if buckets[key]['pct'] is None or item['pct'] is None:
+                buckets[key]['pct'] = None
+            else:
+                buckets[key]["pct"] += item["pct"]
             buckets[key]["_raw_names"].append(item["name"])
         else:
             non_country.append(item)

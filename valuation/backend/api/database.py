@@ -21,7 +21,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from .session_store import calculation_slot, new_session_slot
 from pydantic import BaseModel, ConfigDict, Field
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -493,7 +494,7 @@ def _initialize_native_assumptions(inputs, report):
     return sources
 
 
-@valuation_router.post("/from-database")
+@valuation_router.post("/from-database", dependencies=[Depends(calculation_slot), Depends(new_session_slot)])
 def from_database(req: FromDatabaseRequest) -> dict:
     """Run the full valuation pipeline starting from a DB-sourced ticker.
     Returns the same shape as /valuation/fetch-from-file."""

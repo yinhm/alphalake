@@ -29,6 +29,44 @@ from .frontend import mount_frontend
 app = FastAPI(title="Valuation Engine API", version="0.1.0")
 
 
+class CalculationRequestLimit:
+    """Bound actual bytes before JSON/multipart parsing, including chunked uploads."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if (scope['type'] != 'http' or scope['method'] not in ('POST', 'PATCH')
+                or not scope['path'].startswith('/api/valuation')):
+            return await self.app(scope, receive, send)
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message['type'] == 'http.disconnect':
+                return
+            chunk = message.get('body', b'')
+            if len(body) + len(chunk) > 2 * 1024 * 1024:
+                response = JSONResponse(status_code=413, content={'detail': 'Calculation request exceeds the 2 MiB service budget'})
+                return await response(scope, receive, send)
+            body.extend(chunk)
+            if not message.get('more_body', False):
+                break
+        buffered = bytes(body)
+        del body
+        sent = False
+
+        async def replay():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return dict(type='http.request', body=buffered, more_body=False)
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+
+app.add_middleware(CalculationRequestLimit)
+
+
 @app.exception_handler(RequestValidationError)
 async def invalid_request_input(request: Request, error: RequestValidationError):
     # Invalid NaN/Infinity inputs must not break the JSON rejection response.

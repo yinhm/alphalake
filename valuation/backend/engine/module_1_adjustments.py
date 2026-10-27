@@ -10,7 +10,7 @@ from __future__ import annotations
 from pydantic import ValidationError
 
 import math
-from .data_dictionary import RawFinancials, AdjustmentInputs, AdjustedFinancials, InvalidValuationInput
+from .data_dictionary import RawFinancials, AdjustmentInputs, AdjustedFinancials, InvalidValuationInput, MAX_CALCULATION_YEARS
 
 
 def after_tax_operating_income(
@@ -98,7 +98,10 @@ def capitalize_operating_leases(
         beyond = operating_lease_commitments[5]
         avg_yr1_5 = sum(operating_lease_commitments[:5]) / max(n_yr, 1)
         if avg_yr1_5 > 0:
-            n_additional = round(beyond / avg_yr1_5)
+            years = beyond / avg_yr1_5
+            if not math.isfinite(years) or years > MAX_CALCULATION_YEARS:
+                raise InvalidValuationInput('derived lease annuity exceeds the 100-year calculation budget')
+            n_additional = round(years)
         else:
             n_additional = 1
         if n_additional > 0:

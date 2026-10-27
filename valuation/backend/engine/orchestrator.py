@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from pydantic import ValidationError
 
 from .data_dictionary import (
     CompanyValuationInput,
@@ -18,6 +19,7 @@ from .data_dictionary import (
     MultiplesResult,
     FinalValuation,
     InvalidValuationInput,
+    ValuationAssumptions,
 )
 from .module_1_adjustments import compute_adjustments
 from .module_2_risk import compute_cost_of_capital, resolve_debt_cost
@@ -62,6 +64,11 @@ def run_full_valuation(
     Returns:
         ValuationReport with all intermediate and final results.
     """
+    # Explicit paths may have been mutated after construction by a caller.
+    try:
+        ValuationAssumptions.model_validate(inputs.valuation_assumptions.model_dump())
+    except ValidationError as error:
+        raise InvalidValuationInput(str(error)) from error
     report = ValuationReport(ticker=inputs.ticker)
 
     # Sort raw financials: fiscal_year 0 = most recent

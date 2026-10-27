@@ -308,20 +308,12 @@ def generate_ciq_formulas(
             "fiscal_year_offset": 0,
         })
 
-    # Period dates: most recent annual (FY-0) and quarterly (FQ-0)
-    formulas.append({
-        "variable": "period_date_annual",
-        "mnemonic": "IQ_PERIODDATE",
-        "period": "IQ_FY-0",
-        "formula": _make_formula("period_date_annual", "IQ_PERIODDATE", "IQ_FY-0"),
-        "fiscal_year_offset": 0,
-    })
-    formulas.append({
-        "variable": "period_date_quarterly",
-        "mnemonic": "IQ_PERIODDATE",
-        "period": "IQ_FQ-0",
-        "formula": _make_formula("period_date_quarterly", "IQ_PERIODDATE", "IQ_FQ-0"),
-        "fiscal_year_offset": 0,
-    })
+    # Date evidence for every generated fiscal/quarter offset, not calendar-year guesses.
+    for kind, count, token in [('annual', max(years_back, rd_years_back) + 1, 'FY'),
+                               ('quarterly', quarterly_back, 'FQ')]:
+        for offset in range(count):
+            variable, period = f'period_date_{kind}', f'IQ_{token}-{offset}'
+            formulas.append(dict(variable=variable, mnemonic='IQ_PERIODDATE', period=period,
+                formula=_make_formula(variable, 'IQ_PERIODDATE', period), fiscal_year_offset=offset))
 
     return formulas
