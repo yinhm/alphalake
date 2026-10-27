@@ -1,5 +1,7 @@
 # Ginzu Understanding — Module Library
 
+> 本目录保留上游导入时的历史研究说明。下文“当前”“未实现”及权威性声明均指原文审查时点，不作为AlphaLake现行功能矩阵。当前以[方法契约](../../../docs/valuation/methodology-contract.md)、[引擎台账](../../../docs/valuation/engine-change-ledger.md)和[待审批边界](../../TODO.md)为准；历史原文不据当前测试结果改写。
+
 **Purpose.** For every compute module of the Damodaran Ginzu (`fcffsimpleginzu`) valuation workbook, this folder contains a single Markdown file capturing Claude's authoritative understanding of:
 
 1. The specific algorithm / formulas

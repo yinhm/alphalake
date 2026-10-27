@@ -1,5 +1,7 @@
 # Honest Audit — Code vs Ginzu Understanding Docs
 
+> 本文是上游导入前的历史审计；“NOT IMPLEMENTED”等结论保留当时含义，不是AlphaLake当前问题清单。现行实现及未闭合边界分别查[引擎台账](../../../docs/valuation/engine-change-ledger.md)、[Review待办](../../../docs/review-minor-backlog.md)和[待审批项](../../TODO.md)。
+
 **Stop-the-world self-check.** This document is written from actual code reads, not from memory. Every claim is what the file literally does, not what I wish it did.
 
 **Purpose:** give the user a specific per-module list of gaps between my module_XX.md promises and the actual backend/frontend implementation, so priorities can be set with full information.
