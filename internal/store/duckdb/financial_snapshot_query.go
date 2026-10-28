@@ -75,7 +75,7 @@ func snapshotObservationQueries(fields []SnapshotField) (string, error) {
  'provider_default' AS statement_scope,
  CASE WHEN m.value_kind IN ('monetary','per_share') THEN 'CNY' END AS currency,
  'tdx-float32-decimal-v4' AS normalization_rule,'standard-financial-v7' AS materializer_version
- FROM numeric_cells c LEFT JOIN fundamental.statement_field_run l ON l.source_record_id=c.source_record_id AND l.canonical_field=c.canonical_field
+ FROM numeric_cells c LEFT JOIN fundamental.statement_run l ON l.source_record_id=c.source_record_id AND list_contains(l.canonical_fields,c.canonical_field)
  JOIN fundamental.statement_field m ON m.source=c.primary_source AND m.canonical_field=c.canonical_field
  AND (m.valid_from IS NULL OR m.valid_from<=c.report_period) AND (m.valid_to IS NULL OR c.report_period<m.valid_to)
  ) SELECT * FROM observations o

@@ -182,7 +182,7 @@ func TestUpgradeMacroPreservesExistingContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err = db.Exec(`DROP TABLE macro.observation;DROP TABLE macro.series;DROP SCHEMA macro;UPDATE meta.schema_version SET version=58;INSERT INTO fundamental.statement_snapshot(source_record_id,instrument_id,report_period,ingest_run_id,revenue)VALUES(1,1,'2026-06-30',1,123.5)`); err != nil {
+	if _, err = db.Exec(`DROP TABLE fundamental.statement_run; CREATE TABLE fundamental.statement_field_run(source_record_id BIGINT,canonical_field VARCHAR,ingest_run_id BIGINT,PRIMARY KEY(source_record_id,canonical_field)); DROP TABLE macro.observation;DROP TABLE macro.series;DROP SCHEMA macro;UPDATE meta.schema_version SET version=58;INSERT INTO fundamental.statement_snapshot(source_record_id,instrument_id,report_period,ingest_run_id,revenue)VALUES(1,1,'2026-06-30',1,123.5)`); err != nil {
 		t.Fatal(err)
 	}
 	if err = Initialize(t.Context(), db); err == nil {
@@ -198,6 +198,9 @@ func TestUpgradeMacroPreservesExistingContent(t *testing.T) {
 	if err = UpgradeMacroData(t.Context(), db); err == nil {
 		t.Fatal("repeat migration accepted")
 	}
+	if err = UpgradeStatementRuns(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +209,7 @@ func TestUpgradeMacroPreservesExistingContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var version int
-	if err = db.QueryRow(`SELECT max(version) FROM meta.schema_version`).Scan(&version); err != nil || version != 59 {
+	if err = db.QueryRow(`SELECT max(version) FROM meta.schema_version`).Scan(&version); err != nil || version != SchemaVersion {
 		t.Fatal(version, err)
 	}
 	var nulls int

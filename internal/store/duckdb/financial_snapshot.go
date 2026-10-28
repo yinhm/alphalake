@@ -70,7 +70,7 @@ func CreateFinancialSnapshotTables(ctx context.Context, tx *sql.Tx, fields []Sna
   source_record_id BIGINT PRIMARY KEY,instrument_id BIGINT NOT NULL,source_filing_id BIGINT,
   report_period DATE NOT NULL,announcement_time TIMESTAMPTZ,
   ingest_run_id BIGINT NOT NULL,announcement_source VARCHAR NOT NULL DEFAULT 'cninfo',`+strings.Join(columns, ",")+`);
- CREATE TABLE fundamental.statement_field_run(source_record_id BIGINT NOT NULL,canonical_field VARCHAR NOT NULL,ingest_run_id BIGINT NOT NULL,PRIMARY KEY(source_record_id,canonical_field));
+ CREATE TABLE fundamental.statement_run(source_record_id BIGINT NOT NULL,ingest_run_id BIGINT NOT NULL,canonical_fields VARCHAR[] NOT NULL,PRIMARY KEY(source_record_id,ingest_run_id));
  CREATE TABLE fundamental.statement_rejection(
   source_record_id BIGINT NOT NULL,rule_code VARCHAR NOT NULL,fields VARCHAR[] NOT NULL,
   PRIMARY KEY(source_record_id,rule_code));`)

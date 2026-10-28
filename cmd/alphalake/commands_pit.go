@@ -32,8 +32,8 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 		return true, runEarningsGuidance(ctx, args[0], args[1:])
 	case "import-issuer-references", "upgrade-issuer-references":
 		return true, runIssuerReference(ctx, args[0], args[1:])
-	case "extend-capital-history":
-		return true, runCapitalHistory(ctx, args[1:])
+	case "extend-financial-history":
+		return true, runFinancialHistory(ctx, args[1:])
 	case "sync-native-reference", "export-native-references", "upgrade-native-references":
 		return true, runNativeReference(ctx, args[0], args[1:])
 	case "financial-statements":
@@ -362,24 +362,35 @@ func parseCLIDate(value string) (time.Time, error) {
 	return parsed.UTC(), nil
 }
 
-func parseFinancialLimit(args []string) (int, bool, string, time.Time, error) {
+func parseFinancialLimit(args []string) (int, bool, string, time.Time, time.Time, error) {
 	fs := flag.NewFlagSet("sync-financial", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	report := fs.String("report", "", "write structured source maintenance receipt to a new file")
+	fromText := fs.String("from", "", "earliest report period to synchronize, YYYY-MM-DD")
 	throughText := fs.String("through", "", "latest report period to synchronize, YYYY-MM-DD")
 	offline := fs.Bool("offline", false, "use local packages and identities without network")
 	all := fs.Bool("all", false, "all past packages")
 	latest := fs.Int("latest", 1, "newest N past packages")
 	if err := fs.Parse(args); err != nil {
-		return 0, false, "", time.Time{}, parseError(err)
+		return 0, false, "", time.Time{}, time.Time{}, parseError(err)
 	}
-	var through time.Time
+	var from, through time.Time
 	if *throughText != "" {
 		var err error
 		through, err = time.Parse("2006-01-02", *throughText)
 		if err != nil {
-			return 0, false, "", time.Time{}, parseError(err)
+			return 0, false, "", time.Time{}, time.Time{}, parseError(err)
 		}
+	}
+	if *fromText != "" {
+		var err error
+		from, err = time.Parse("2006-01-02", *fromText)
+		if err != nil {
+			return 0, false, "", time.Time{}, time.Time{}, parseError(err)
+		}
+	}
+	if !from.IsZero() && !through.IsZero() && from.After(through) {
+		return 0, false, "", time.Time{}, time.Time{}, usageError("--from must not follow --through")
 	}
 	suppliedLatest := false
 	fs.Visit(func(f *flag.Flag) {
@@ -388,10 +399,10 @@ func parseFinancialLimit(args []string) (int, bool, string, time.Time, error) {
 		}
 	})
 	if fs.NArg() != 0 || *latest < 1 || (*all && suppliedLatest) {
-		return 0, false, "", time.Time{}, usageError("use either --all or --latest positive-N")
+		return 0, false, "", time.Time{}, time.Time{}, usageError("use either --all or --latest positive-N")
 	}
 	if *all {
-		return 0, *offline, *report, through, nil
+		return 0, *offline, *report, through, from, nil
 	}
-	return *latest, *offline, *report, through, nil
+	return *latest, *offline, *report, through, from, nil
 }

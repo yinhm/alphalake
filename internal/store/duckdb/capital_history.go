@@ -82,13 +82,17 @@ func insertCapitalHistory(ctx context.Context, tx *sql.Tx) (int64, error) {
 		return 0, err
 	}
 	_, err = tx.ExecContext(ctx, `DROP TABLE _capital_history_review`)
-	return n, err
+	if err != nil {
+		return 0, err
+	}
+	history, err := insertFinancialHistory(ctx, tx)
+	return n + history, err
 }
 
-// ExtendCapitalHistory applies an explicit catalogue review to the current schema.
+// ExtendFinancialHistory applies the existing capital review and complete official history.
 // The normal materializer detects the changed catalogue signature and rebuilds
 // supported values from archived source records. No source values are copied here.
-func ExtendCapitalHistory(ctx context.Context, db *sql.DB) (int64, error) {
+func ExtendFinancialHistory(ctx context.Context, db *sql.DB) (int64, error) {
 	if err := requireStandardFinancialSchema(ctx, db); err != nil {
 		return 0, err
 	}
@@ -106,14 +110,14 @@ func ExtendCapitalHistory(ctx context.Context, db *sql.DB) (int64, error) {
 	return n, tx.Commit()
 }
 
-// RebuildCapitalHistoryCopy consumes existing identities and filing links in a
+// RebuildFinancialHistoryCopy consumes existing identities and filing links in a
 // newly created, unpublished copy. Partial package commits are never a published
 // result: the caller must verify the complete file before atomic replacement.
-func RebuildCapitalHistoryCopy(ctx context.Context, db *sql.DB) (runID int64, result CanonicalFundamentalResult, retErr error) {
-	if _, retErr = ExtendCapitalHistory(ctx, db); retErr != nil {
+func RebuildFinancialHistoryCopy(ctx context.Context, db *sql.DB) (runID int64, result CanonicalFundamentalResult, retErr error) {
+	if _, retErr = ExtendFinancialHistory(ctx, db); retErr != nil {
 		return
 	}
-	runID, retErr = StartIngestRun(ctx, db, "alphalake", "capital_history_rebuild", nil)
+	runID, retErr = StartIngestRun(ctx, db, "alphalake", "financial_history_rebuild", nil)
 	if retErr != nil {
 		return
 	}

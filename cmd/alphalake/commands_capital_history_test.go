@@ -34,7 +34,7 @@ func TestCapitalHistoryCopyKeepsSourceAndRejectsOverwrite(t *testing.T) {
 		return sha256.Sum256(b)
 	}
 	before := digest(source)
-	if err = runCapitalHistory(ctx, []string{source, output}); err != nil {
+	if err = runFinancialHistory(ctx, []string{source, output}); err != nil {
 		t.Fatal(err)
 	}
 	if digest(source) != before {
@@ -50,13 +50,13 @@ func TestCapitalHistoryCopyKeepsSourceAndRejectsOverwrite(t *testing.T) {
 	}
 	db.Close()
 	candidateHash := digest(output)
-	if err = runCapitalHistory(ctx, []string{source, output}); err == nil {
+	if err = runFinancialHistory(ctx, []string{source, output}); err == nil {
 		t.Fatal("existing output overwritten")
 	}
 	if digest(output) != candidateHash || digest(source) != before {
 		t.Fatal("overwrite failure mutated files")
 	}
-	if err = runCapitalHistory(ctx, []string{source, source}); err == nil {
+	if err = runFinancialHistory(ctx, []string{source, source}); err == nil {
 		t.Fatal("source overwrite accepted")
 	}
 }

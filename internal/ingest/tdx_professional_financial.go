@@ -35,6 +35,7 @@ type TDXProfessionalFinancialOptions struct {
 	Offline     bool      // only existing local packages and identities; no network calls
 	MaxPackages int       // zero means every listed package; positive processes newest N
 	Through     time.Time // optional maximum report period, independent of observation time
+	From        time.Time // optional inclusive lower bound, applied before newest-N selection
 	Now         func() time.Time
 	OnProgress  func(TDXProfessionalFinancialProgress)
 }
@@ -112,6 +113,9 @@ func SyncTDXProfessionalFinancialWithOptions(
 	}
 	if options.MaxPackages < 0 {
 		return summary, errors.New("max packages must be non-negative")
+	}
+	if !options.From.IsZero() && !options.Through.IsZero() && options.From.After(options.Through) {
+		return summary, errors.New("financial range starts after its upper bound")
 	}
 	now := time.Now()
 	if options.Now != nil {
@@ -198,6 +202,12 @@ func SyncTDXProfessionalFinancialWithOptions(
 	}
 	for len(entries) > 0 && entries[0].Filename > cutoff {
 		entries = entries[1:]
+	}
+	if !options.From.IsZero() {
+		floor := "gpcw" + options.From.Format("20060102") + ".zip"
+		for len(entries) > 0 && entries[len(entries)-1].Filename < floor {
+			entries = entries[:len(entries)-1]
+		}
 	}
 	if options.MaxPackages > 0 && len(entries) > options.MaxPackages {
 		entries = entries[:options.MaxPackages]

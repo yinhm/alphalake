@@ -104,3 +104,7 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.publish_native_valuati
 季度预告必须分别看标题截止期和实际经营起始日：v3对无法区分累计／单季的季度标签保留`unknown`，不将其自动计为7–9月。解释版本升级沿同一窗口离线重建，新增ID先判断是否仅重解释；来源取得时间、公司数和金额需另行比较，不能称为新增上游公告。具体以[预告期间契约](../../../docs/earnings-guidance-spec.md#季度标签的期间边界v3)为准。
 
 机器检查主库用`./alphalake status workspace/alphalake.duckdb --json`，先看`schema_supported`；旧的人类文本输出不能直接`json.load`。累计validation计数不代表本轮新增失败。发布stdout为JSONL，当前结果读delivery收据指向的`run.json`；计算复用的`web_checks`没有`http_status`，应核对实际`calculation=reused_verified_inputs`、完整范围及发布哈希。不要把收据格式判断错误当来源或网页失败而重复在线同步；多命令包装须前置失败即停。详细契约见[状态与收据](../../../docs/guides/system-delivery.md#状态与收据的机器读取)。
+
+### 显式补齐财务历史
+
+用户授权扩大历史时，`sync-financial <db-path> --all --from YYYY-MM-DD --through YYYY-MM-DD`按上下界选择清单中的真实包；未提供`--from`不改变既有选择。先在未发布副本执行`extend-financial-history <source-db> <new-candidate-db>`，复用官方定义一致的历史映射及源归档，验收后协调替换主库与消费快照。当前普通审核映射可追溯至2015年；已有更早有效映射和后续语义版本保留，单位／期间不一致及同名歧义不自动扩展。历史缺包须单列尝试及失败收据，不把缓存缺失称为上游没有。Stock显示10年度／40季度，支撑窗口48季度；估值的必需历史仍按实际方法决定。

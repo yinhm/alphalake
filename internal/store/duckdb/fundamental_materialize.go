@@ -236,7 +236,13 @@ func materializeCanonicalFundamentals(ctx context.Context, db *sql.DB, runID int
 		}
 		if !atomicCatalog {
 			if _, err = conn.ExecContext(ctx, `COMMIT`); err != nil {
-				return out, err
+				return out, fmt.Errorf("commit %s: %w", p.name, err)
+			}
+			// A rewritten copy can accumulate dirty wide rows beyond the read budget.
+			if unpublished {
+				if _, err = conn.ExecContext(ctx, `CHECKPOINT`); err != nil {
+					return out, fmt.Errorf("checkpoint %s: %w", p.name, err)
+				}
 			}
 		}
 	}

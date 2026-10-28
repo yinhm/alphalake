@@ -126,6 +126,12 @@ func TestSyncTDXProfessionalFinancialPersistsArtifactFactsAndCheckpoint(t *testi
 	if second.Skipped != 1 || source.packageCalls != 1 {
 		t.Fatalf("second=%#v calls=%d, want checkpoint skip without package fetch", second, source.packageCalls)
 	}
+	options.From = time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	options.Through = time.Time{}
+	third, err := SyncTDXProfessionalFinancialWithOptions(ctx, db, source, root, options)
+	if err != nil || third.Selected != 0 || source.packageCalls != 1 {
+		t.Fatalf("empty bounded range must not retrieve older packages: %#v calls=%d err=%v", third, source.packageCalls, err)
+	}
 }
 
 func TestUnresolvedFinancialRecordRetriesFromLocalArtifactWithoutRedownload(t *testing.T) {

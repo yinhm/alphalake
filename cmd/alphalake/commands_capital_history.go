@@ -13,9 +13,9 @@ import (
 
 // Review and rebuild an unpublished copy using existing filing links. The
 // caller compares the completed file before atomically replacing the source.
-func runCapitalHistory(ctx context.Context, args []string) error {
+func runFinancialHistory(ctx context.Context, args []string) error {
 	if len(args) != 2 {
-		return usageError("extend-capital-history <source-db> <new-candidate-db>")
+		return usageError("extend-financial-history <source-db> <new-candidate-db>")
 	}
 	source, err := store.OpenReadOnly(ctx, args[0])
 	if err != nil {
@@ -26,8 +26,8 @@ func runCapitalHistory(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if version != store.SchemaVersion {
-		return fmt.Errorf("capital history requires current schema %d", store.SchemaVersion)
+	if version != 59 && version != store.SchemaVersion {
+		return fmt.Errorf("financial history requires current schema %d", store.SchemaVersion)
 	}
 	if _, err = os.Stat(args[0] + ".wal"); !os.IsNotExist(err) {
 		return fmt.Errorf("source must be checkpointed and have no WAL before copying")
@@ -61,13 +61,25 @@ func runCapitalHistory(ctx context.Context, args []string) error {
 		return err
 	}
 	defer candidate.Close()
-	run, result, err := store.RebuildCapitalHistoryCopy(ctx, candidate)
+	if version == 59 {
+		if err = store.UpgradeStatementRuns(ctx, candidate); err != nil {
+			return err
+		}
+	}
+	run, result, err := store.RebuildFinancialHistoryCopy(ctx, candidate)
 	if err != nil {
 		return fmt.Errorf("unpublished candidate %s failed: %w", args[1], err)
 	}
 	if err = candidate.Close(); err != nil {
 		return err
 	}
-	fmt.Printf("unpublished capital history candidate: %s source_sha256=%s run=%d inserted=%d updated=%d removed=%d rejected=%d; existing filing links retained; compare before publication\n", args[1], hex.EncodeToString(hash.Sum(nil)), run, result.Inserted, result.Updated, result.Removed, result.Rejected)
+	compact := args[1] + ".compact"
+	if err = store.CompactFinancialCopy(ctx, args[1], compact); err != nil {
+		return err
+	}
+	if err = os.Rename(compact, args[1]); err != nil {
+		return err
+	}
+	fmt.Printf("unpublished financial history candidate: %s source_sha256=%s run=%d inserted=%d updated=%d removed=%d rejected=%d; existing filing links retained; compare before publication\n", args[1], hex.EncodeToString(hash.Sum(nil)), run, result.Inserted, result.Updated, result.Removed, result.Rejected)
 	return nil
 }

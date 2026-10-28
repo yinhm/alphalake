@@ -35,3 +35,9 @@ SQLite宽行须实测普通rowid表与WITHOUT ROWID的页占用及溢出，不�
 复验不得借缩小样本替代全范围性能结论。已完成的小批或某一阶段只能说明该范围，后续结构变更仍需用同一真实数据集测入库、重放、查询、整批导出及峰值内存。运行方式见[内存隔离](fundamental-memory-20260919.md)。
 
 已有测量：[存储切换](../history/financial-storage-cutover-20260925.md)、[物化内存](../history/materialization-memory.md)、[资本历史查询](../history/capital-history-performance.md)。当前数量与未完成项统一见[项目状态](../implementation-status.md)，不把早期原型速度或旧长表体积当成现行性能。
+
+## 历史补齐与共享血缘
+
+当前schema60按报告×运行保存已变字段集合，初始运行仍随宽行共享；不为成批新增历史值建立逐字段运行索引。schema59沿`extend-financial-history`在未发布副本转换，按源报告期分组核对展开血缘等价，数值和源定位不变，失败副本不发布。字段目录有新增历史区间时继续从可信ZIP重建，全部既有非空数值须经`cmd/check-financial-history`逐值保留检查。大规模改写按包提交检查点，整理后的新文件经完整验收后切换；不增加内存或缩小源包掩盖开销。
+
+物理整理复用[DuckDB整库结构复制](https://duckdb.org/docs/current/sql/statements/copy#copy-from-database--to)，数据按外键依赖顺序写入，核对每表行数与内容摘要、序列下一位置，再核对全部原标准值。运行记录分别保留失败、重建、幂等重放、消费导出、文件体积和服务峰值；不将字段增加或旧运行保留误称字节等价。

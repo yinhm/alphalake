@@ -1,6 +1,6 @@
 # 数据与估值架构
 
-本页描述当前结构和不变约束；实现范围见[项目状态](implementation-status.md)，历史设计见[早期设计](history/design-v0.md)，具体语义决策见[ADR索引](decisions/README.md)。当前只维护schema59，不保留旧模型兼容层。
+本页描述当前结构和不变约束；实现范围见[项目状态](implementation-status.md)，历史设计见[早期设计](history/design-v0.md)，具体语义决策见[ADR索引](decisions/README.md)。当前只维护schema60，不保留旧模型兼容层。
 
 ## 数据流与责任
 
@@ -41,6 +41,8 @@ AlphaLake交付事实、参考、确定性派生及显式假设，valuation消�
 | workspace派生文件 | SQLite、估值运行与研究结果，可按输入和版本重建 |
 
 唯一主库是`workspace/alphalake.duckdb`。原始证据按来源归档，源ZIP已保存时不在数据库重复持久化BLOB、原位值或源字段长表。
+
+财务数值保存在标准宽表；初始运行随报告行共享，后续变更在`fundamental.statement_run`按报告×运行保存字段集合。未变字段保留原运行，更新时先从旧集合移除被改字段，再合并本运行集合；不为每个新增历史值复制字符串键和索引。schema59只通过未发布副本的一次性转换进入60，逐期间核对展开后的全部字段血缘等价，再回收旧表；运行时不保留旧表或双查询路径。整库整理保留表、外键、查询宏和序列位置，按外键依赖顺序复制并核对行数／内容摘要，标准旧值另作逐值比较。
 
 个股财务页面按[Stock契约](stock-page-spec.md)消费`workspace/stock/stock.sqlite`：只投影实际展示的标准列、财务派生及报告级元数据，不复制治理长表、不扩原生估值SQLite。当前数据按完整已发布范围验收后原子切换；网页仅只读查询，不连接DuckDB或启动Go／估值。金融及缺项证券保留页面，适用性和估值准入分别判断。
 

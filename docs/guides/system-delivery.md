@@ -47,7 +47,7 @@ journalctl -u alphalake-native-publish --no-pager
 
 ### 全量数据与生产发布
 
-全量指本地已解析的沪深证券范围，不是只发布估值成功公司，也不要求追补上市前或更早历史。沿用既有历史窗口；先检查财务清单、校验已有缓存并按所选财报期同步，保留缓存回退、无效包和范围外冲突。主库参考合库，复用现有参考刷新收据；最近收盘日按交易所日历单独确定。申万部分失败保留旧有效归属及诊断，不认证分类已全部更新。
+全量指本地已解析的沪深证券范围，不是只发布估值成功公司，也不要求追补上市前或更早历史。日常沿用既有历史窗口；用户明确补历史时使用`sync-financial --from ... --through ...`限定来源范围，并在副本上执行`extend-financial-history`，经`go run ./cmd/check-financial-history <previous-db> <candidate-db>`核对全部既有标准值与源记录身份不变后发布；先检查财务清单、校验已有缓存并按所选财报期同步，保留缓存回退、无效包和范围外冲突。主库参考合库，复用现有参考刷新收据；最近收盘日按交易所日历单独确定。申万部分失败保留旧有效归属及诊断，不认证分类已全部更新。
 
 证券清单从主库全范围身份导出固定，不从准入或计算成功结果反推。先用`export-financial-snapshot`的`companies.jsonl`取得已解析身份，再一次调用`sync-valuation-quotes`刷新对应窗口；不能逐证券启动进程。所有命令仍须串行执行于独立1GiB服务。财务已取得且物化后，使用同一完整`--codes-file`及`--source-mode local`调用上述发布入口；前置实际在线来源日志和local发布收据分别保存。`tools.export_alphalake_sqlite --all`可独立构建全范围候选，`tools.audit_native_coverage`核对全部证券的财务准入、金融范围外及分类待定；采集、输入准入和DCF产出分别计数。
 

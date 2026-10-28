@@ -407,15 +407,29 @@ func TestSnapshotBatchPreservesExactValuesAndLineage(t *testing.T) {
 		t.Fatal(value)
 	}
 	var n int
-	check(conn.QueryRowContext(ctx, `SELECT count(*) FROM fundamental.statement_field_run WHERE source_record_id=1 AND canonical_field='lease_liabilities' AND ingest_run_id=3`).Scan(&n))
+	check(conn.QueryRowContext(ctx, `SELECT count(*) FROM fundamental.statement_run WHERE source_record_id=1 AND list_contains(canonical_fields,'lease_liabilities') AND ingest_run_id=3`).Scan(&n))
 	if n != 1 {
 		t.Fatal("changed field lineage missing")
+	}
+	_, err = conn.ExecContext(ctx, `UPDATE fundamental.statement_snapshot SET revenue=revenue+0.0000000001 WHERE source_record_id=1`)
+	check(err)
+	apply(3, records, 0, 1, 0)
+	check(conn.QueryRowContext(ctx, `SELECT count(*) FROM fundamental.statement_run WHERE source_record_id=1 AND ingest_run_id=3 AND len(canonical_fields)=2`).Scan(&n))
+	if n != 1 {
+		t.Fatal("same-run changes did not share lineage")
+	}
+	_, err = conn.ExecContext(ctx, `UPDATE fundamental.statement_snapshot SET lease_liabilities=lease_liabilities+0.0000000001 WHERE source_record_id=1`)
+	check(err)
+	apply(6, records, 0, 1, 0)
+	check(conn.QueryRowContext(ctx, `SELECT count(*) FROM fundamental.statement_run WHERE source_record_id=1 AND list_contains(canonical_fields,'lease_liabilities')`).Scan(&n))
+	if n != 1 {
+		t.Fatal("field retained more than one value run")
 	}
 	_, err = conn.ExecContext(ctx, `UPDATE fundamental.filing SET announcement_time='2026-03-02' WHERE filing_id=1`)
 	check(err)
 	apply(4, records, 0, 0, 0) // Record metadata changes do not rewrite field-value lineage.
 	apply(5, records, 0, 0, 0)
-	check(conn.QueryRowContext(ctx, `SELECT count(*) FROM fundamental.statement_field_run WHERE ingest_run_id IN (4,5)`).Scan(&n))
+	check(conn.QueryRowContext(ctx, `SELECT count(*) FROM fundamental.statement_run WHERE ingest_run_id IN (4,5)`).Scan(&n))
 	if n != 0 {
 		t.Fatal("disclosure-only change duplicated field lineage", n)
 	}

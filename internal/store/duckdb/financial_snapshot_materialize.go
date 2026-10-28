@@ -344,10 +344,17 @@ func MaterializeFinancialSnapshotBatch(ctx context.Context, conn *sql.Conn, runI
 	}
 	result.Inserted += insertedExisting
 	if changedExisting {
-		if _, err = conn.ExecContext(ctx, `INSERT INTO fundamental.statement_field_run
- SELECT source_record_id,list_extract([`+strings.Join(labels, ",")+`],n),ingest_run_id FROM _snapshot_changes CROSS JOIN range(1,`+strconv.Itoa(len(names)+1)+`) index(n)
- WHERE has_old AND new_values[n] IS NOT NULL AND new_values[n] IS DISTINCT FROM old_values[n]
- ON CONFLICT(source_record_id,canonical_field) DO UPDATE SET ingest_run_id=excluded.ingest_run_id`); err != nil {
+		if _, err = conn.ExecContext(ctx, `CREATE OR REPLACE TEMP TABLE _snapshot_run_changes AS
+ SELECT source_record_id,ingest_run_id,
+ list_transform(list_filter(range(1,`+strconv.Itoa(len(names)+1)+`),n->new_values[n] IS DISTINCT FROM old_values[n]),n->list_extract([`+strings.Join(labels, ",")+`],n)) AS changed_fields,
+ list_transform(list_filter(range(1,`+strconv.Itoa(len(names)+1)+`),n->new_values[n] IS NOT NULL AND new_values[n] IS DISTINCT FROM old_values[n]),n->list_extract([`+strings.Join(labels, ",")+`],n)) AS canonical_fields
+ FROM _snapshot_changes WHERE has_old;
+ UPDATE fundamental.statement_run l SET canonical_fields=list_filter(l.canonical_fields,f->NOT list_contains(c.changed_fields,f))
+ FROM _snapshot_run_changes c WHERE l.source_record_id=c.source_record_id AND list_has_any(l.canonical_fields,c.changed_fields);
+ DELETE FROM fundamental.statement_run WHERE source_record_id IN(SELECT source_record_id FROM _snapshot_run_changes) AND len(canonical_fields)=0;
+ INSERT INTO fundamental.statement_run SELECT source_record_id,ingest_run_id,canonical_fields FROM _snapshot_run_changes WHERE len(canonical_fields)>0
+ ON CONFLICT(source_record_id,ingest_run_id) DO UPDATE SET canonical_fields=list_sort(list_distinct(list_concat(statement_run.canonical_fields,excluded.canonical_fields)));
+ DROP TABLE _snapshot_run_changes`); err != nil {
 			return result, err
 		}
 	}

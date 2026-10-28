@@ -33,7 +33,7 @@ func TestFinancialReportKeepsPendingScopeAndFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "report.json")
-	limit, offline, report, through, err := parseFinancialLimit([]string{"--latest", "6", "--offline", "--report", path, "--through", "2026-06-30"})
+	limit, offline, report, through, _, err := parseFinancialLimit([]string{"--latest", "6", "--offline", "--report", path, "--through", "2026-06-30"})
 	if err != nil || limit != 6 || !offline || report != path || through.Format("2006-01-02") != "2026-06-30" {
 		t.Fatal(limit, offline, report, through, err)
 	}

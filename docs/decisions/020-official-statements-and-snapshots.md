@@ -111,7 +111,7 @@ SQL宏直接消费标准公告时点事实；CLI返回`alphalake-financial-state
 新库初始化包含该审核；既有schema54使用显式离线副本重建（在已核验资源硬限额的隔离服务内，目标文件必须不存在）：
 
 ```bash
-ALPHALAKE_WORKSPACE="$PWD/workspace" alphalake extend-capital-history \
+ALPHALAKE_WORKSPACE="$PWD/workspace" alphalake extend-financial-history \
   workspace/alphalake.duckdb /tmp/capital-history-candidate.duckdb
 ```
 

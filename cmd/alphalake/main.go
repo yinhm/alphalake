@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -88,7 +87,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  sync-company-industries <db-path> [--offline] [--python executable] [--parser path]")
 	fmt.Fprintln(os.Stderr, "  sync-industry-capital <db-path> [--offline] [--python executable] [--parser path]")
 	fmt.Fprintln(os.Stderr, "  upgrade-native-references <schema54-db> (explicit one-time schema55 upgrade)")
-	fmt.Fprintln(os.Stderr, "  extend-capital-history <source-db> <new-candidate-db> (offline copy and historical capital rebuild)")
+	fmt.Fprintln(os.Stderr, "  extend-financial-history <source-db> <new-candidate-db> (offline copy and historical financial rebuild)")
 	fmt.Fprintln(os.Stderr, "  sync-native-reference <db-path> --file workbook-stem [--local file | --offline] [--python executable] [--parser path]")
 	fmt.Fprintln(os.Stderr, "  export-native-references <db-path> --as-of RFC3339")
 	fmt.Fprintln(os.Stderr, "  sync-country-risk <db-path> [--local file | --offline] [--python executable] [--parser path]")
@@ -104,7 +103,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  calc-adjustments <db-path>")
 	fmt.Fprintln(os.Stderr, "  sync-classifications <db-path>")
 	fmt.Fprintln(os.Stderr, "  sync-industries <db-path>")
-	fmt.Fprintln(os.Stderr, "  sync-financial <db-path> [--all | --latest N] [--through YYYY-MM-DD] [--offline] [--report path]")
+	fmt.Fprintln(os.Stderr, "  sync-financial <db-path> [--all | --latest N] [--from YYYY-MM-DD --through YYYY-MM-DD] [--offline] [--report path]")
 	fmt.Fprintln(os.Stderr, "  upgrade-financial-availability <schema55-db> (explicit one-time schema56 upgrade)")
 	fmt.Fprintln(os.Stderr, "  upgrade-filing-coverage <schema52-db> (explicit one-time schema53 upgrade)")
 	fmt.Fprintln(os.Stderr, "  export-prospectuses <db-path>")
@@ -418,7 +417,7 @@ func main() {
 			usage()
 			os.Exit(2)
 		}
-		maxPackages, offline, reportPath, through, err := parseFinancialLimit(os.Args[3:])
+		maxPackages, offline, reportPath, through, from, err := parseFinancialLimit(os.Args[3:])
 		if err != nil {
 			fatal(err)
 		}
@@ -444,13 +443,17 @@ func main() {
 			defer source.Close()
 		}
 
-		artifactRoot := filepath.Dir(dbPath)
+		artifactRoot, err := duckstore.FinancialArchiveRoot(ctx, db)
+		if err != nil {
+			fatal(err)
+		}
 		lastFailures := 0
 		lastUnresolved := 0
 		options := ingest.TDXProfessionalFinancialOptions{
 			MaxPackages: maxPackages,
 			Offline:     offline,
 			Through:     through,
+			From:        from,
 			OnProgress: func(p ingest.TDXProfessionalFinancialProgress) {
 				if p.Error != "" {
 					fmt.Fprintf(os.Stderr, "TDX financial package failed: run=%d package=%s error=%q\n", p.RunID, p.Package, p.Error)

@@ -134,20 +134,24 @@ func TestFinancialPackageLimit(t *testing.T) {
 		args []string
 		want int
 	}{{nil, 1}, {[]string{"--all"}, 0}, {[]string{"--latest", "6"}, 6}} {
-		got, _, _, _, err := parseFinancialLimit(c.args)
+		got, _, _, _, _, err := parseFinancialLimit(c.args)
 		if err != nil || got != c.want {
 			t.Fatalf("%v: %d %v", c.args, got, err)
 		}
 	}
-	for _, args := range [][]string{{"--latest", "0"}, {"--latest", "-1"}, {"--all", "--latest", "1"}, {"--through", "2026-02-30"}, {"oops"}} {
-		if _, _, _, _, err := parseFinancialLimit(args); err == nil {
+	for _, args := range [][]string{{"--latest", "0"}, {"--latest", "-1"}, {"--all", "--latest", "1"}, {"--through", "2026-02-30"}, {"--from", "bad"}, {"--from", "2026-07-01", "--through", "2026-06-30"}, {"oops"}} {
+		if _, _, _, _, _, err := parseFinancialLimit(args); err == nil {
 			t.Fatalf("accepted %v", args)
 		}
+	}
+	_, _, _, through, from, err := parseFinancialLimit([]string{"--all", "--from", "2015-01-01", "--through", "2026-06-30"})
+	if err != nil || from.Year() != 2015 || through.Year() != 2026 {
+		t.Fatal(from, through, err)
 	}
 }
 
 func TestFinancialOfflineFlag(t *testing.T) {
-	limit, offline, _, _, err := parseFinancialLimit([]string{"--all", "--offline"})
+	limit, offline, _, _, _, err := parseFinancialLimit([]string{"--all", "--offline"})
 	if err != nil || limit != 0 || !offline {
 		t.Fatal(limit, offline, err)
 	}

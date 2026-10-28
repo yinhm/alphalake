@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const SchemaVersion = 59
+const SchemaVersion = 60
 
 //go:embed macro.sql
 var macroSQL string

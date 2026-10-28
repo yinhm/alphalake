@@ -37,7 +37,7 @@ func TestCapitalHistoryReview(t *testing.T) {
 	}
 	_, err = db.ExecContext(ctx, `DELETE FROM fundamental.provider_field WHERE notes LIKE 'official-capital-earnings-history-v1;%'`)
 	check(err)
-	nEarnings, err := ExtendCapitalHistory(ctx, db)
+	nEarnings, err := ExtendFinancialHistory(ctx, db)
 	check(err)
 	if nEarnings != 4 {
 		t.Fatal("capital/earnings incremental review", nEarnings)
@@ -54,7 +54,7 @@ func TestCapitalHistoryReview(t *testing.T) {
 	}
 	_, err = db.ExecContext(ctx, `DELETE FROM fundamental.provider_field WHERE notes LIKE 'official-income-composition-history-v1;%'`)
 	check(err)
-	nComposition, err := ExtendCapitalHistory(ctx, db)
+	nComposition, err := ExtendFinancialHistory(ctx, db)
 	check(err)
 	if nComposition != 4 {
 		t.Fatal("income/asset incremental review", nComposition)
@@ -63,7 +63,7 @@ func TestCapitalHistoryReview(t *testing.T) {
 	checkExec := func(query string) { _, e := db.ExecContext(ctx, query); check(e) }
 	checkExec(`UPDATE fundamental.provider_field SET zero_policy='reject' WHERE canonical_field IN ('bonds_payable','short_term_borrowings','long_term_borrowings','lease_liabilities') AND valid_to=DATE '2025-01-01'`)
 	checkExec(`UPDATE fundamental.provider_field SET zero_policy='reject' WHERE canonical_field='revenue_cumulative'`)
-	_, err = ExtendCapitalHistory(ctx, db)
+	_, err = ExtendFinancialHistory(ctx, db)
 	check(err)
 	check(db.QueryRowContext(ctx, `SELECT count(*) FROM fundamental.provider_field WHERE canonical_field IN ('bonds_payable','short_term_borrowings','long_term_borrowings','lease_liabilities','research_and_development_expense','debt_investments','revenue_cumulative') AND zero_policy!='allow'`).Scan(&count))
 	if count != 0 {
@@ -71,7 +71,7 @@ func TestCapitalHistoryReview(t *testing.T) {
 	}
 	// An existing catalogue must acquire minority equity without rewriting other reviews.
 	checkExec(`DELETE FROM fundamental.provider_field WHERE canonical_field='noncontrolling_interests' AND valid_to=DATE '2025-01-01'`)
-	nMinority, err := ExtendCapitalHistory(ctx, db)
+	nMinority, err := ExtendFinancialHistory(ctx, db)
 	check(err)
 	if nMinority != 1 {
 		t.Fatal("minority equity incremental review", nMinority)
@@ -85,7 +85,7 @@ func TestCapitalHistoryReview(t *testing.T) {
 	check(db.QueryRowContext(ctx, original).Scan(&before))
 	_, err = db.ExecContext(ctx, `DELETE FROM fundamental.provider_field WHERE notes LIKE 'official-capital-history-v1;%'; DELETE FROM fundamental.statement_field WHERE notes LIKE 'official-capital-history-v1;%'`)
 	check(err)
-	n, err := ExtendCapitalHistory(ctx, db)
+	n, err := ExtendFinancialHistory(ctx, db)
 	check(err)
 	if n != 27 {
 		t.Fatal(n)
@@ -94,7 +94,7 @@ func TestCapitalHistoryReview(t *testing.T) {
 	if count != 0 {
 		t.Fatal("published semantics changed before atomic replay")
 	}
-	n, err = ExtendCapitalHistory(ctx, db)
+	n, err = ExtendFinancialHistory(ctx, db)
 	check(err)
 	if n != 0 {
 		t.Fatal("replay changed mappings", n)
@@ -106,7 +106,7 @@ func TestCapitalHistoryReview(t *testing.T) {
 	// The current 25-field historical review lacks parent equity, not total equity.
 	_, err = db.ExecContext(ctx, `CREATE TEMP TABLE previous_equity_review AS SELECT * FROM fundamental.provider_field WHERE (canonical_field='equity_parent' AND valid_to=DATE '2025-01-01') IS NOT TRUE; DELETE FROM fundamental.provider_field WHERE canonical_field='equity_parent' AND valid_to=DATE '2025-01-01'`)
 	check(err)
-	n, err = ExtendCapitalHistory(ctx, db)
+	n, err = ExtendFinancialHistory(ctx, db)
 	check(err)
 	if n != 1 {
 		t.Fatal("parent equity incremental review", n)
@@ -118,7 +118,7 @@ func TestCapitalHistoryReview(t *testing.T) {
 	// Upgrading the earlier balance-field review adds only the six balance fields.
 	_, err = db.ExecContext(ctx, `CREATE TEMP TABLE previous_review AS SELECT * FROM fundamental.provider_field WHERE valid_to=DATE '2025-01-01' AND canonical_field NOT IN ('accounts_payable','accounts_receivable','current_assets','current_liabilities','inventories','trading_financial_assets'); DELETE FROM fundamental.provider_field WHERE valid_to=DATE '2025-01-01' AND canonical_field IN ('accounts_payable','accounts_receivable','current_assets','current_liabilities','inventories','trading_financial_assets')`)
 	check(err)
-	n, err = ExtendCapitalHistory(ctx, db)
+	n, err = ExtendFinancialHistory(ctx, db)
 	check(err)
 	if n != 6 {
 		t.Fatal("incremental review", n)
@@ -130,12 +130,12 @@ func TestCapitalHistoryReview(t *testing.T) {
 	// An incompatible historical review is never silently overwritten.
 	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET value_multiplier=1 WHERE canonical_field='lease_liabilities' AND valid_to=DATE '2025-01-01'`)
 	check(err)
-	if _, err = ExtendCapitalHistory(ctx, db); err == nil {
+	if _, err = ExtendFinancialHistory(ctx, db); err == nil {
 		t.Fatal("conflicting review accepted")
 	}
 	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET value_multiplier=10000 WHERE canonical_field='lease_liabilities' AND valid_to=DATE '2025-01-01'; UPDATE fundamental.source_field SET value_multiplier=1 WHERE name='lease_liabilities'`)
 	check(err)
-	if _, err = ExtendCapitalHistory(ctx, db); err == nil {
+	if _, err = ExtendFinancialHistory(ctx, db); err == nil {
 		t.Fatal("incompatible official unit accepted")
 	}
 }
@@ -278,7 +278,7 @@ func TestCapitalHistoryCopyFailureIsRecorded(t *testing.T) {
 	if err = os.Rename(path, path+".held"); err != nil {
 		t.Fatal(err)
 	}
-	run, _, err := RebuildCapitalHistoryCopy(ctx, db)
+	run, _, err := RebuildFinancialHistoryCopy(ctx, db)
 	if err == nil {
 		t.Fatal("missing archive accepted")
 	}

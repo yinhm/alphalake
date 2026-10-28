@@ -66,7 +66,7 @@ func benchmarkReplay(ctx context.Context, source, output, periods, codesFile str
  WHERE provider_code IN (SELECT unnest(string_split(?,','))) AND report_period IN (SELECT unnest(string_split(?,','))::DATE)`, strings.Join(codes, ","), periods)
 		must(err)
 		_, err = db.ExecContext(ctx, `DELETE FROM fundamental.statement_snapshot WHERE source_record_id IN(SELECT source_record_id FROM _bench_restore);
- DELETE FROM fundamental.statement_field_run WHERE source_record_id IN(SELECT source_record_id FROM _bench_restore)`)
+ DELETE FROM fundamental.statement_run WHERE source_record_id IN(SELECT source_record_id FROM _bench_restore)`)
 		must(err)
 	}
 	_, err = db.ExecContext(ctx, `SET enable_profiling='json'; SET profiling_mode='detailed'`)
