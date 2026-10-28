@@ -1,8 +1,11 @@
 package tdx
 
 import (
+	"bytes"
 	"context"
+	"crypto/md5"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -13,6 +16,7 @@ import (
 
 	tdxlib "github.com/injoyai/tdx"
 	"github.com/injoyai/tdx/protocol"
+	"github.com/yinhm/alphalake/internal/source/tdx/financial"
 )
 
 func TestFinancialPoolIsIndependentAndBounded(t *testing.T) {
@@ -61,18 +65,92 @@ func TestQuoteAndFinancialRequestsUseSeparateConnections(t *testing.T) {
 	}
 	defer c.Close()
 	c.financial.hosts = []string{financialHost}
-	count, err := withNode(t.Context(), c, "count", func(sdk *tdxlib.Client) (*protocol.CountResp, error) {
-		return sdk.GetCount(protocol.ExchangeSH)
-	})
-	if err != nil || count.Count != 7 {
-		t.Fatal(count, err)
-	}
-	entries, _, err := c.ProfessionalFinancialFileList(t.Context())
-	if err != nil || len(entries) != 1 || entries[0].Filename != "gpcw20161231.zip" {
-		t.Fatal(entries, err)
+	for range 100 {
+		count, err := withNode(t.Context(), c, "count", func(sdk *tdxlib.Client) (*protocol.CountResp, error) {
+			return sdk.GetCount(protocol.ExchangeSH)
+		})
+		if err != nil || count.Count != 7 {
+			t.Fatal(count, err)
+		}
+		entries, _, err := c.ProfessionalFinancialFileList(t.Context())
+		if err != nil || len(entries) != 1 || entries[0].Filename != "gpcw20161231.zip" {
+			t.Fatal(entries, err)
+		}
 	}
 	if c.session == nil || c.financial.session == nil || c.session == c.financial.session {
 		t.Fatal("quote and financial sessions were not independent")
+	}
+}
+
+func TestSDKFailedFrameClearsWaiter(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		host := reportTestServer(t, protocol.TypeCount, []byte{7, 0}, 50*time.Millisecond)
+		c, err := DialHosts([]string{host})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = withNode(t.Context(), c, "failed-frame", func(sdk *tdxlib.Client) (*protocol.CountResp, error) {
+			sdk.SetTimeout(10 * time.Millisecond)
+			if closed {
+				sdk.Close()
+			}
+			value, err := sdk.GetCount(protocol.ExchangeSH)
+			if err == nil || sdk.Wait.IsWait("1") {
+				t.Error("failed frame retained its waiter", closed, err)
+			}
+			return value, err
+		})
+		c.Close()
+		if err == nil {
+			t.Fatal("failed frame unexpectedly succeeded")
+		}
+	}
+}
+
+func TestSDKRegistersWaiterBeforeWriting(t *testing.T) {
+	host := reportTestServer(t, protocol.TypeCount, []byte{7, 0}, 0)
+	c, err := DialHosts([]string{host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_, err = withNode(t.Context(), c, "early-response", func(sdk *tdxlib.Client) (*protocol.CountResp, error) {
+		sdk.Event.OnWriteWith = func(frame []byte) ([]byte, error) {
+			id := binary.LittleEndian.Uint32(frame[1:5])
+			if !sdk.Wait.IsWait(fmt.Sprint(id)) {
+				return nil, fmt.Errorf("request %d was written before its waiter existed", id)
+			}
+			return frame, nil
+		}
+		return sdk.GetCount(protocol.ExchangeSH)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFinancialSDKDownloadsAndVerifiesWholeFile(t *testing.T) {
+	body := bytes.Repeat([]byte("verified transport bytes"), 3000)
+	sum := md5.Sum(body)
+	entry := financial.FileEntry{Filename: "gpcw20161231.zip", Size: int64(len(body)), MD5: hex.EncodeToString(sum[:])}
+	host := reportTestServer(t, protocol.TypeBlockInfo, body, 0)
+	c, err := DialHosts([]string{host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	got, err := c.ProfessionalFinancialPackage(t.Context(), entry)
+	if err != nil || !bytes.Equal(got, body) {
+		t.Fatal("SDK whole-file transfer differs", len(got), err)
+	}
+	entry.MD5 = strings.Repeat("0", 32)
+	if _, err = c.ProfessionalFinancialPackage(t.Context(), entry); err == nil || !strings.Contains(err.Error(), "md5=") {
+		t.Fatal("tampered manifest digest accepted", err)
+	}
+	entry.MD5 = hex.EncodeToString(sum[:])
+	entry.Size++
+	if _, err = c.ProfessionalFinancialPackage(t.Context(), entry); err == nil || !strings.Contains(err.Error(), "size=") {
+		t.Fatal("truncated file accepted", err)
 	}
 }
 
@@ -99,7 +177,8 @@ func reportTestServer(t *testing.T, responseType uint16, content []byte, delay t
 				t.Error("unexpected request length", length)
 				return
 			}
-			if _, err = io.CopyN(io.Discard, conn, int64(length)); err != nil {
+			payload := make([]byte, length)
+			if _, err = io.ReadFull(conn, payload); err != nil {
 				return
 			}
 			kind := binary.LittleEndian.Uint16(header[10:12])
@@ -112,7 +191,13 @@ func reportTestServer(t *testing.T, responseType uint16, content []byte, delay t
 			}
 			body := append([]byte(nil), content...)
 			if kind == protocol.TypeBlockInfo {
-				body = append(binary.LittleEndian.AppendUint32(nil, uint32(len(content))), content...)
+				start, size := int(binary.LittleEndian.Uint32(payload[:4])), int(binary.LittleEndian.Uint32(payload[4:8]))
+				if start >= len(content) {
+					body = nil
+				} else {
+					body = content[start:min(start+size, len(content))]
+				}
+				body = append(binary.LittleEndian.AppendUint32(nil, uint32(len(body))), body...)
 			}
 			reply := make([]byte, 16)
 			copy(reply, []byte{0xb1, 0xcb, 0x74, 0, 0x0c})

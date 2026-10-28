@@ -1,5 +1,7 @@
 module github.com/yinhm/alphalake
 
+replace github.com/injoyai/tdx => ./third_party/tdx
+
 go 1.25.0
 
 require (
