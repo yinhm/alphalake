@@ -58,7 +58,7 @@ def check(workspace):
                 signature.update(json.dumps([ticker,series['metric_id'],series['points']],sort_keys=True).encode())
         representative = [c for c in companies if c['latest_report_period']][:3]
         for company in representative:
-            for view,basis,limit in [('income','ytd',12),('balance','quarter',12),('cashflow','ttm',12),('income','annual',5)]:
+            for view,basis,limit in [('income','ytd',40),('balance','quarter',40),('cashflow','ttm',40),('income','annual',10)]:
                 response = client.get('/api/stock/'+company['ticker']+'/financials',params=dict(view=view,basis=basis,limit=limit,release_id=release))
                 response.raise_for_status()
         if client.get('/api/stock/'+companies[0]['ticker']+'/financials?release_id=invalid').status_code != 409:

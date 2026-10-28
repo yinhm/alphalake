@@ -17,7 +17,7 @@ import tempfile
 import time
 
 from data_sources.paths import workspace_path
-from data_sources.stock.metrics import (BASE_FIELDS, BASES, CARDS, COLUMNS, FLOWS, IMPLICIT_DERIVED,
+from data_sources.stock.metrics import (BASE_FIELDS, BASES, CARDS, COLUMNS, FLOWS, IMPLICIT_DERIVED, SUPPORT_QUARTERS,
     BALANCES, METRICS, VERSION, catalog, decimal, derive, quarter, rate, text)
 from data_sources.stock.pages import CONTRACT, SCHEMA, TICKER, snapshot
 from data_sources.us_cn_hk_db import CONTRACT as NATIVE_CONTRACT, input_contexts, publication_scope
@@ -294,7 +294,7 @@ def run(database, native, output, binary, period=None, asof=None):
             candidate.parent.mkdir()
             command = [str(binary.resolve()),'export-financial-snapshot',str(database.resolve()),
                 '--output',str(directory),'--scope-file',str(scope_file),'--fields',','.join(BASE_FIELDS),
-                '--from',quarter(period,24).isoformat(),'--period',period.isoformat(),'--as-of',asof.isoformat()]
+                '--from',quarter(period,SUPPORT_QUARTERS).isoformat(),'--period',period.isoformat(),'--as-of',asof.isoformat()]
             completed = subprocess.run(command,check=True,capture_output=True,text=True,timeout=900)
             if completed.stderr:
                 atomic_write(receipt_dir/'export.stderr.log',completed.stderr.encode())

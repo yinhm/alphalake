@@ -70,10 +70,12 @@ test('stock directory and company load without valuation; cards, charts, tables 
   await expect.poll(() => queries.at(-1)?.get('basis')).toBe('ttm');
   await page.getByRole('button', { name: '近20季', exact: true }).click();
   await expect.poll(() => queries.at(-1)?.get('limit')).toBe('20');
+  await page.getByRole('button', { name: '近40季', exact: true }).click();
+  await expect.poll(() => queries.at(-1)?.get('limit')).toBe('40');
   await page.getByRole('button', { name: '资产负债表', exact: true }).click();
   await expect.poll(() => queries.at(-1)?.get('view')).toBe('balance');
   await page.getByRole('button', { name: '年度', exact: true }).click();
-  await expect.poll(() => queries.at(-1)?.get('limit')).toBe('5');
+  await expect.poll(() => queries.at(-1)?.get('limit')).toBe('10');
   await expect(page.locator('.stock-chart').first().getByRole('application').first()).toContainText('2025年');
   await expect(page.locator('.stock-chart').first().getByRole('application').first()).not.toContainText('25Q4');
   await expect(page.locator('.stock-sources')).toContainText('不是严格历史PIT');

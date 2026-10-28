@@ -38,5 +38,5 @@ def detail(ticker: str, request: Request):
 
 @router.get('/{ticker}/financials')
 def financials(ticker: str, request: Request, view: str = 'overview', basis: str = 'quarter',
-               limit: int | None = Query(None, ge=1, le=20), release_id: str | None = Query(None, max_length=100)):
+               limit: int | None = Query(None, ge=1, le=40), release_id: str | None = Query(None, max_length=100)):
     return respond(request, store.financials, ticker, view, basis, limit, release_id)

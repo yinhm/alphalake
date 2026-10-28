@@ -98,11 +98,14 @@ def test_versions_etag_query_bounds_and_http_never_starts_process(publication,mo
     assert request('/api/stock/metrics').json()['metrics']
     assert request('/api/stock?offset=18446744073709551616').status_code==422
     assert request('/api/stock/SZSE:300866/financials?release_id=old').status_code==409
-    for suffix in ['limit=21','view=raw_sql','basis=unknown','basis=annual&limit=6']:
+    for suffix in ['limit=41','view=raw_sql','basis=unknown','basis=annual&limit=11']:
         assert request('/api/stock/SZSE:300866/financials?'+suffix).status_code==422
     annual=request('/api/stock/SZSE:300866/financials?basis=annual&limit=5').json()
     assert annual['periods'][-1]['end']=='2025-12-31'
     assert request('/api/stock/SZSE:300866/financials?basis=annual').status_code==200
+    ten=request('/api/stock/SZSE:300866/financials?basis=annual').json()
+    assert len(ten['periods'])==10 and ten['periods'][0]['end']=='2016-12-31'
+    assert len(request('/api/stock/SZSE:300866/financials?limit=40').json()['periods'])==40
 
 
 def test_zero_negative_missing_and_direct_quarter_policy():
@@ -155,6 +158,17 @@ def test_comparison_requires_current_before_rejecting_nonpositive_base(tmp_path,
         else:
             assert point['value'] is not None and point['yoy'] is not None and point['change'] is not None
             assert point['comparison_status']=='derived'
+
+
+def test_existing_direct_quarter_values_do_not_require_cumulative_history():
+    for direct, source in [('total_operating_revenue_quarter','total_operating_revenue'),
+                            ('cost_of_revenue_quarter','cost_of_revenue')]:
+        for amount in ['0','125.5']:
+            values, states=derive(date(2024,12,31),{'2024-12-31':{direct:amount}}, {})
+            assert values[direct]==amount
+            assert values[source] is None
+            assert direct not in states.get('missing_component',[])
+            assert direct not in states.get('derived',[])
 
 
 def test_replay_keeps_inode_and_failed_publish_rolls_back(publication,tmp_path,monkeypatch):

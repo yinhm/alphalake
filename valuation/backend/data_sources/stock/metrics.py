@@ -5,6 +5,9 @@ from decimal import Decimal, InvalidOperation, localcontext
 import calendar
 
 VERSION = 'stock-metrics-v1'
+ANNUAL_HISTORY = 10
+QUARTER_HISTORY = 40
+SUPPORT_QUARTERS = QUARTER_HISTORY + 8  # TTM and prior-year comparisons need earlier components.
 
 
 @dataclass(frozen=True)
@@ -28,8 +31,8 @@ class Metric:
 
 FLOWS = (
     Metric('revenue', '营业收入', 'income', 'revenue_cumulative', 'revenue', term='revenue'),
-    Metric('total_operating_revenue', '营业总收入', 'income', 'total_operating_revenue'),
-    Metric('cost_of_revenue', '营业成本', 'income', 'cost_of_revenue'),
+    Metric('total_operating_revenue', '营业总收入', 'income', 'total_operating_revenue', 'total_operating_revenue_quarter'),
+    Metric('cost_of_revenue', '营业成本', 'income', 'cost_of_revenue', 'cost_of_revenue_quarter'),
     Metric('selling_expenses', '销售费用', 'income', 'selling_expenses'),
     Metric('administrative_expenses', '管理费用', 'income', 'administrative_expenses'),
     Metric('finance_costs', '财务费用', 'income', 'finance_costs'),

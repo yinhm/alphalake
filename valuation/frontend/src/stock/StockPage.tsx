@@ -174,7 +174,7 @@ function Company({ ticker }: { ticker: string }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const basis = Object.hasOwn(BASIS, params.get('basis') ?? '') && params.get('basis') !== 'instant' ? params.get('basis')! : 'quarter';
-  const limit = basis === 'annual' ? 5 : params.get('window') === '20' ? 20 : 12;
+  const limit = basis === 'annual' ? 10 : ['20', '40'].includes(params.get('window') ?? '') ? Number(params.get('window')) : 12;
   const tab = ['income', 'balance', 'cashflow'].includes(params.get('tab') ?? '') ? params.get('tab')! : 'income';
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([ticker, basis, limit, tab, attempt]);
@@ -214,7 +214,7 @@ function Company({ ticker }: { ticker: string }) {
         <p>最新正式报告期：<strong>{reportLabel(co.latest_report_period)}</strong> · {STATE[co.financial_status] ?? co.financial_status}</p></div>
         <div className="stock-price"><span>未复权收盘价</span><strong>{co.stock_price === null ? '—' : `${number(co.stock_price)?.toFixed(2)}元`}</strong><small>交易日 {co.quote_date ?? '未知'}</small></div></header>
       <div className="stock-toolbar"><div role="group" aria-label="期间口径">{['quarter', 'ytd', 'ttm', 'annual'].map(b => <button key={b} aria-pressed={overview.basis === b} onClick={() => update('basis', b)}>{BASIS[b]}</button>)}</div>
-        {basis !== 'annual' && <div role="group" aria-label="历史窗口">{[12, 20].map(w => <button key={w} aria-pressed={limit === w} onClick={() => update('window', String(w))}>近{w}季</button>)}</div>}
+        {basis !== 'annual' && <div role="group" aria-label="历史窗口">{[12, 20, 40].map(w => <button key={w} aria-pressed={limit === w} onClick={() => update('window', String(w))}>近{w}季</button>)}</div>}
         <span>当前流量：{overview.periods.at(-1)?.label ?? '无数据'} · {BASIS[overview.basis]}</span></div>
       {pending && <p role="status" className="stock-muted">正在更新口径，当前仍显示上一批完整数据…</p>}
       <div className="stock-cards">{CARDS.map(id => {

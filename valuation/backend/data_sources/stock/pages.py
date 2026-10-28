@@ -6,7 +6,7 @@ import re
 import sqlite3
 
 from ..paths import workspace_path
-from .metrics import BASES, CARDS, IMPLICIT_DERIVED, METRICS, VERSION, calculation, catalog, period_start, quarter, source_fields
+from .metrics import ANNUAL_HISTORY, QUARTER_HISTORY, BASES, CARDS, IMPLICIT_DERIVED, METRICS, VERSION, calculation, catalog, period_start, quarter, source_fields
 
 SCHEMA = 1
 CONTRACT = 'alphalake-stock-v1'
@@ -98,10 +98,10 @@ OVERVIEW = set(CARDS) | {'operating_profit', 'net_income', 'net_margin', 'resear
 
 
 def financials(ticker, view='overview', basis='quarter', limit=None, release_id=None):
-    limit = (5 if basis == 'annual' else 12) if limit is None else limit
+    limit = (ANNUAL_HISTORY if basis == 'annual' else 12) if limit is None else limit
     if view not in ('overview', 'income', 'balance', 'cashflow') or basis not in (*BASES, 'annual'):
         raise StockError(422, '未知报表或期间口径')
-    if not 1 <= limit <= (5 if basis == 'annual' else 20):
+    if not 1 <= limit <= (ANNUAL_HISTORY if basis == 'annual' else QUARTER_HISTORY):
         raise StockError(422, '超过展示期间上限')
     metrics = [m for m in METRICS if (m.id in OVERVIEW if view == 'overview' else m.statement == view)]
     with snapshot(expected=release_id) as (conn, release):
