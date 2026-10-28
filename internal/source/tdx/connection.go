@@ -17,6 +17,8 @@ import (
 
 const maxServerAttempts = 3
 const nodeAttemptTimeout = 45 * time.Second
+const financialNodeAttemptTimeout = 15 * time.Minute
+const financialFrameTimeout = 30 * time.Second
 
 type nodeSession struct {
 	sdk  *tdxlib.Client
@@ -28,25 +30,32 @@ func (s *nodeSession) close() { s.once.Do(s.stop) }
 
 type nodeDial func(context.Context, string) (*nodeSession, error)
 
-// Client owns SDK connections. Operations are serialized so replacing a failed
-// connection cannot interrupt another request on that same connection.
-// ponytail: one active connection; use separate Clients if parallelism is needed.
+// Client keeps quote and financial sessions independent. Each pool serializes
+// operations so replacing a failed connection cannot interrupt another request.
 type Client struct {
-	mu      sync.Mutex
-	hosts   []string
-	index   int
-	session *nodeSession
-	dial    nodeDial
-	closed  bool
+	mu        sync.Mutex
+	hosts     []string
+	index     int
+	session   *nodeSession
+	dial      nodeDial
+	closed    bool
+	timeout   time.Duration
+	financial *Client
 }
 
 // DialDefault prepares a lazy connection: dial failures belong to the first
 // tracked operation and share its three-server budget, not a separate budget.
 func DialDefault() (*Client, error) {
-	return DialHosts(tdxlib.Hosts)
+	c, err := DialHosts(tdxlib.Hosts)
+	if err != nil {
+		return nil, err
+	}
+	// Professional financial files are served by calc hosts, not quote hosts.
+	c.financial.hosts = []string{"calc.tdx.com.cn:7709", "calc2.tdx.com.cn:7709"}
+	return c, nil
 }
 
-// DialHosts retains explicit order, normalizes ports and removes duplicates.
+// DialHosts explicitly overrides both pools, retaining order and removing duplicates.
 func DialHosts(hosts []string) (*Client, error) {
 	var unique []string
 	seen := map[string]bool{}
@@ -78,7 +87,10 @@ func DialHosts(hosts []string) (*Client, error) {
 	if len(unique) == 0 {
 		return nil, errors.New("TDX servers required")
 	}
-	return &Client{hosts: unique, dial: dialNode}, nil
+	return &Client{
+		hosts: unique, dial: dialNode, timeout: nodeAttemptTimeout,
+		financial: &Client{hosts: unique, dial: dialFinancialNode, timeout: financialNodeAttemptTimeout},
+	}, nil
 }
 func dialNode(ctx context.Context, host string) (*nodeSession, error) {
 	sdk, err := tdxlib.DialWith(func(_ context.Context) (ios.ReadWriteCloser, string, error) {
@@ -92,6 +104,16 @@ func dialNode(ctx context.Context, host string) (*nodeSession, error) {
 	sdk.SetTimeout(5 * time.Second)
 	return &nodeSession{sdk: sdk, stop: func() { sdk.Close() }}, nil
 }
+
+func dialFinancialNode(ctx context.Context, host string) (*nodeSession, error) {
+	session, err := dialNode(ctx, host)
+	if err == nil {
+		// A complete 30 KB frame can take over five seconds on the calc service.
+		session.sdk.SetTimeout(financialFrameTimeout)
+	}
+	return session, err
+}
+
 func (c *Client) Close() {
 	if c == nil {
 		return
@@ -100,6 +122,9 @@ func (c *Client) Close() {
 	defer c.mu.Unlock()
 	c.closed = true
 	c.disconnect()
+	if c.financial != nil {
+		c.financial.Close()
+	}
 }
 func (c *Client) disconnect() {
 	if c.session != nil {
@@ -131,7 +156,7 @@ func withNode[T any](ctx context.Context, c *Client, operation string, call func
 		}
 		host := c.hosts[c.index]
 		phase := "request"
-		attemptCtx, cancel := context.WithTimeout(ctx, nodeAttemptTimeout)
+		attemptCtx, cancel := context.WithTimeout(ctx, c.timeout)
 		var err error
 		if c.session == nil {
 			phase = "connect"

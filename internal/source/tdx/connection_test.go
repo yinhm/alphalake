@@ -97,8 +97,8 @@ func TestDefaultHostsFollowUpstreamAndContinueAfterFailure(t *testing.T) {
 		return nil, errors.New("unavailable")
 	}
 	for batch := 1; batch <= 2; batch++ {
-		if _, _, err = c.ProfessionalFinancialFileList(t.Context()); err == nil {
-			t.Fatal("failed financial request accepted")
+		if _, err = c.requests(t.Context()).GetReportFile("zhb.zip"); err == nil {
+			t.Fatal("failed quote report request accepted")
 		}
 		if !slices.Equal(attempted, c.hosts[:batch*maxServerAttempts]) {
 			t.Fatal("did not continue rotating through upstream pool", attempted)

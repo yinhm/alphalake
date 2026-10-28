@@ -18,17 +18,17 @@ type reportFileClient interface {
 }
 
 func (c *Client) ProfessionalFinancialFileList(ctx context.Context) ([]tdxfinancial.FileEntry, []byte, error) {
-	if c == nil {
+	if c == nil || c.financial == nil {
 		return nil, nil, fmt.Errorf("TDX client is not initialized")
 	}
-	return fetchProfessionalFinancialFileList(ctx, c.requests(ctx))
+	return fetchProfessionalFinancialFileList(ctx, c.financial.requests(ctx))
 }
 
 func (c *Client) ProfessionalFinancialPackage(ctx context.Context, entry tdxfinancial.FileEntry) ([]byte, error) {
-	if c == nil {
+	if c == nil || c.financial == nil {
 		return nil, fmt.Errorf("TDX client is not initialized")
 	}
-	return fetchProfessionalFinancialPackage(ctx, c.requests(ctx), entry)
+	return fetchProfessionalFinancialPackage(ctx, c.financial.requests(ctx), entry)
 }
 
 // NormalizeProfessionalFinancialPackage parses one verified raw package into
