@@ -48,7 +48,7 @@
 
 ## TDX已有接口与本地链路
 
-上游[injoyai/tdx接口说明](https://github.com/injoyai/tdx/blob/master/README.md)，本地依赖v0.0.87核对：
+上游[injoyai/tdx接口说明](https://github.com/injoyai/tdx/blob/master/README.md)，当前依赖v1.0.0接口复核（既有分类事实保留，不代表本轮重新采集）：
 
 - `GetTdxHy()`下载`tdxhy.cfg`，一次返回逐证券的通达信行业`TdxHy`及申万行业`SwHy`，无需逐家公司请求。
 - `GetZHBFiles()`取得`zhb.zip`，其中`incon.dat`提供行业代码、名称及可解析层级。不能只拿代码当行业名称，也不猜缺失的中间层。

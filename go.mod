@@ -5,7 +5,7 @@ go 1.25.0
 require (
 	github.com/duckdb/duckdb-go/v2 v2.10505.0
 	github.com/injoyai/ios v1.2.6
-	github.com/injoyai/tdx v0.0.87
+	github.com/injoyai/tdx v1.0.0
 	golang.org/x/text v0.34.0
 )
 
