@@ -18,7 +18,7 @@ import (
 const maxServerAttempts = 3
 const nodeAttemptTimeout = 45 * time.Second
 const financialNodeAttemptTimeout = 15 * time.Minute
-const financialFrameTimeout = 30 * time.Second
+const financialFrameTimeout = 60 * time.Second
 
 type nodeSession struct {
 	sdk  *tdxlib.Client
@@ -108,7 +108,7 @@ func dialNode(ctx context.Context, host string) (*nodeSession, error) {
 func dialFinancialNode(ctx context.Context, host string) (*nodeSession, error) {
 	session, err := dialNode(ctx, host)
 	if err == nil {
-		// A complete 30 KB frame can take over five seconds on the calc service.
+		// A verified calc response frame took 42 seconds on the live connection.
 		session.sdk.SetTimeout(financialFrameTimeout)
 	}
 	return session, err

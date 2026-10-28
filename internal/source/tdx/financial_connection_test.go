@@ -28,7 +28,7 @@ func TestFinancialPoolIsIndependentAndBounded(t *testing.T) {
 	if !slices.Equal(c.financial.hosts, []string{"calc.tdx.com.cn:7709", "calc2.tdx.com.cn:7709"}) {
 		t.Fatal(c.financial.hosts)
 	}
-	if c.timeout != 45*time.Second || c.financial.timeout != 15*time.Minute || financialFrameTimeout != 30*time.Second {
+	if c.timeout != 45*time.Second || c.financial.timeout != 15*time.Minute || financialFrameTimeout != 60*time.Second {
 		t.Fatal("quote and full financial transfer budgets differ")
 	}
 	c.dial = func(context.Context, string) (*nodeSession, error) {
@@ -182,7 +182,7 @@ func reportTestServer(t *testing.T, responseType uint16, content []byte, delay t
 				return
 			}
 			kind := binary.LittleEndian.Uint16(header[10:12])
-			if kind == protocol.TypeConnect {
+			if kind == protocol.TypeConnect || kind == protocol.TypeHeart {
 				continue
 			}
 			if kind != responseType {

@@ -28,3 +28,17 @@ func TestFinancialFrameCanExceedQuoteTimeout(t *testing.T) {
 		c.Close()
 	}
 }
+
+func TestFinancialFrameCanExceedThirtySeconds(t *testing.T) {
+	manifest := []byte("gpcw20170630.zip,b9d8508f947b963a8b9f3ff0d1b8d4cb,3070002\n")
+	host := reportTestServer(t, protocol.TypeBlockInfo, manifest, 31*time.Second)
+	c, err := DialHosts([]string{host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	entries, _, err := c.ProfessionalFinancialFileList(t.Context())
+	if err != nil || len(entries) != 1 || entries[0].Filename != "gpcw20170630.zip" {
+		t.Fatal("valid financial frame exceeded the old thirty-second budget", entries, err)
+	}
+}
