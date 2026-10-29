@@ -6,9 +6,8 @@ import math
 from pathlib import Path
 
 from engine.data_dictionary import CompanyValuationInput, ForecastYear
-from engine.orchestrator import run_full_valuation
 from engine.module_4_dcf import _tax_path
-from tools.review_native_policy import review_report
+from tools.review_native_policy import replay_report_inputs, review_report
 from tools.check_native_sqlite import value_digest
 
 
@@ -39,7 +38,7 @@ def compare(baseline, scenarios):
         prior = revenue
     replay.valuation_assumptions.annual_forecast = [
         ForecastYear(growth=g, margin=m, tax=t) for g, m, t in zip(growth, margins, taxes, strict=True)]
-    reproduced = run_full_valuation(replay)
+    reproduced = replay_report_inputs(replay, baseline)
     for field, expected in baseline['dcf'].items():
         if field == 'forecast_parameters':
             # Equal cash flows can come from scalar or explicit annual inputs;
@@ -62,7 +61,7 @@ def compare(baseline, scenarios):
         changed = inputs.model_copy(deep=True)
         changed.valuation_assumptions.annual_forecast = [
             ForecastYear(growth=g,margin=m,tax=t) for g,m,t in zip(scenario['growth'],margins,taxes,strict=True)]
-        report = run_full_valuation(changed)
+        report = replay_report_inputs(changed, baseline)
         dcf = report.dcf
         if report.cost_of_capital.model_dump() != baseline['cost_of_capital']:
             raise ValueError('growth-only comparison changed WACC')

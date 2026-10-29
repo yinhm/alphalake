@@ -1,5 +1,6 @@
 """对已核验统一情景比较终值过渡或公司历史资本代理；不改变经营、折现或终值政策。"""
 import argparse
+from copy import deepcopy
 import hashlib
 import json
 import math
@@ -7,9 +8,8 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from engine.data_dictionary import CompanyValuationInput
-from engine.orchestrator import run_full_valuation
 from tools.check_native_sqlite import value_digest
-from tools.review_native_policy import review_directory, review_report
+from tools.review_native_policy import replay_report_inputs, review_directory, review_report
 
 POLICY = dict(version='native-capital-transition-v1', unchanged_years=5, end_year=10,
     interpolation='linear_capital_per_revenue', terminal_basis='same_existing_terminal_reinvestment_and_lag',
@@ -75,9 +75,11 @@ def compare(baseline, basis='terminal-transition'):
         ratios = [ratio]*a.projection_years
     changed = original.model_copy(deep=True)
     changed.valuation_assumptions.annual_sales_to_capital = ratios
-    report = run_full_valuation(changed)
+    report = replay_report_inputs(changed, baseline)
     candidate = dict(inputs=changed.model_dump(mode='json'), **{key:getattr(report,key).model_dump(mode='json')
         for key in ('ltm_financials','adjusted','cost_of_capital','cashflow','dcf','final')})
+    if baseline.get('reference_snapshot') is not None:
+        candidate['reference_snapshot'] = deepcopy(baseline['reference_snapshot'])
     for key in ('ltm_financials','adjusted','cost_of_capital','cashflow'):
         if candidate[key] != baseline[key]:
             raise ValueError('capital-only scenario changed '+key)

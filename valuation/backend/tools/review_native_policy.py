@@ -223,13 +223,29 @@ def summarize_methodology(reviews):
         economic_approval='not_inferred', predictive_validity='not_established')
 
 
+def replay_report_inputs(inputs, body):
+    """多业务重放沿用同版原生行业参考，不能从单行业字段补齐分部。"""
+    choices = inputs.methodology_choices
+    if (choices.cost_of_capital_approach == 'detailed' and choices.reference_capital_inputs is None
+            and choices.beta_approach in ('multi_business_us', 'multi_business_global')):
+        snapshot = (body.get('reference_snapshot') or {}).get('id')
+        if not snapshot:
+            raise ValueError('matching native reference snapshot required for multi-business replay')
+        from api.routes import _build_industry_lookup, _get_damodaran_store
+        store = _get_damodaran_store()
+        if store.reference_snapshot.get('id') != snapshot:
+            raise ValueError('saved reference snapshot is not the available native publication')
+        return run_full_valuation(inputs, industry_lookup=_build_industry_lookup(store))
+    return run_full_valuation(inputs)
+
+
 def review_report(body, annual_evidence=None, source_context=None):
     inputs = CompanyValuationInput.model_validate(body['inputs'])
     if (inputs.reporting_currency != 'CNY' or inputs.stock_price_currency != 'CNY'
             or not re.fullmatch(r'(?:SHSE|SZSE):[0-9]{6}', inputs.ticker)):
         raise ValueError('CNY SH/SZ report required')
     # 复用引擎核对保存输入与结果，不能把被改写的现金流当作待审政策。
-    replay = run_full_valuation(inputs)
+    replay = replay_report_inputs(inputs, body)
     for field in ('ltm_financials', 'adjusted', 'cost_of_capital', 'cashflow', 'dcf', 'final'):
         if getattr(replay, field).model_dump(mode='json') != body[field]:
             raise ValueError('saved report does not replay: ' + field)
@@ -595,12 +611,12 @@ def review_report(body, annual_evidence=None, source_context=None):
             amortization_million_cny=amort, net_investment_million_cny=net,
             nonresearch_net_investment_million_cny=terminal_investment-net,
             evidence_verified=False)
-    result['methodology'] = methodology_review(inputs, replay, result)
+    result['methodology'] = methodology_review(inputs, replay, result, body)
     result['methodology']['assumption_sources'] = assumption_sources(body, source_context)
     return result
 
 
-def methodology_review(inputs, report, review):
+def methodology_review(inputs, report, review, reference_body):
     """把现有经济诊断汇总为通用方法契约；不以检查通过批准公司假设。"""
     a, raw, terminal = inputs.valuation_assumptions, report.ltm_financials, review['terminal']
     forecast = review['forecast']
@@ -655,7 +671,7 @@ def methodology_review(inputs, report, review):
     flag('model_defaults_require_explicit_economic_basis', bool(defaults))
     scenario = inputs.model_copy(deep=True)
     scenario.valuation_assumptions.roic_stable_override = terminal['wacc']
-    counter = run_full_valuation(scenario) if terminal['wacc'] > 0 else None
+    counter = replay_report_inputs(scenario, reference_body) if terminal['wacc'] > 0 else None
     base_value, counter_value = report.final.value_per_share, counter.final.value_per_share if counter else None
     return dict(version='native-methodology-v1', automatic_adoption=False,
         economic_basis='not_established_by_arithmetic', findings=findings,

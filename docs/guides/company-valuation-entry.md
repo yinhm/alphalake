@@ -49,6 +49,8 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.evaluate_native_policy \
 
 此入口不自动刷新行情/参考，也不认证请求里的财务来源、公司信用或未来经济依据。按原请求的财务/信息/股本时点解释；数据库当前参考绑定不能将归档WACC变成今日市场WACC。原始输入保存不变，原引擎仍重算公司派生指标。
 
+多业务Beta的研究重放、ROIC对照及增长／资本比较复用与原生计算相同的完整行业参考，核对保存响应的`reference_snapshot.id`。缺少该版本或当前发布不同则明确拒绝；不按当前表补历史、不丢弃未解析分部，也不改变既有Beta／EV/Sales口径或引入新默认。
+
 完整显式输入还可提供`valuation_assumptions.debt_tax_shield`；逐年/长期整体正常化WACC及对应债务分量须一起给出，不能只改债务权重后沿用不匹配的整体WACC。所有路径统一承接剩余NOL，规则及无到期/限额、部分比例边界见[亏损契约](../valuation/methodology-contract.md#亏损抵扣与融资税盾契约)。不另加自动融资预测或网页参数入口。
 
 ### 实际参数与来源
