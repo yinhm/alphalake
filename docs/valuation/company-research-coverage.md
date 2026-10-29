@@ -76,6 +76,8 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.coverage_research run 
 
 本批完成`freeze/check/run`后，`tools.coverage_research_delivery`接收运行目录、前一选股批次ID、原生基线报告ID及新的交付ID，生成本批公司报告、图表和累计总览。它只复用相同财务、参考、计算及审阅版本的旧公司结果；新公司逐家公司新增，重复覆盖必须另行明确修订，不能暗作新增完成数。累计冻结时间各公司分别保存，不伪造一个全市场同时冻结的日期。
 
+此入口拼装模型、参数依据及原笔记，不自动完成[经营业绩归因与研判](../../skills/alphalake-valuation/references/operating-analysis.md)。完整研究仍须由作者综合业务、最新业绩、同行／竞争、现金及资本配置，给出有证据的倾向和反证；拼装报告、图数及`complete`登记不能替代内容验收。需补强已登记正文时按[研究交付契约](../guides/research-delivery.md)新建版本、关联前版并引用原run，不原地改冻结页。尚无完整经营分析的材料须说明研究待补，不把它计为内容已经完备；本轮未自动重判或重写存量报告。
+
 修订索引须用`previous_report_id`绑定当前该公司报告，交付另建ID及前版关系；累计唯一公司数不因补算／修订增加。无此关联的重复公司拒绝。累计分别统计已留下研究记录、公司条件、诊断条件和仍无新值的公司，不用全部可计算数代替公司研究采用数。范围检查或材料不足的记录不称完整经营研究；完整队列处理完也不表示所有公司都有可采用的主值。
 
 图文生成与摘要导入须在两个串行进程执行，避免绘图缓冲、累计结果与导入校验副本叠加驻留。`coverage_research_delivery`只返回`screen_file`及`publication_status=not_published`，生成成功不等于选股已更新。随后用既有`valuation_results import-snapshot`完整核对原分母、登记及模型哈希，成功才原子切换`/screen`；失败保留旧指针，只重试未完成的导入，不重算或重画。新报告只引用旧研究，不复制全部旧模型／PDF或重新执行旧条件。每批均保留本批公司数、累计研究数、条件计算数及未解决数，固定队列未处理完不能称全市场研究完成。研究计划、结果、图片和所有运行收据均留workspace。

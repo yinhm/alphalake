@@ -6,7 +6,11 @@
 
 既有图文交付参考同提交的[公司研究细则](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/initiating-coverage/references/task1-company-research.md)及[制图细则](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/initiating-coverage/references/task4-chart-generation.md)：借鉴业务／客户／竞争／治理的覆盖和先有研究、财务、估值再制图的依赖；改为中文网页研究、通常4—8幅关键图，不继承6,000—8,000词、管理层履历配额、25—35图或分五次请求的强制流程。现金与估值图直接消费AlphaLake已保存输出；`tools.research_charts`是既有本地展示工具，不是上游代码或第二套估值模型。
 
-10月21日复核同提交的公司研究、`dcf-model`、`model-update`及`ic-memo`：进一步借鉴证据到假设的对应、更新前后对照及结论与反方证据并列，整合进既有references与报告模板。未采纳示例税率／增长区间、统一五年收敛、固定三情景或“最可能”标签，也未引入倍数目标价、评级、交易行动、反向DCF求解器或逐阶段审批。
+10月21日复核同提交的公司研究、`dcf-model`、`model-update`及`ic-memo`，借鉴证据到假设的对应、更新前后对照及结论与反方证据并列。2026-10-29进一步实读`initiating-coverage`的公司研究细则、`earnings-analysis`的[分析流程](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/earnings-analysis/references/workflow.md)与[写作／质量细则](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/earnings-analysis/references/best-practices.md)、竞争分析、单位经济及论点跟踪，结合本地实际报告中参数说明挤压经营分析的问题，改写为[经营研判](references/operating-analysis.md)及相应模板／交付复核。
+
+本次侧重分业务增量、利润驱动与持续性、现金及投入负担、真实同行对照、经营结论与反证，而非扩充远期数表。未采纳固定篇幅／图数／管理层履历配额、统一90天材料门槛、必须共识／评级、预测变化5%即调目标价、SaaS优秀阈值／总分、固定情景概率或付费数据依赖。公司缺披露时保留未归因项，不能因研究清单反向阻断有效事实或已有条件估值。
+
+2026-10-29通过GitHub接口核对到`main`为[`60565064557ca77b12f62aa7877f365d111c129d`](https://github.com/anthropics/financial-services/commit/60565064557ca77b12f62aa7877f365d111c129d)，其父提交就是上述固定版本；差异仅financial-analysis插件元数据及MCP JSON，所读研究Skill未变。因此继续沿原固定提交及许可证，不把接口配置更新当研究能力升级。
 
 本地适配重点是当前原生条件与经济依据分开、正式财务与较新中报／预告分开、经营特征决定取证重点、按实际字段核验年度路径，以及个股缺项不泛化为整批阻断。调用参数与运行位置核对现有实现，研究登记与计算ID分别保留。它们是研究流程约定，不构成新的参数选择算法、引擎方法或数据已完成核验的声明。
 
@@ -17,6 +21,7 @@
 | [initiating-coverage](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/initiating-coverage/SKILL.md) | 从公司研究、财务到估值和研究交付 | 统一七步流程；完整任务连续完成，不继承逐阶段确认、固定页数／图表数 |
 | [competitive-analysis](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/financial-analysis/skills/competitive-analysis/SKILL.md) | 行业经济、竞争、公司特征与综合判断 | 用会改变估值的量价、成本、市场和资本问题组织研究，不强制演示文稿 |
 | [thesis-tracker](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/thesis-tracker/SKILL.md) | 论点、支持／反证、观察指标与修订 | 连接经营主张与显式条件，不附带仓位、止损或多空交易建议 |
+| [unit-economics](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/private-equity/skills/unit-economics/SKILL.md) | 按商业模式选择经营指标、收入质量及单位毛利／履约负担 | 用于认识真实经营机制，披露才做客户／队列分析；不强求LTV/CAC，不采纳统一优秀阈值或机械评分 |
 | [dcf-model](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/financial-analysis/skills/dcf-model/SKILL.md) | 假设出处、现金流、WACC、终值、价值桥和敏感性 | 只调用现有引擎；不继承固定增长／税率、终值占比要求或新增退出倍数分支；Excel按需 |
 | [comps-analysis](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/financial-analysis/skills/comps-analysis/SKILL.md) | 可比公司选择、期间及财务口径核对 | 同业用于解释机制和量级，不按股价选参数，不将倍数估值设为必需 |
 | [earnings-analysis](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/earnings-analysis/SKILL.md) | 财报变化、驱动及原论点更新 | 与已有事实／本研究旧预测比较；无共识不造beat/miss，不要求固定篇幅或订阅终端 |
@@ -31,7 +36,6 @@
 | [sector-overview](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/sector-overview/SKILL.md) | 需要产业背景时解释需求与竞争，不扩大当前分类／多市场采集 |
 | [catalyst-calendar](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/catalyst-calendar/SKILL.md) | 记录已知观察事件；未知日期留空，不创建自动调度 |
 | [earnings-preview](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/earnings-preview/SKILL.md) | 财报前的研究问题清单；并非中国正式“业绩预告”的数据采集器，不替代预告契约 |
-| [unit-economics](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/private-equity/skills/unit-economics/SKILL.md) | 单位经济适用于业务时才用，不要求所有公司计算LTV/CAC |
 
 ## 方法与执行的归属
 

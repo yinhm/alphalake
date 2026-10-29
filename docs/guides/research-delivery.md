@@ -23,6 +23,8 @@ workspace/research/<id>/
 
 固定契约`alphalake-research-v1`。必需`contract/id/title/summary/kind/files`；`report_file`默认`report`。种类为`initial_coverage/thesis/independent_dcf/narrative_batch/research_note`；状态`complete/partial/archived`只表示研究交付状态，不是参数批准或预测认证。
 
+完整公司研究须由作者完成[经营研判与内容复核](../../skills/alphalake-valuation/references/operating-analysis.md#交付前的读者验收)：业务如何赚钱、最新业绩的驱动及持续性、竞争、现金和资本负担，以及自己的判断与反证。模型表、图和计算前笔记自动拼装不等于这一工作已经完成；资料／模型笔记未形成完整分析时按现有`partial`及limitations登记。旧报告不自动改状态或内容；补充经营研究另建ID、关联前版，可复用原计算并明确未重估，不因改写正文制造新估值日。本要求不增加接口字段、模型准入或自动内容评分。
+
 `published_at`由发布工具记录真实登记时点；`research_date`保留原研究日期，未知为空。财务期`financial_period`、带时区`information_as_of`及股本日`share_date`分别记录，不能借文件时间或登记时间补造。`tickers`、`run_ids`、`limitations`、`previous_id`按实际给定。
 
 每个文件登记稳定`id`、中文`label`、**workspace相对**`path`和`sha256`。主报告及附文是UTF-8 Markdown；图片、PDF、CSV、JSON、Excel和ZIP等可作为明确登记的附件。文件可引用本包或已有workspace证据；不允许绝对路径、`..`、反斜杠、逃出workspace的软链接、数据库或可执行网页。未登记文件不能经HTTP读取。

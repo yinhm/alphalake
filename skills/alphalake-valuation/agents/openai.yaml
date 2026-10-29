@@ -1,4 +1,4 @@
 interface:
-  display_name: "AlphaLake 估值"
-  short_description: "从公司经营证据论证年度假设，交付中文研究、明确每股条件值、关键分歧与图表"
-  default_prompt: "使用 $alphalake-valuation 研究这家公司：从已有数据与报告出发，解释业务、竞争及财务质量，将证据接到成套年度条件，给出明确每股价值、关键图表和最强反证，说明会改变判断的观察，并在research页面交付可追溯报告。"
+  display_name: "AlphaLake 公司研究与估值"
+  short_description: "拆解收入、利润和现金变化，研判竞争与资本配置，交付有经营依据的条件估值"
+  default_prompt: "使用 $alphalake-valuation 研究这家公司：先解释生意与最新业绩驱动，形成对增长持续性、竞争、利润和现金质量的明确判断，再将证据接到年度条件与每股价值，以关键图表、反证和观察指标在research页面交付可追溯报告。"
