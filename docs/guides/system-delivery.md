@@ -8,7 +8,9 @@
 
 输入必须明确：主库、发布目标、报告期、证券范围、来源模式，以及读取该发布目标的本地网页地址。优先使用`--published-scope`在排他锁内读取当前SQLite的完整范围，保留缺项、金融范围外和分类待定；它不自动发现未发布的新证券。首次建立或主动改变范围用`--codes-file`（每行一个六位代码）或重复`--code`，重复代码拒绝；不能以成功公司反推清单。每轮先冻结`codes.txt`及其SHA-256，再执行采集。`--risk-free-rate`可选：省略时验收同发布的人民币来源初值，显式提供时属于用户条件；两者都不能称公司市场WACC。
 
-完整在线手工交付示例（先确认8080读取目标SQLite、没有其他大任务在运行；`QUOTE_DATE`须经交易所日历核对为最近已完成交易日）：
+当前发布的财报期不代表上游最新期；维护当前财报时，先核验实时清单及真实非空包，不能照抄历史基期而永久排除新季度。原生快照目前采用统一基期，切换前明确未披露公司的缺项状态；不补零、不从旧SQLite拼接，也不把旧期改标为新期。
+
+完整在线手工交付示例（先确认8080读取目标SQLite、没有其他大任务在运行；`QUOTE_DATE`须经交易所日历核对为最近已完成交易日，`FINANCIAL_PERIOD`按本轮请求和实时源核验明确）：
 
 ```bash
 ALPHALAKE_REPO="$PWD"  # 在项目根目录执行
@@ -26,7 +28,7 @@ systemd-run --unit=alphalake-native-publish \
   "$ALPHALAKE_REPO/.venv/bin/python" -m tools.publish_native_valuation \
   --database workspace/alphalake.duckdb \
   --output workspace/valuation.sqlite \
-  --period 2026-06-30 \
+  --period "$FINANCIAL_PERIOD" \
   --published-scope \
   --source-mode online --latest 6 --sync-references \
   --quote-date "$QUOTE_DATE" \
