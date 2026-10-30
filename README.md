@@ -17,6 +17,7 @@
 | 搜索、筛选与比较已发布估值 | [选股页面与结果契约](docs/valuation/valuation-results-page-spec.md)（网页`/screen`） |
 | 阅读个股最新财务、季度图表与三表 | [个股财务栏目与只读发布](docs/stock-page-spec.md)（网页`/stock`） |
 | 用Agent完成公司研究、条件估值、解释与更新 | [估值Skill](skills/alphalake-valuation/SKILL.md) |
+| 并行研究一组公司、续作并交付批次综述与结果表 | [批次研究Skill](skills/alphalake-coverage/SKILL.md)，委派单公司估值Skill |
 | 复用数据、独立DCF与交叉校验 | [独立DCF Skill](skills/alphalake-dcf/SKILL.md) |
 | 核对自动假设与资本效率 | [估值方法](docs/valuation/README.md) |
 
@@ -40,12 +41,12 @@ PYTHONPATH=valuation/backend .venv/bin/python -m pytest -q valuation/backend/tes
 
 本地只读状态：`./alphalake status workspace/alphalake.duckdb`。财务、行情及参考更新并发布网页统一使用`tools.publish_native_valuation --published-scope`，在锁内冻结当前网页完整范围；在线模式另须明确最近已完成交易日`--quote-date`，具体命令见[发布手册](docs/guides/system-delivery.md)。业绩预告沿[独立入口](docs/guides/earnings-guidance.md)入主库，不自动发布进财务SQLite。命令参数以当前程序帮助为准，不照抄历史验收中的旧路径和版本。
 
-Codex日常维护可用`$alphalake`；`$alphalake-valuation`统一承接基本面深度研究、成套假设、原生条件估值、结果解释及财报后修订，也支持只做经营研判或查询已有结果。完整交付先解释最新收入、利润、现金和投入为何变化，形成对竞争及经营前景的判断，再给有依据的每股条件值、关键图表及反证；用现有`/research`阅读，不代表已具备合理参数自动选择器。`$alphalake-dcf`只复用数据，独立建模与交叉校验，缺事实允许定向官方PDF补证，交付中文报告及公式Excel。Skill源码随本仓库维护；本地首次安装可在项目根目录执行：
+Codex日常维护可用`$alphalake`；`$alphalake-valuation`统一承接基本面深度研究、成套假设、原生条件估值、结果解释及财报后修订，也支持只做经营研判或查询已有结果。完整交付先解释最新收入、利润、现金和投入为何变化，形成对竞争及经营前景的判断，再给有依据的每股条件值、关键图表及反证；用现有`/research`阅读，不代表已具备合理参数自动选择器。多家公司用`$alphalake-coverage`作上层编排，委派多个子Agent分别使用估值Skill，协调资源、恢复进度及汇总交付；它不是新的估值引擎或一键参数生成器。`$alphalake-dcf`只复用数据，独立建模与交叉校验，缺事实允许定向官方PDF补证，交付中文报告及公式Excel。Skill源码随本仓库维护；本地首次安装可在项目根目录执行：
 
 ```bash
 ALPHALAKE_SKILL_DIR="${CODEX_HOME:-$HOME/.codex}/skills"
 mkdir -p "$ALPHALAKE_SKILL_DIR"
-for ALPHALAKE_SKILL_NAME in alphalake alphalake-valuation alphalake-dcf; do
+for ALPHALAKE_SKILL_NAME in alphalake alphalake-valuation alphalake-coverage alphalake-dcf; do
   ln -s "$PWD/skills/$ALPHALAKE_SKILL_NAME" "$ALPHALAKE_SKILL_DIR/$ALPHALAKE_SKILL_NAME"
 done
 ```
