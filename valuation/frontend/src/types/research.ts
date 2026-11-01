@@ -4,6 +4,7 @@ export const RESEARCH_KINDS = {
   independent_dcf: '独立DCF',
   narrative_batch: '批量故事与估值',
   research_note: '研究专题',
+  quarterly_review: '季度业绩回顾',
 };
 export type ResearchKind = keyof typeof RESEARCH_KINDS;
 

@@ -55,6 +55,22 @@ def test_missing_directory_and_unknown_report_never_create_files(workspace):
     assert not (workspace / 'research').exists()
 
 
+def test_quarterly_review_category_is_shared_by_publish_filter_and_detail(workspace):
+    folder, body = draft(workspace, 'quarterly-test', kind='quarterly_review', tickers=[],
+                         financial_period='2026-09-30', share_date=None, run_ids=[])
+    publish(folder, body)
+    other, metadata = draft(workspace, 'company-test')
+    publish(other, metadata)
+    result = request('/api/research?kind=quarterly_review')
+    assert result.status_code == 200
+    assert result.json()['total'] == 1
+    assert result.json()['reports'][0]['id'] == 'quarterly-test'
+    detail = request('/api/research/quarterly-test').json()
+    assert detail['report']['kind'] == 'quarterly_review'
+    assert detail['report']['share_date'] is None and detail['report']['run_ids'] == []
+    assert request('/api/research?kind=unknown').status_code == 422
+
+
 def test_publish_search_detail_documents_and_read_only_pdf(workspace):
     folder, body = draft(workspace)
     published = publish(folder, body)

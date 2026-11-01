@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import unicodedata
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
@@ -16,7 +16,8 @@ from .paths import workspace_path
 
 CONTRACT = 'alphalake-research-v1'
 IDENTIFIER = r'^[a-z0-9][a-z0-9-]{0,79}$'
-KINDS = ('initial_coverage', 'thesis', 'independent_dcf', 'narrative_batch', 'research_note')
+ResearchKind = Literal['initial_coverage', 'thesis', 'independent_dcf', 'narrative_batch', 'research_note', 'quarterly_review']
+KINDS = get_args(ResearchKind)
 MEDIA = {'.md': 'text/plain', '.txt': 'text/plain', '.json': 'application/json', '.csv': 'text/csv',
          '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
          '.webp': 'image/webp', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -54,7 +55,7 @@ class ResearchReport(BaseModel):
     id: str = Field(pattern=IDENTIFIER)
     title: str = Field(min_length=1, max_length=240)
     summary: str = Field(min_length=1, max_length=2000)
-    kind: Literal['initial_coverage', 'thesis', 'independent_dcf', 'narrative_batch', 'research_note']
+    kind: ResearchKind
     status: Literal['complete', 'partial', 'archived'] = 'complete'
     tickers: list[str] = Field(default_factory=list, max_length=1000)
     published_at: AwareDatetime

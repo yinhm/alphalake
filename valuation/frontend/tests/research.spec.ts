@@ -48,15 +48,15 @@ const markdown = `## 核心结论
 
 <script>window.researchInjected=true</script>`;
 
-async function mock(page: Page, total = 1, tickers = report.tickers) {
-  const shownReport = { ...report, tickers };
+async function mock(page: Page, total = 1, tickers = report.tickers, kind = report.kind) {
+  const shownReport = { ...report, tickers, kind };
   const unexpected: string[] = [];
   await page.route(/^http:\/\/127\.0\.0\.1:4173\/api\//, async route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/knowledge/index') return route.fulfill({ json: { status: 'ready', release_id: 'test', schema_version: 1, terms: [] } });
     if (url.pathname.startsWith('/api/admin/')) return route.fulfill({ json: { configured: false, admin: false } });
     if (url.pathname === '/api/research') {
-      const matches = (!url.searchParams.get('q') || url.searchParams.get('q') === '300866') && (!url.searchParams.get('kind') || url.searchParams.get('kind') === report.kind);
+      const matches = (!url.searchParams.get('q') || url.searchParams.get('q') === '300866') && (!url.searchParams.get('kind') || url.searchParams.get('kind') === kind);
       return route.fulfill({ json: { contract: report.contract, reports: matches ? [shownReport] : [], total: matches ? total : 0, offset: Number(url.searchParams.get('offset') ?? 0), limit: 20, issues: [] } });
     }
     if (url.pathname === '/api/research/test-report') {
@@ -72,6 +72,15 @@ async function mock(page: Page, total = 1, tickers = report.tickers) {
   });
   return unexpected;
 }
+
+test('quarterly earnings reviews have a searchable category and independent detail', async ({ page }) => {
+  await mock(page, 1, [], 'quarterly_review');
+  await page.goto('/research?kind=quarterly_review');
+  await expect(page.getByLabel('研究类型')).toHaveValue('quarterly_review');
+  await expect(page.locator('.research-card-meta')).toContainText('季度业绩回顾');
+  await page.getByRole('link', { name: report.title }).click();
+  await expect(page.locator('.research-eyebrow')).toHaveText('季度业绩回顾');
+});
 
 test('research is independent of company loading; search, category, pagination and back restore the requested list', async ({ page }) => {
   const unexpected = await mock(page, 21);
