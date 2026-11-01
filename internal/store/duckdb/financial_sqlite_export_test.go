@@ -31,8 +31,12 @@ func TestFinancialSQLiteIndustryOrderIsStable(t *testing.T) {
 		symbols = append(symbols, symbol)
 	}
 	snapshot := classificationSnapshot(symbols...)
-	snapshot.Taxonomy.Code, snapshot.Taxonomy.Type = "tdx_industry", "industry"
+	snapshot.Taxonomy.Code, snapshot.Taxonomy.Type = "tdx_shenwan_industry", "industry"
 	snapshot.Nodes[0].Taxonomy = snapshot.Taxonomy
+	snapshot.Nodes[0].SourceNodeCode = "X000101"
+	snapshot.Nodes[0].ParentNodeCode = "X00"
+	snapshot.Nodes[0].Level = 3
+	snapshot.Nodes = append(snapshot.Nodes, domain.ClassificationNodeObservation{Taxonomy: snapshot.Taxonomy, SourceNodeCode: "X00", Name: "测试一级", Level: 1})
 	run, err := StartIngestRun(ctx, db, "tdx", "classification_industry", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +80,35 @@ func TestFinancialSQLiteIndustryOrderIsStable(t *testing.T) {
 			t.Fatal("unchanged industry export differs")
 		}
 		previous = raw
+		nodes, err := os.ReadFile(filepath.Join(dir, "industry_nodes.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parentID int64
+		var child struct {
+			ParentID int64 `json:"parent_node_id"`
+			Level    int   `json:"level"`
+		}
+		for _, line := range bytes.Split(bytes.TrimSpace(nodes), []byte("\n")) {
+			var node struct {
+				ID       int64  `json:"node_id"`
+				Code     string `json:"node_code"`
+				ParentID int64  `json:"parent_node_id"`
+				Level    int    `json:"level"`
+			}
+			if err = json.Unmarshal(line, &node); err != nil {
+				t.Fatal(err)
+			}
+			if node.Code == "X00" {
+				parentID = node.ID
+			}
+			if node.Code == "X000101" {
+				child.ParentID, child.Level = node.ParentID, node.Level
+			}
+		}
+		if parentID == 0 || child.ParentID != parentID || child.Level != 3 {
+			t.Fatalf("hierarchy lost: parent=%d child=%+v", parentID, child)
+		}
 	}
 }
 

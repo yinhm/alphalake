@@ -26,6 +26,7 @@
 - **公司研究与估值**：[Agent估值Skill](../skills/alphalake-valuation/SKILL.md)统一组织经营论点、假设论证、条件估值、完整解释与修订；[公司入口](guides/company-valuation-entry.md)、[运行查询](guides/valuation-run-query.md)、[运行比较](guides/valuation-comparison.md)维护程序契约。[独立DCF校验Skill](../skills/alphalake-dcf/SKILL.md)只复用数据，独立计算，允许定向官方PDF补证，不改变生产引擎或发布。
 - **多公司批次研究**：[批次研究Skill](../skills/alphalake-coverage/SKILL.md)作为上层编排，委派单公司估值Skill并行研究，集中协调重型任务、续作及公司详报／综述／选股批次交付；不改变单公司方法或全项目默认批次。
 - **研究报告平台**：[workspace交付、登记与只读阅读](guides/research-delivery.md)，入口`/research`，不依赖公司加载。
+- **季度业绩回顾**：[独立Skill](../skills/alphalake-quarterly-review/SKILL.md)，附样稿逐页/33图拆解、统计契约、正文与A4模板；已有TDX及本地资料离线准备，研究平台按“季度业绩回顾”筛选。
 - **全范围公司研究**：[研究输入与冻结](valuation/company-research-coverage.md)，区分公司故事、显式条件、原生基线和待研究；完整证券范围不代表全部已经研究完成。
 - **选股页面**：[表格、搜索、数值筛选与只读查询](valuation/valuation-results-page-spec.md)，入口`/screen`，沿冻结研究结果筛选研究候选，不重新估值。
 - **个股财务阅读**：[/stock栏目与当前契约](stock-page-spec.md)，提供最新季度、累计／TTM、图表、三表核心项目及独立只读投影；[首版验收](history/stock-pages-20261025.md)。

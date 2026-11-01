@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src file: data:; font-src file:;">
+  <title>{{report_title_escaped}}</title>
+  <style>{{print_css}}</style>
+</head>
+<body>
+  <header><span class="report-label">ALPHALAKE · 季度业绩回顾</span></header>
+  <!-- 此处仅放由同一Markdown正文经安全转换得到的HTML；不允许脚本或远程内容。 -->
+  {{report_body_safe_html}}
+</body>
+</html>

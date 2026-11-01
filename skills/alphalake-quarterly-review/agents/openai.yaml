@@ -1,0 +1,4 @@
+interface:
+  display_name: "AlphaLake 季度业绩回顾"
+  short_description: "复用TDX与本地数据，分析季度盈利、行业分化和现金质量，按研究分类交付图文综述"
+  default_prompt: "使用 $alphalake-quarterly-review 为指定季度生成沪深上市公司业绩回顾：只用AlphaLake已有TDX标准财务及本地资料，按样稿结构分析盈利增长、ROE、投入、现金与资产负债表，明确可比样本和缺项，在research中以季度业绩回顾分类交付图表报告。"

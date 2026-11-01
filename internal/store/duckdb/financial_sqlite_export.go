@@ -197,6 +197,12 @@ func ExportFinancialSQLiteRows(ctx context.Context, db *sql.DB, dir string, code
 	if err = scopeFile.Close(); err != nil {
 		return err
 	}
+	// Keep the existing hierarchy on the data side; consumers must not infer parents from codes.
+	if err = copyQuery("industry_nodes.jsonl", `SELECT n.node_id,n.parent_node_id,n.level,n.source_node_code AS node_code,n.name,
+ t.taxonomy_code,t.source FROM classification.node n JOIN classification.taxonomy t USING(taxonomy_id)
+ WHERE t.source='tdx' AND t.taxonomy_code='tdx_shenwan_industry' ORDER BY n.node_id`); err != nil {
+		return err
+	}
 	referenceJSON, err := json.Marshal(reference)
 	if err != nil {
 		return err

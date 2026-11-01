@@ -46,12 +46,14 @@ Codex日常维护可用`$alphalake`；`$alphalake-valuation`统一承接基本�
 ```bash
 ALPHALAKE_SKILL_DIR="${CODEX_HOME:-$HOME/.codex}/skills"
 mkdir -p "$ALPHALAKE_SKILL_DIR"
-for ALPHALAKE_SKILL_NAME in alphalake alphalake-valuation alphalake-coverage alphalake-dcf; do
+for ALPHALAKE_SKILL_NAME in alphalake alphalake-valuation alphalake-coverage alphalake-dcf alphalake-quarterly-review; do
   ln -s "$PWD/skills/$ALPHALAKE_SKILL_NAME" "$ALPHALAKE_SKILL_DIR/$ALPHALAKE_SKILL_NAME"
 done
 ```
 
 已有同名安装先核对来源，不覆盖其他Skill；可只链接所需目录。软链接让仓库更新同步生效，安装后下一轮对话可发现新Skill。独立DCF不调用现有估值引擎或原生导出；其公式Excel执行核验须使用实际可用的Linux计算工具，`openpyxl`本身不能重算。研究补证和结果不自动进入主库或财务快照。正式研究交付统一放`workspace/research/<id>`，登记后在`/research`阅读；正文、模型和结果不提交Git。
+
+市场季度财报综述使用独立的[`alphalake-quarterly-review`](skills/alphalake-quarterly-review/SKILL.md)：按样稿结构拆解盈利、ROE、投入、现金和资产负债表，复用TDX标准事实及本地资料，按“季度业绩回顾”分类交付；不新增一致预期等外部来源，不改公司估值或网页默认。
 
 ## 来源与致谢
 
