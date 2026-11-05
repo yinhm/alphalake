@@ -82,6 +82,49 @@ test('quarterly earnings reviews have a searchable category and independent deta
   await expect(page.locator('.research-eyebrow')).toHaveText('季度业绩回顾');
 });
 
+for (const [language, composing, committed] of [['Chinese', 'an', '安克'], ['Japanese', 'かい', '会計'], ['Korean', 'ㅎ', '한글']]) {
+  test(`${language} IME keeps composition local and searches only the committed text`, async ({ page }) => {
+    await mock(page, 21);
+    const queries: string[] = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname === '/api/research') queries.push(url.searchParams.get('q') ?? '');
+    });
+    await page.goto('/research?kind=initial_coverage&offset=20');
+    await expect(page.getByRole('link', { name: report.title })).toBeVisible();
+    queries.length = 0;
+    const search = page.getByRole('searchbox', { name: '搜索研究' });
+    await search.focus();
+    const ime = await page.context().newCDPSession(page);
+    await ime.send('Input.imeSetComposition', { text: composing, selectionStart: composing.length, selectionEnd: composing.length });
+    await expect(search).toHaveValue(composing);
+    await expect(search).toBeFocused();
+    await expect(page).toHaveURL(/\/research\?kind=initial_coverage&offset=20$/);
+    expect(queries).toEqual([]);
+    await ime.send('Input.imeSetComposition', { text: committed, selectionStart: committed.length, selectionEnd: committed.length });
+    await expect(search).toHaveValue(committed);
+    expect(new URL(page.url()).searchParams.has('q')).toBe(false);
+    expect(queries).toEqual([]);
+    await ime.send('Input.insertText', { text: committed });
+    await expect(search).toHaveValue(committed);
+    await expect.poll(() => queries).toEqual([committed]);
+    expect(new URL(page.url()).searchParams.get('q')).toBe(committed);
+    expect(new URL(page.url()).searchParams.get('kind')).toBe('initial_coverage');
+    expect(new URL(page.url()).searchParams.has('offset')).toBe(false);
+    await page.goBack();
+    await expect(search).toHaveValue('');
+    await expect(page).toHaveURL(/\/research\?kind=initial_coverage&offset=20$/);
+    await expect(page.getByRole('link', { name: report.title })).toBeVisible();
+    queries.length = 0;
+    await search.focus();
+    await ime.send('Input.imeSetComposition', { text: composing, selectionStart: composing.length, selectionEnd: composing.length });
+    await ime.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    await expect(search).toHaveValue('');
+    await expect(page).toHaveURL(/\/research\?kind=initial_coverage&offset=20$/);
+    expect(queries).toEqual([]);
+  });
+}
+
 test('research is independent of company loading; search, category, pagination and back restore the requested list', async ({ page }) => {
   const unexpected = await mock(page, 21);
   const unrelatedPages: string[] = [];

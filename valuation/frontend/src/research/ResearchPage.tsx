@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { apiErrorMessage, fetchResearch, fetchResearchCatalog } from '../api/client';
 import { RESEARCH_KINDS, type ResearchCatalog, type ResearchDetail } from '../types/research';
@@ -21,6 +21,8 @@ function ResearchTickers({ tickers }: { tickers: string[] }) {
 function ResearchList() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
+  const [search, setSearch] = useState(q);
+  const composing = useRef(false);
   const kind = params.get('kind') ?? '';
   const value = Number(params.get('offset') ?? 0);
   const offset = Number.isSafeInteger(value) && value >= 0 ? value : 0;
@@ -30,6 +32,9 @@ function ResearchList() {
   const catalog = result?.key === requestKey ? result.catalog : null;
   const error = result?.key === requestKey ? result.error : null;
   const pending = result?.key !== requestKey;
+  useEffect(() => {
+    if (!composing.current) setSearch(q);
+  }, [q]);
   useEffect(() => {
     const controller = new AbortController();
     void fetchResearchCatalog(q, kind, offset, controller.signal).then(result => {
@@ -51,7 +56,19 @@ function ResearchList() {
       <p>阅读公司研究、经营论点、条件估值及独立模型。每份报告保留原始时点、假设与限制。</p>
       <Link to="/screen">查看全部估值覆盖与价差表 →</Link></header>
     <form className="research-filters" onSubmit={event => event.preventDefault()} role="search">
-      <label>搜索研究<input type="search" value={q} onChange={event => update(event.target.value, kind)}
+      <label>搜索研究<input type="search" value={search}
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={event => {
+          composing.current = false;
+          const query = event.currentTarget.value;
+          setSearch(query);
+          if (query !== q) update(query, kind);
+        }}
+        onChange={event => {
+          const query = event.currentTarget.value;
+          setSearch(query);
+          if (!composing.current && query !== q) update(query, kind);
+        }}
         placeholder="公司、证券代码或研究主题" maxLength={160} /></label>
       <label>研究类型<select value={kind} onChange={event => update(q, event.target.value)}>
         <option value="">全部类型</option>{Object.entries(RESEARCH_KINDS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
