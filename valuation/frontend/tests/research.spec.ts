@@ -34,6 +34,14 @@ const markdown = `## 核心结论
 
 [研究目录](/research?kind=initial_coverage)
 
+[选股总览](/screen)
+
+[本批选股](/screen?dataset=test-dataset)
+
+[冒充选股的文件](/screen/private.txt)
+
+[伪装选股路由](/screen-bad)
+
 [冒充报告的文件](/research/other-report/private.txt)
 
 [越界报告路径](/research/../private.txt)
@@ -181,6 +189,11 @@ test('detail renders tables, formulas, registered links and attachments safely, 
   await expect(article.getByRole('link', { name: '本期宏观' })).toHaveAttribute('href', '/macro/cn-macro-test');
   await expect(article.getByRole('link', { name: '伪装宏观文件' })).toHaveCount(0);
   await expect(article.getByRole('link', { name: '研究目录' })).toHaveAttribute('href', '/research?kind=initial_coverage');
+  await expect(article.getByRole('link', { name: '选股总览' })).toHaveAttribute('href', '/screen');
+  await expect(article.getByRole('link', { name: '本批选股' })).toHaveAttribute('href', '/screen?dataset=test-dataset');
+  await expect(article.getByRole('link', { name: '本批选股' })).not.toHaveAttribute('target', '_blank');
+  await expect(article.getByRole('link', { name: '冒充选股的文件' })).toHaveCount(0);
+  await expect(article.getByRole('link', { name: '伪装选股路由' })).toHaveCount(0);
   await expect(article.getByRole('link', { name: '冒充报告的文件' })).toHaveCount(0);
   await expect(article.getByRole('link', { name: '越界报告路径' })).toHaveCount(0);
   await expect(article.getByRole('img')).toHaveCount(1);
