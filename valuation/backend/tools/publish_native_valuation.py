@@ -8,6 +8,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import signal
 import sqlite3
 import sys
@@ -277,8 +278,13 @@ def accept_financial_report(path, exit_code, codes):
     if len(pending) < report['unresolved_selected'] or (exit_code and report['unresolved_selected'] < 1):
         raise ValueError('financial exit status not explained by pending evidence')
     selected = report['pending_selected']
-    if len(selected) != report['unresolved_selected'] or any(not isinstance(r['instrument_id'], int) or r['instrument_id'] <= 0 for r in selected):
-        raise ValueError('pending source identity not fully resolved for scope check')
+    if len(selected) != report['unresolved_selected']:
+        raise ValueError('incomplete selected pending source records')
+    for row in selected:
+        code, instrument = row.get('code'), row['instrument_id']
+        if (not isinstance(code, str) or not re.fullmatch(r'[0-9]{6}', code)
+                or (instrument is not None and (type(instrument) is not int or instrument <= 0))):
+            raise ValueError('invalid pending source code or identity')
     affected = sorted({row['code'] for row in selected} & set(codes))
     if affected:
         raise ValueError('requested companies have unresolved source records: '+','.join(affected))

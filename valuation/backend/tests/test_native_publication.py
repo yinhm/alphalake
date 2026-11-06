@@ -237,9 +237,16 @@ def test_partial_source_is_scoped_not_silently_completed(tmp_path):
         pending_all=[{'code':'300750','reason':'duplicate source record'}], pending_selected=[{'code':'300750','instrument_id':2}], status='partial_or_failed')
     delivery.save(path, base)
     assert delivery.accept_financial_report(path, 1, ['300866'])['status'] == 'partial_or_failed'
+    unresolved = base | dict(pending_selected=[{'code':'920285','instrument_id':None}])
+    delivery.save(path, unresolved)
+    accepted = delivery.accept_financial_report(path, 1, ['300866'])
+    assert accepted['pending_selected'][0]['instrument_id'] is None
+    assert accepted['status'] == 'partial_or_failed'
     for changes in ({'pending_complete':False}, {'error':'download failed'}, {'package_failures':1},
                     {'master_failures':1}, {'pending_all':[]}, {'pending_selected':[{'code':'300866','instrument_id':2}]},
-                    {'pending_selected':[{'code':'300750','instrument_id':None}]},
+                    {'pending_selected':[{'code':'300866','instrument_id':None}]},
+                    *({'pending_selected':[{'code':code,'instrument_id':None}]} for code in ('', 'bad', '３０0750', 300750)),
+                    *({'pending_selected':[{'code':'300750','instrument_id':value}]} for value in (0, -1, True, '2')),
                     {'unresolved_selected':0}):
         delivery.save(path, base | changes)
         with pytest.raises(ValueError):
@@ -286,7 +293,8 @@ def test_freshness_keeps_quote_and_reference_dates_separate(tmp_path, reference_
 
 
 @pytest.mark.parametrize('filing_exit', [None, 0, 1, 124])
-def test_online_sync_uses_reviewed_symbols_and_optional_filings(tmp_path, monkeypatch, filing_exit):
+@pytest.mark.parametrize('outside_pending', [False, True])
+def test_online_sync_uses_reviewed_symbols_and_optional_filings(tmp_path, monkeypatch, filing_exit, outside_pending):
     from types import SimpleNamespace
     target = tmp_path/'published.sqlite'
     with sqlite3.connect(target) as db:
@@ -296,10 +304,12 @@ def test_online_sync_uses_reviewed_symbols_and_optional_filings(tmp_path, monkey
     def execute(command, log, timeout):
         calls.append(command)
         if log.stem == 'sync-financial':
+            pending = [{'code':'920285','instrument_id':None}] if outside_pending else []
             delivery.save(Path(command[command.index('--report')+1]), dict(
-                contract='alphalake-financial-sync-v1', status='completed', pending_complete=True,
-                selected_packages=6, unresolved_selected=0, pending_all=[], pending_selected=[],
+                contract='alphalake-financial-sync-v1', status='partial_or_failed' if outside_pending else 'completed', pending_complete=True,
+                selected_packages=6, unresolved_selected=len(pending), pending_all=pending, pending_selected=pending,
                 error='', package_failures=0, master_failures=0, cache_fallbacks=0))
+            return int(outside_pending)
         if log.stem == 'sync-filings':
             return filing_exit
         if log.stem == 'sync-quotes':
