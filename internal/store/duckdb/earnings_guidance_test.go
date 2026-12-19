@@ -106,3 +106,26 @@ func TestUpgradeEarningsGuidancePreservesFinancialFacts(t *testing.T) {
 		t.Fatal(value, err)
 	}
 }
+
+func TestGuidanceViewProjectsIDsBeforeExpandingWideReceipts(t *testing.T) {
+	db, err := OpenInitialized(t.Context(), filepath.Join(t.TempDir(), "receipts.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Each checkpoint carries a large security scope that must not expand per observation.
+	_, err = db.Exec(`INSERT INTO meta.checkpoint(source,dataset,checkpoint_key,checkpoint_value)
+ SELECT 'cninfo','earnings_guidance',i::VARCHAR,
+ to_json(struct_pack(run_id:=i,observed_at:='2026-10-01T00:00:00Z',scope:=repeat('x',80000),observation_ids:=range(160)))
+ FROM range(35) t(i)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("SET memory_limit='128MiB'"); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err = db.QueryRow("SELECT count(*) FROM fundamental.current_earnings_guidance").Scan(&n); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+}

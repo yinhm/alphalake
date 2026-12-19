@@ -72,13 +72,15 @@ CREATE TABLE fundamental.earnings_guidance_relation (
  CHECK((kind='revoke')=(revokes_id IS NOT NULL))
 );
 CREATE VIEW fundamental.current_earnings_guidance AS
- WITH members AS (
+ WITH receipts AS MATERIALIZED (
   SELECT c.source,c.checkpoint_key,c.updated_at,
          CAST(json_extract_string(c.checkpoint_value,'$.run_id') AS BIGINT) AS published_run_id,
          CAST(json_extract_string(c.checkpoint_value,'$.observed_at') AS TIMESTAMPTZ) AS source_observed_at,
-         json_extract_string(j.value,'$') AS observation_id
-  FROM meta.checkpoint c, json_each(c.checkpoint_value,'$.observation_ids') j
+         json_extract_string(c.checkpoint_value,'$.observation_ids[*]') AS ids
+  FROM meta.checkpoint c
   WHERE c.dataset='earnings_guidance'
+ ), members AS (
+  SELECT * EXCLUDE(ids), unnest(ids) AS observation_id FROM receipts
  ), candidates AS (
   SELECT o.*,m.published_run_id,m.source_observed_at,m.checkpoint_key,
    row_number() OVER(PARTITION BY o.source,o.event_key ORDER BY m.source_observed_at DESC,m.updated_at DESC) AS rank
