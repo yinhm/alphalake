@@ -188,7 +188,7 @@ func pbcFinancialReport(b *builder, d Document) error {
 		{"money_m2_yoy", "广义货币M2官方同比", `广义货币[（(]M2[）)]余额[0-9.]+万亿元，同比(增长|下降)([0-9.]+)%`},
 		{"money_m1_2025_yoy", "新口径M1官方同比", `狭义货币[（(]M1[）)]余额[0-9.]+万亿元，同比(增长|下降)([0-9.]+)%`},
 		{"money_m0_yoy", "流通中货币M0官方同比", `流通中货币[（(]M0[）)]余额[0-9.]+万亿元，同比(增长|下降)([0-9.]+)%`},
-		{"bank_rmb_loans_stock_yoy", "金融机构人民币贷款余额官方同比", `人民币贷款余额[0-9.]+万亿元，同比(增长|下降)([0-9.]+)%`},
+		{"bank_rmb_loans_stock_yoy", "金融机构人民币贷款余额官方同比", `月末人民币贷款余额[0-9.]+万亿元，同比(增长|下降)([0-9.]+)%`},
 	} {
 		for _, m := range regexp.MustCompile(v.pattern).FindAllStringSubmatch(d.Text, -1) {
 			raw := m[2]

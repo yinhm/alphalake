@@ -177,3 +177,31 @@ func TestPBCSourceDefinitionAndFuturePlaceholders(t *testing.T) {
 		t.Fatal("ordinary monthly series combined with January")
 	}
 }
+
+func TestFinancialReportSeparatesBankLoansFromSocialFinancing(t *testing.T) {
+	feed, _ := FindFeed("financial_report")
+	for _, f := range fixtures(t) {
+		if f.Dataset != "financial_report" {
+			continue
+		}
+		raw := fixtureRaw(t, f.Dataset)
+		social := []byte("对实体经济发放的人民币贷款余额279.9万亿元，同比增长4.8%")
+		changed := bytes.ReplaceAll(raw, social, []byte("对实体经济发放的人民币贷款余额279.9万亿元，同比增长4.5%"))
+		if bytes.Equal(raw, changed) {
+			t.Fatal("missing social financing fixture")
+		}
+		snapshot, err := Parse(changed, feed, f.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range snapshot.Observations {
+			if o.SeriesCode == "cn_bank_rmb_loans_stock_yoy" && o.Value != nil && *o.Value == "0.048000000000" {
+				if _, err = Parse(bytes.ReplaceAll(changed, []byte("月末人民币贷款余额"), []byte("月末其他贷款余额")), feed, f.URL); err == nil {
+					t.Fatal("social financing cannot replace missing bank loans")
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("missing bank loan growth")
+}
