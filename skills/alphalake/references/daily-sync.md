@@ -8,6 +8,21 @@
 
 从现有配置设置变量，不把历史示例当默认：`ALPHALAKE_DB`为主库，`ALPHALAKE_WORKSPACE`为配套归档根，`ALPHALAKE_PYTHON`为已安装后端依赖的解释器，`ALPHALAKE_RECEIPTS`为本轮新收据目录。报告期、窗口、范围及网页地址按对应任务核对；创建收据父目录，保留前后查询和版本，不向workspace顶层散放哈希与日志。
 
+## 监控与续跑
+
+从各来源最近一次完整收据还原窗口。财务发布、预告、参考和宏观可能在不同批次完成。将本次范围、来源窗口、目标交易日、原发布版本、服务名和分阶段日志放进同一新收据目录。先查是否已有运行中的维护，避免重复启动或并发写主库。
+
+```bash
+systemctl show "$UNIT" -p ControlGroup -p MemoryMax -p MemorySwapMax \
+  -p ActiveState -p SubState -p Result -p ExecMainStatus \
+  -p MemoryCurrent -p MemoryPeak -p CPUUsageNSec
+journalctl -u "$UNIT" -n 20 --no-pager
+```
+
+若输出已重定向，另读阶段日志及来源收据。多次采样比较 CPU、内存和实际传输／写入，判断是否仍有活动。代码分区、清单、整包下载和写库分别观察，日志暂时不增长不触发重启。行情完整收据在批次结束后核对，不能用网络字节、WAL 大小或连接数猜成功家数。写库期间不要另开进程抢读主库。`--remain-after-exit` 的 `active/exited` 表示进程已结束，须再核实退出码和收据。
+
+中断后先查最后一次成功提交和失败阶段。财务与行情的部分失败分别交给 `tools.publish_native_valuation.accept_financial_report` 和 `accept_quote_report` 按本轮冻结范围、实际退出码及原始收据判定。校验不通过不得跳过。已验收来源可从缺失的阶段继续，复用前核对范围、日期和版本，保留原始失败记录。更新主库后若需发布，走 `local` 验收并关联本轮收据，不重复在线拉取。单独失败的预告或宏观不冒充财务发布失败。
+
 ## 业绩预告刷新
 
 必读[采集入库指南](../../../docs/guides/earnings-guidance.md)和[独立契约](../../../docs/earnings-guidance-spec.md)。普通刷新复用已确认的报告期、范围文件和上次完整公告窗口起点；结束日延至本次中国日期，不缩短窗口或自行追加其他报告期。示例变量`GUIDANCE_PERIOD`、`NOTICE_START`、`NOTICE_END`、`GUIDANCE_SCOPE`均来自这些配置。
