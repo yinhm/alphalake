@@ -4,7 +4,7 @@
 
 **数据接入与计算链已接通，经济假设仍是主要缺口。** 模型可计算、研究条件已交付、公司依据充分和预测准确分别判断。官方参考、公式复算或贴近股价都不能认证估值准确。
 
-公司研究Skill已补充[经营研判流程](../skills/alphalake-valuation/references/operating-analysis.md)：按业务驱动拆解最新业绩、利润与现金，审阅竞争及资本负担，先给经营判断再接年度条件。它是Agent研究与写作要求，尚未把存量公司报告逐份复审或改写；既有登记、模型成功及图数不证明经营研究内容完备。
+公司研究Skill按[首次覆盖](../skills/alphalake-valuation/assets/report-template.md)和[季度更新](../skills/alphalake-valuation/assets/quarterly-update.md)分别交付。首次建立经营与估值基线，更新核对新增事实、原判断和价值变化。按[经营研判](../skills/alphalake-valuation/references/operating-analysis.md)和[成稿复核](../skills/alphalake-valuation/references/editorial-review.md)检查可比数据、反例、现金流及每股桥。两家公司历史样稿已做阅读和数字核验，尚未逐份复审存量报告或验证预测准确性。
 
 多家公司逐家研究由独立的[批次研究Skill](../skills/alphalake-coverage/SKILL.md)编排，委派多个子Agent使用单公司Skill，冻结范围并协调重型计算、断点续作和汇总交付；研究可并行，重型数据／计算仍串行隔离。查询进度或比较已有结果只读。执行中按公司记录阶段，在约定交付点汇总，取消后须明确指定批次才能恢复。不自动更新选股默认或重估已交报告。
 
