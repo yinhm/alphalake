@@ -10,6 +10,8 @@ license: Apache-2.0，完整文本见 LICENSE.txt
 
 2026-10-11用户已明确授权独立校验及缺项PDF补证。范围限研究交付；不修改生产引擎、默认假设、主库事实或网页发布，不把校验条件自动采用为公司预测。
 
+只问已有差异时先查保存的输入和对照。只校验某一项时，限定到该项及其依赖，报告核验范围、首个差异和未验证项。完整独立估值才按下列流程交付整套模型。仅要求独立估值时不额外运行原生模型。
+
 ## 环境与独立性
 
 - 默认Linux，使用已有 `.venv/bin/python`；已确认其他解释器时用 `ALPHALAKE_PYTHON`。定位会话已知仓库或 `ALPHALAKE_ROOT`，先读 `AGENTS.md`、`README.md`、`docs/implementation-status.md`。不硬编码本机路径，不使用Office JS或Windows操作。
@@ -27,8 +29,7 @@ license: Apache-2.0，完整文本见 LICENSE.txt
 
 1. 优先用 `export-financial-snapshot` 从DuckDB取得标准金额、期间、单位和来源，限定证券与实际消费字段。`GET /api/database/company/{ticker}` 及v13 SQLite只提供百万元/百万股年度、季度、TTM宽表和未展开的来源引用；不得假设仍有`standard_financials`或完整标准事实，独立TTM推导须用主库累计组成。
 2. `GET /api/database/wacc-references`、主库及归档中的原始达摩达兰和人民币利率参考行。缺参考先查已接入数据，不从已算WACC倒推。
-3. `export-financial-snapshot` 等只读标准出口，限定证券、期间及通用字段。接口为空时区分源缺失、未同步、未导出、未关联。
-4. 已归档报告及论点／故事证据；仍缺事实时按下一节定向下载官方PDF。
+3. 接口为空时区分源缺失、未同步、未导出、未关联。只提取已归档报告中的事实及其来源，仍缺事实时按下一节定向下载官方PDF。
 
 `POST /api/valuation/from-database`会执行原引擎，不作为独立取数入口。原生兼容诊断仅说明被测入口的要求，不作为本模型准入门槛；不为单公司取数触发全市场估值或重建。
 
@@ -101,9 +102,9 @@ PDF沿用[归档规则](../../docs/guides/workspace-layout.md#pdf归档与引用
 
 只核有限模块就写“部分独立校验”。复杂税务尾部、转债或期权尚未实现时列未比较范围，不能删去或抄原生结果声称全模型通过。疑似BUG给最小输入和逐项反例，生产修正另走复现流程。
 
-正式产物放`workspace/research/<id>/`，不提交Git；按[研究交付契约](../../docs/guides/research-delivery.md)最后登记`research.json`并用`tools.research_reports validate`核验，交付`/research/<id>`链接。临时计算留derived，旧冻结证据可显式引用，不复制PDF；更新用新ID及`previous_id`，旧研究不覆盖。交付事实／补证、显式条件、模型定义及实现签名、独立计算JSON、中文报告、公式Excel、敏感性和逐层对照；运行标识由独立执行程序产生，原生run ID另记。记录源、结果哈希和环境，主库及发布保持不变。
+完整独立报告用 `kind=independent_dcf`。正式产物放`workspace/research/<id>/`，不提交Git；按[研究交付契约](../../docs/guides/research-delivery.md)最后登记`research.json`并用`tools.research_reports validate`核验，交付`/research/<id>`链接。临时计算留derived，旧冻结证据可显式引用，不复制PDF；更新用新ID及`previous_id`，旧研究不覆盖。交付事实／补证、显式条件、模型定义及实现签名、独立计算JSON、中文报告、公式Excel、敏感性和逐层对照；运行标识由独立执行程序产生，原生run ID另记。记录源、结果哈希和环境，主库及发布保持不变。
 
-报告包含条件每股值／币种、各时点、关键假设、终值占比、缺项及对照结论。报价差为 `条件值/收盘价−1`；条件值不称认证目标价。独立算术、原生算术、事实证据、经济依据及预测有效性分开，未做的公式重算或完整比较如实说明。
+报告包含条件每股值／币种、各时点、关键假设、终值占比、缺项及对照结论。仅当币种、股类、股本与权益范围可比且收盘价为正时，报价差为 `条件值/收盘价−1`。否则留空并说明原因；条件值不称认证目标价。独立算术、原生算术、事实证据、经济依据及预测有效性分开，未做的公式重算或完整比较如实说明。
 
 ## 来源与改写
 

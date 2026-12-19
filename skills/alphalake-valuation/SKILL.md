@@ -1,6 +1,6 @@
 ---
 name: alphalake-valuation
-description: 研究沪深非金融公司的生意与经营前景，拆解收入、利润、现金和资本投入的变化，判断竞争优势及增长持续性，并用AlphaLake既有引擎交付有经营依据的条件估值。用于认识公司、经营或财报分析、初次覆盖、估值解释及研究更新；数据刷新用alphalake，独立DCF校验用alphalake-dcf。
+description: 研究沪深非金融公司的生意与经营前景，拆解收入、利润、现金和资本投入的变化，判断竞争优势及增长持续性，并用AlphaLake既有引擎交付有经营依据的条件估值。用于单家公司经营研判、首次覆盖、财报更新及已有估值比较。多家公司逐家交付由 alphalake-coverage 编排。数据刷新用alphalake，独立DCF校验用alphalake-dcf。
 ---
 
 # AlphaLake 公司研究与估值
@@ -22,6 +22,8 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 | 新财报／预告／宏观经营证据更新 | 先分析发生了什么、为何变化、是否可持续，再比较论点与条件；没改变输入可只更新判断 | [经营研判](references/operating-analysis.md)、[更新与比较](references/updates-and-comparison.md)、[宏观研究链](references/research-and-thesis.md#宏观证据按经营暴露选取) |
 | 两次估值为何不同 | 先比真实输入，再区分事实、预测、折现与股权桥；不凭标签猜原因 | [更新与比较](references/updates-and-comparison.md) |
 
+作为批次作者时，仅处理分配的证券和阶段，向父Agent交回证据、条件、正文及复核结果。共享计算、登记和网页验收由父Agent协调，避免重复工作。
+
 完整任务已获授权时连续完成，不逐阶段重复确认。缺必要身份、文件或用户选择时，只问真正阻塞的问题；同时推进其他独立部分。没有经济依据时保留条件或拒绝，不以询问代替研究，也不伪造确定性。
 
 研究深度取决于问题，而非可调用工具的数量。先定位已有报告／论点和冻结计算，明确本轮是**解释旧条件、提出新研究条件，还是更新已有条件**；把最影响判断的经营分歧写成研究问题。已知数据足以回答就交付，不默认再跑全市场、独立DCF或完整敏感性矩阵。
@@ -35,11 +37,11 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 3. 复用已确认的Python环境、数据与用户覆盖。原生准备只需合格SQLite与证券，**不普遍要求BatchPolicy**；只有专项／行业入口要求相应政策。准备输入中的`user_explicit`只是基线名，不代表全部由用户提供。
 4. 正式报告、论点、模型及最终结果写入`workspace/research/<id>`，不提交项目仓库；按[研究交付契约](../../docs/guides/research-delivery.md)最后登记`research.json`，校验后交付`/research/<id>`链接。临时计算／内部验收留derived，已有冻结运行显式引用；引用规范源文件，不复制PDF。真实批量重放依项目资源规则串行隔离，不随估值请求升级主库、刷新全市场、发布或安装调度。
 
-当前批量公司研究优先沿`workspace/derived/coverage-universe/current.json`读取已冻结500家正式名单（400核心＋100拓展）、100家备选及执行队列；核对清单哈希，不把备选、历史报告或重复版本算入完成数。用户指定个股时仍处理该个股；明确要求扩大范围再调整。研究入池不等于财务／参考准入或估值完成，缺项公司留在研究分母；旧workspace数据暂保留，不自动删旧或按结果换股。该研究范围不改变沪深完整财务发布范围。
+仅当用户请求多家公司逐家研究时，由[批次研究](../alphalake-coverage/SKILL.md)确定名单和分工。单家公司无需加载整个研究池。
 
 ## 完整研究的七步
 
-1. **冻结起点**：证券身份、数据与方法版本、财务／信息／价格／股本时点；记录准入与缺项，并核对最新已取得的中报／预告是否只进了正文还是已进入计算。按[数据与证据核对](references/research-and-thesis.md#先核对数据与证据)区分有效来源、过时结果与真正缺项。已有结果可作为基线，不能把继承初值当已认可预测。
+1. **冻结起点**：证券身份、数据与方法版本、财务／信息／价格／股本时点；记录准入与缺项，并核对最新已取得的定期报告／预告是否只进了正文还是已进入计算。按[数据与证据核对](references/research-and-thesis.md#先核对数据与证据)区分有效来源、过时结果与真正缺项。已有结果可作为基线，不能把继承初值当已认可预测。
 2. **理解生意并拆解业绩**：阅读已有年报、最近正式中／季报及重要更新，沿[经营研判](references/operating-analysis.md)选择符合业务的经营指标，核对分部增量、毛利到经营利润、利润到现金及资本负担。把管理层解释与可验证事实分开，不以行业标签、报表同比或通用优势代替分析。
 3. **给经营判断与可证伪论点**：明确当前增长的主要来源、盈利变化的质量、竞争轨迹和资本约束，再围绕增长、利润率、再投资写支持、最强反例及观察事件。区分已确认、倾向性判断和仍无法判断的部分；指出何种证据会让自己改变看法，不能只说“存在风险”。
 4. **形成成套假设**：先记录研究条件及采用依据，再计算；用[证据到参数的对应表](references/assumptions.md#从主张落到实际年度输入)写明为什么是这条路径及持续期、替代路径为何不同。联动收入、利润、研发／税务、资本、融资及终值。已看过旧值如实说明，不声称盲选；不得把规则候选称为合理参数自动选择器。
@@ -49,7 +51,7 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 
 ## 复用现有入口
 
-在`$ALPHALAKE_ROOT/valuation/backend`用已核实的`$ALPHALAKE_PYTHON -m tools.…`调用；参数与产物以链接spec及当前`--help`为准，不照抄历史样例。不要为本Skill另写计算器、假设选择器或兼容入口。
+下表列出入口和关键选项。默认从仓库根目录用 `PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.…` 调用，完整命令见[执行与读取](references/delivery-and-explanation.md#执行与读取)；参数与产物以链接spec及当前`--help`为准，不照抄历史样例。不要为本Skill另写计算器、假设选择器或兼容入口。
 
 | 任务 | 入口与权威说明 |
 | --- | --- |
@@ -59,7 +61,6 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 | 既有专项／行业政策 | `tools.company_valuation`，消费BatchPolicy；检查`alphalake-company-valuation-v1`及selection，不从候选自行选价。[统一入口](../../docs/guides/company-valuation-entry.md#使用) |
 | 标准经营依据与经济审阅 | `tools.review_operating_evidence`、`tools.review_native_policy`；来源金额元与估值百万元分开。[经营事实](../../docs/guides/company-valuation-entry.md#从标准库取得经营事实依据) |
 | 研究图表 | `tools.research_charts --input … --output …`，仅绘制已核对数据和现有引擎输出，写新研究目录；不改事实、参数或页面。[图表输入与交付](references/charts.md) |
-| 完整范围初次覆盖 | 先沿[批量研究要求](references/delivery-and-explanation.md#批量初次覆盖)逐公司完成证据与显式条件；`tools.coverage_research freeze/check/run`冻结、验证并沿既有原生API执行，保留完整分母和待研究状态，不选择参数。[研究输入与执行](../../docs/valuation/company-research-coverage.md)。`tools.initial_coverage`仅整理资料、重放并解释原生基线 |
 | 经营证据与预测约束 | `tools.review_operating_constraints`；保留公司分母，核对单位／期间、分部增长贡献及显式条件；区分历史归因、条件关系和未建立，半年结构不套入TTM。[约束契约](../../docs/valuation/narrative-valuation-plan.md#经营证据到预测约束) |
 | 运行发现／旧政策运行比较 | `tools.list_valuation_runs`、`tools.compare_valuations`；故事与具名交付ID另有命名空间。[更新与比较](references/updates-and-comparison.md) |
 | 已有跨公司／周期／资本效率条件 | 只在问题涉及时读取[统一情景](../../docs/valuation/native-uniform-scenarios.md)、[周期框架](../../docs/valuation/cyclical-valuation.md)、[资本效率](../../docs/valuation/capital-efficiency.md)，复用现有工具，保留全部拒绝与条件 |

@@ -7,7 +7,9 @@ description: 利用AlphaLake已有TDX标准财务和本地资料，生成沪深�
 
 目标是可重复生成**事实可复算、分析有边界、版式清楚的季度财报综述**。基准样稿是用户提供的《三季报业绩回顾》：先讲盈利与质量，再用图表和资产负债表展开，不把33张图的数量或券商机构包装当交付标准。
 
-先读[样稿逐页拆解](references/reference-report.md)，确定本次需要哪些模块；计算前读[数据与统计契约](references/data-contract.md)，撰稿制图时读[统计结果与排版](references/layout-and-charts.md)。正文沿[报告模板](assets/report-template.md)，打印版沿[HTML模板](assets/print.html)和[版式样式](assets/print.css)。完整交付须有研究者的综合判断，不能把工具汇总表自动拼接后称为分析已完成。
+只查已有季度结果或解释一个指标时，先查同期间、同范围的已登记综述及统计附件，注明样本、时点及缺项，无需重发报告。单家公司财报解读用[公司研究](../alphalake-valuation/SKILL.md)。
+
+生成完整综述时先读[样稿逐页拆解](references/reference-report.md)，确定本次需要哪些模块；计算前读[数据与统计契约](references/data-contract.md)，撰稿制图时读[统计结果与排版](references/layout-and-charts.md)。正文沿[报告模板](assets/report-template.md)，打印版沿[HTML模板](assets/print.html)和[版式样式](assets/print.css)。完整交付须有研究者的综合判断，不能把工具汇总表自动拼接后称为分析已完成。
 
 ## 范围与来源
 
@@ -37,7 +39,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.quarterly_review prepare 
   --quarters 12 --output "$REVIEW_WORK"
 ```
 
-`REVIEW_WORK`须为实际workspace的`derived`下新目录。工具只准备统计，不自动撰写观点、生成所有图或发布；`prepare.json`成功后核对`data.json`、`sources.json`与`module-status.json`再制图和写作。正式包复制紧凑统计及来源清单即可，不复制主库、原始ZIP或全量宽行中间件。现有工具默认完整发布范围；若用户指定观察组合，先从冻结名单显式筛选并重算分母/统计，不以默认全市场结果改标题冒充组合。
+`REVIEW_WORK`须为实际workspace的`derived`下新目录。工具只准备统计，不自动撰写观点、生成所有图或发布；`prepare.json`成功后核对`data.json`、`sources.json`与`module-status.json`再制图和写作。正式包复制紧凑统计及来源清单即可，不复制主库、原始ZIP或全量宽行中间件。现有 `prepare` 只处理完整发布范围，没有名单参数。指定组合须按[范围契约](references/data-contract.md#来源和范围)另行聚合。
 
 - `report.md`：可独立阅读的综述，核心数据表、经营判断、缺项和后续观察。
 - `data.json`及必要CSV：汇总、当期/同期金额、同公司样本数、行业矩阵与统计口径；数值不只存在于图片。
@@ -45,7 +47,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.quarterly_review prepare 
 - `charts/`：图表、精确数组及来源；可选打印PDF，HTML仅作workspace内生成中间件，不开放为研究附件。
 - `research.json`：最后登记。`complete`表示本次综述交付完成，不表示全市场数据齐全或所有附加模块已实现。未达季报源覆盖时在首页明确分母及限制。
 
-打印版使用A4、单栏正文、双栏图卡、全宽矩阵/资产负债表、固定页眉页脚和独立来源说明；不要复制中金Logo、分析员证件、评级或法律实体。表格过密时拆页，不能缩成不可读小字。网页保留响应式正文，表格独立滚动。发布后检查分类筛选、详情直接访问、图表、PDF及手机阅读。
+打印版使用A4、单栏正文、双栏图卡、全宽矩阵/资产负债表、固定页眉页脚和独立来源说明；不要复制中金Logo、分析员证件、评级或法律实体。表格过密时拆页，不能缩成不可读小字。网页保留响应式正文，表格独立滚动。发布后检查分类筛选、详情直接访问、图表和手机阅读，另核对实际交付的PDF。
 
 ## 验收
 
