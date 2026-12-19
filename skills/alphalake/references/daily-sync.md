@@ -46,7 +46,7 @@ journalctl -u "$UNIT" -n 20 --no-pager
 
 TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围成员，但每条公告仍按日期严格解析；关闭后无有效身份的公告保持pending。未知、未来、多身份歧义或重叠区间仍拒绝，不能为继续刷新而重开标识或剔除公司。
 
-核对每来源／窗口run ID、`status`、`source_rows`、`observations`、`inserted`、`documents`及`document_failures`。东财按报告期返回取得时的当前预告，巨潮窗口按公告日期，不能称二者共享历史截止。默认同时归档PDF；只有用户明确只要目录时才用`--metadata-only`。分页数量变化由既有有限窗口拆分处理，拆分后仍失败就保留失败，不能去重拼接不完整页冒充完成。
+窗口全部完成后仍要确认关联步骤成功。来源已完整但关联报错时，修复后使用原窗口离线重放，不重复下载。核对每来源／窗口run ID、`status`、`source_rows`、`observations`、`inserted`、`documents`及`document_failures`。东财按报告期返回取得时的当前预告，巨潮窗口按公告日期，不能称二者共享历史截止。默认同时归档PDF；只有用户明确只要目录时才用`--metadata-only`。分页数量变化由既有有限窗口拆分处理，拆分后仍失败就保留失败，不能去重拼接不完整页冒充完成。
 
 用同一命令追加`--offline`并另存收据，再重开查询；检查未变化输入新增观测／关系为0、查询逐字节一致，归档损坏必须失败。离线仅证明归档可重建，不认证此时上游最新。
 
@@ -122,7 +122,7 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.publish_native_valuati
 
 季度预告必须分别看标题截止期和实际经营起始日：v3对无法区分累计／单季的季度标签保留`unknown`，不将其自动计为7–9月。解释版本升级沿同一窗口离线重建，新增ID先判断是否仅重解释；来源取得时间、公司数和金额需另行比较，不能称为新增上游公告。具体以[预告期间契约](../../../docs/earnings-guidance-spec.md#季度标签的期间边界v3)为准。
 
-机器检查主库用`./alphalake status workspace/alphalake.duckdb --json`，先看`schema_supported`；旧的人类文本输出不能直接`json.load`。累计validation计数不代表本轮新增失败。发布stdout为JSONL，当前结果读delivery收据指向的`run.json`；计算复用的`web_checks`没有`http_status`，应核对实际`calculation=reused_verified_inputs`、完整范围及发布哈希。不要把收据格式判断错误当来源或网页失败而重复在线同步；多命令包装须前置失败即停。详细契约见[状态与收据](../../../docs/guides/system-delivery.md#状态与收据的机器读取)。
+机器检查主库用`./alphalake status workspace/alphalake.duckdb --json`，先看`schema_supported`；旧的人类文本输出不能直接`json.load`。累计validation计数不代表本轮新增失败。发布stdout为JSONL，当前结果读delivery收据指向的`run.json`；按 `status=published` 读取 `publication.web_checks`，按 `unchanged` 读取顶层 `web_checks`。计算复用的检查没有`http_status`，应核对实际`calculation=reused_verified_inputs`、完整范围及发布哈希。不要把收据格式判断错误当来源或网页失败而重复在线同步；多命令包装须前置失败即停。若先单独同步参考再 local 发布，核对来源收据与 `freshness.json` 的 `references.releases` 和 `references.wacc_releases`，发布阶段未请求采集不能推断主库未刷新。详细契约见[状态与收据](../../../docs/guides/system-delivery.md#状态与收据的机器读取)。
 
 ### 显式补齐财务历史
 
