@@ -29,6 +29,8 @@ workspace/research/<id>/
 
 `published_at`由发布工具记录真实登记时点；`research_date`保留原研究日期，未知为空。财务期`financial_period`、带时区`information_as_of`及股本日`share_date`分别记录，不能借文件时间或登记时间补造。`tickers`、`run_ids`、`limitations`、`previous_id`按实际给定。
 
+针对最新财报的经营复核可附[单季与累计底稿](../../skills/alphalake-valuation/references/operating-analysis.md#单季与累计底稿)。正文说明关键差额、竞争解释、与原假设的关系和下一次可证伪的观察，单独登记复核时用 `research_note` 和 `previous_id`，未重估不创建新运行。
+
 每个文件登记稳定`id`、中文`label`、**workspace相对**`path`和`sha256`。主报告及附文是UTF-8 Markdown；图片、PDF、CSV、JSON、Excel和ZIP等可作为明确登记的附件。文件可引用本包或已有workspace证据；不允许绝对路径、`..`、反斜杠、逃出workspace的软链接、数据库或可执行网页。未登记文件不能经HTTP读取。
 
 元数据草稿无需手填哈希及`published_at`，例如：

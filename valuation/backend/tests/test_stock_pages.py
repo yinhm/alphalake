@@ -220,3 +220,40 @@ def test_status_uses_latest_projected_core_not_source(tmp_path):
     with sqlite3.connect(path) as db:
         assert db.execute('SELECT financial_status FROM stock_company ORDER BY instrument_id').fetchall() == [
             ('partial',), ('missing_source',), ('missing_source',)]
+
+
+def test_research_bridge_uses_matched_periods_and_preserves_gaps(publication):
+    from tools.operating_bridge import review
+
+    result = review('SZSE:300866')
+    assert result['quarter']['change']['gross_profit'] == Decimal('7.5')
+    assert result['ytd']['scale_at_prior_margin'] == 15
+    assert result['ytd']['current']['cash_less_profit'] == 5  # 来源整体净利润，不用归母
+    assert result['ytd']['current']['cash_after_purchases'] is None
+    assert result['ytd']['unexplained_operating_change'] is None
+    for ticker in ('SHSE:600036', 'SHSE:688001'):
+        with pytest.raises(ValueError, match='非金融'):
+            review(ticker)
+
+
+def test_research_bridge_separates_margin_expenses_and_conflicts():
+    from tools.operating_bridge import FIELDS, amounts, bridge
+
+    points = {k: dict(value='0', status='reported', warning=None) for k in FIELDS}
+    points['revenue']['value'] = '100'
+    points['cost_of_revenue']['value'] = '60'
+    prior = amounts(points)
+    points['revenue']['value'] = '120'
+    points['selling_expenses']['value'] = '8'
+    points['operating_profit']['value'] = '-2'
+    result = bridge(prior, amounts(points))
+    assert result['scale_at_prior_margin'] == 8
+    assert result['margin_at_current_sales'] == 12
+    assert result['unexplained_operating_change'] == -14
+    points['cost_of_revenue']['warning'] = 'quarter_difference_conflict'
+    assert bridge(prior, amounts(points))['scale_at_prior_margin'] is None
+    assert amounts(points)['operating_profit'] == -2
+    points['revenue']['value'] = '0'
+    points['cost_of_revenue']['warning'] = None
+    assert amounts(points)['gross_margin'] is None
+    assert amounts(points)['gross_profit'] == -60
