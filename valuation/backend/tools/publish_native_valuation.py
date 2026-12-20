@@ -447,6 +447,8 @@ def run(args, root):
         ledger['candidate'] = current
         ledger['previous'] = previous
         ledger['publication_quality'] = json.loads(current['metadata'].get('publication_quality', '{}'))
+        unchanged = bool(previous and previous['content_sha256'] == current['content_sha256']
+                         and previous['metadata'].get('source_input_signature') == current['metadata'].get('source_input_signature'))
         reuse = (previous_receipt is not None
                  and 'methodology' in previous_receipt['check']
                  and previous_receipt['content_sha256'] == current['content_sha256']
@@ -456,12 +458,15 @@ def run(args, root):
             checked = previous_receipt['check']
             ledger['calculation_reused'] = True
         else:
-            stage('check-candidate', [sys.executable, '-m', 'tools.check_native_sqlite', '--database', str(args.output if export_reused else candidate),
+            stage('check-candidate', [sys.executable, '-m', 'tools.check_native_sqlite', '--database', str(args.output if unchanged else candidate),
                   '--output', str(root/'candidate-check'), '--review-methodology'] + ([] if args.risk_free_rate is None else ['--risk-free-rate',str(args.risk_free_rate)]))
             checked = json.loads((root/'candidate-check/summary.json').read_text())
         validate_check(checked, current['tickers'])
         before = None
-        if previous:
+        if unchanged:
+            # One full check of the file that will stay live, even if the runtime changed.
+            before = checked
+        elif previous:
             if previous_receipt and 'methodology' in previous_receipt['check'] and previous_receipt['published_sha256'] == previous['sha256'] and previous_receipt['runtime_identity']['stages']['review'] == identity['stages']['review'] and previous_receipt['risk_free_rate'] == args.risk_free_rate:
                 before = previous_receipt['check']
             else:
@@ -484,7 +489,7 @@ def run(args, root):
             raise ValueError('source database changed after export')
         if (digest(args.output) if args.output.exists() else None) != (previous['sha256'] if previous else None):
             raise ValueError('published snapshot changed during validation')
-        if previous and previous['content_sha256'] == current['content_sha256'] and previous['metadata'].get('source_input_signature') == current['metadata'].get('source_input_signature'):
+        if unchanged:
             ledger['web_checks'] = verify_web(args.web_url, before, calculate=not reuse)
             checked = before
             ledger['status'] = 'unchanged'

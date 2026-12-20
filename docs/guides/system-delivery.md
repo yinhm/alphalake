@@ -184,7 +184,7 @@ schema57的`reference.issuer_industry_review`保存不可变验证包、完整�
 - 候选SQLite在`workspace/derived/system-delivery/`创建，与发布目标须在同一文件系统。`--published-scope`冻结规范ID、ticker和名称至本轮`scope.json`，不因TDX清单缺席而缩范围；源标识关闭但历史绑定仍明确时继续导出已有标准事实，标记`inactive_source_identifier`。绑定错误／复用／已摘牌的单股保留身份行及`blocked_security_identity`，不混入数值。数值缺项、无报价、来源身份不可用及正常422均按个股保留，不阻断整批切换；完整分母仍检查漏行、重复或串股，ready却计算失败及服务内容不一致仍拒绝发布。来源身份摘要见收据及SQLite元数据`publication_quality`，行情日期沿原窗口，不凭缺席推定停牌／退市。
 - 切换前记录发布日志并硬链接旧文件，原子替换后逐公司核验真实网页诊断、实际输入及最终结果。不重启网页；旧会话仍是原输入版本，新请求读取新快照。
 - 网页复验失败立即恢复旧文件；切换过程中被强杀，下次同命令先恢复未提交切换，再重新执行。日志不证明后台仍在运行，应查systemd单元。
-- 每轮候选和旧快照的逐证券完整响应压缩为`candidate-check.tar.gz`／`previous-check.tar.gz`，按流式读取逐文件核对原SHA-256后才删除展开副本；`summary.json`及`.archive.json`保留便于查询，失败不删除原证据。
+- 消费内容和输入签名均相同且需重验时，只对实际保留的在线文件完整验收一次；不同输入仍分别比较。实际执行的候选和旧快照逐证券完整响应压缩为`candidate-check.tar.gz`／`previous-check.tar.gz`，按流式读取逐文件核对原SHA-256后才删除展开副本；`summary.json`及`.archive.json`保留便于查询，失败不删除原证据。
 - SQLite内容（含参考快照）、程序/依赖、冻结模型参考及请求均相同时，复用已验收结果；源库物理内容和二进制也相同时不再导出。来源日志等元数据改变可能需要重新比对，不强行跳过质量检查。
 - 只有导出时间或主库物理哈希变化、有效内容未变时，不替换网页文件。信息截止不同仍属于新的输入版本，不能省略披露。
 - 成功收据为`workspace/derived/system-delivery/valuation.sqlite.delivery.json`，切换日志为同目录的`valuation.sqlite.publication.json`；候选、回滚副本及锁也在该目录，逐轮日志与比较在`run-*`。后端和冻结模型参考哈希记录在每轮`runtime-inputs.json`，源参考发布/哈希随SQLite携带，不将这些动态文件提交仓库。

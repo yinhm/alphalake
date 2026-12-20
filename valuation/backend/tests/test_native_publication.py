@@ -170,7 +170,7 @@ def test_cycle_publishes_replays_without_export_and_keeps_last_snapshot_on_sourc
     delivery.save(receipt,old_receipt)
     migration = tmp_path/'receipt-migration'; migration.mkdir()
     assert delivery.run(args,migration) == 0
-    assert calls == ['export','check-candidate','check-previous']
+    assert calls == ['export','check-candidate']
     assert json.loads((migration/'previous-delivery-receipt.json').read_text()) == old_receipt
     assert json.loads(receipt.read_text())['contract'] == 'alphalake-native-delivery-v2'
     assert target.read_bytes() == saved
@@ -178,7 +178,7 @@ def test_cycle_publishes_replays_without_export_and_keeps_last_snapshot_on_sourc
     args.risk_free_rate = .04
     changed_rate = tmp_path/'changed-rate'; changed_rate.mkdir()
     assert delivery.run(args, changed_rate) == 0
-    assert calls == ['check-candidate', 'check-previous']
+    assert calls == ['check-candidate']
     assert json.loads((changed_rate/'run.json').read_text())['export_reused']
     assert not json.loads((changed_rate/'run.json').read_text()).get('calculation_reused')
     assert target.read_bytes() == saved and target.stat().st_ino == stat.st_ino
@@ -186,7 +186,7 @@ def test_cycle_publishes_replays_without_export_and_keeps_last_snapshot_on_sourc
     args.risk_free_rate=None
     published_initial = tmp_path/'published-initial'; published_initial.mkdir()
     assert delivery.run(args,published_initial)==0
-    assert calls==['check-candidate','check-previous']
+    assert calls==['check-candidate']
     assert json.loads((published_initial/'run.json').read_text())['risk_free_rate']['basis']=='published_native_initial_condition'
     calls.clear()
     args.source_mode = 'offline'
