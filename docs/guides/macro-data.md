@@ -18,7 +18,7 @@
 
 当前新接口覆盖统计局12组、央行4组、财政部1组发布。详细标准系列以`macro-series`实时目录为准，数量和最新期集中在[项目状态](../implementation-status.md)。宏观的全国范围不等于扩展北交所／金融企业估值范围。
 
-官方表格解析 v2 接通 CPI 表“不包括食品和能源”的环比、同比和累计平均同比。正文另列核心同比时必须相符。制造业及非制造业四组 PMI 每张表单独检查“经季节调整”表题，缺标拒绝。既有国家统计局 PMI 系列只允许将未说明修正为经季调，其他定义冲突仍回滚。此前发布、观测及已发布的网页历史保留，当前系列目录使用修订后的元数据。
+官方表格解析 v2 接通 CPI 表“不包括食品和能源”的环比、同比和累计平均同比。正文另列核心同比时必须相符。制造业及非制造业四组 PMI 每张表单独检查“经季节调整”表题，缺标拒绝。既有国家统计局 PMI 系列只允许将未说明修正为经季调，其他定义冲突仍回滚。此前发布、观测及已发布的网页历史保留，当前系列目录使用修订后的元数据。离线选择与查询同序，优先原文发布时间，未知时按来源统计版本，最后以登记时间和发布ID排序。重解释旧月份不应使后续离线取数退回旧月份。
 
 优先官方原文：[统计局发布页](https://www.stats.gov.cn/sj/zxfb/)、[发布日程](https://www.stats.gov.cn/xw/tjxw/tzgg/202512/t20251224_1962137.html)、[央行统计数据](https://www.pbc.gov.cn/diaochatongjisi/116219/116319/index.html)、[金融统计报告](https://www.pbc.gov.cn/diaochatongjisi/116219/116225/index.html)、[财政统计](https://gks.mof.gov.cn/tongjishuju/)。旧国家数据查询接口本轮返回403，当前采集器使用可访问的官方发布原文，不伪称该API已接通。统计局说明数据库进度更新可能晚于新闻稿约3个工作日，因此不能把数据库尚未更新误判为没有发布。
 
@@ -66,7 +66,7 @@
 ./alphalake sync-macro workspace/alphalake.duckdb \
   --workspace workspace --source all > "$ALPHALAKE_RECEIPTS/macro-online.json"
 
-# 同一已发布原文离线重放；不触网、不推进首次取得时点。
+# 各组最近已发布原文离线重放；不触网、不推进首次取得时点。
 ./alphalake sync-macro workspace/alphalake.duckdb \
   --workspace workspace --source all --offline > "$ALPHALAKE_RECEIPTS/macro-replay.json"
 

@@ -110,7 +110,8 @@ func SyncMacroData(ctx context.Context, db *sql.DB, root string, options MacroOp
 		row := MacroDatasetResult{Dataset: feed.Key, Source: feed.Source, Status: "failed"}
 		address := addresses[feed.Key]
 		if options.Offline {
-			err := db.QueryRowContext(ctx, `SELECT a.source_locator FROM meta.dataset_release r JOIN meta.dataset_release_artifact link ON link.release_id=r.release_id AND link.role='data' JOIN meta.artifact a USING(artifact_id) WHERE r.source=? AND r.dataset=? ORDER BY r.recorded_at DESC,r.release_id DESC LIMIT 1`, feed.Source, feed.Dataset()).Scan(&address)
+			var err error
+			_, address, err = publishedReference(ctx, db, feed.Source, feed.Dataset())
 			if err != nil {
 				row.Error = "no verified published macro archive: " + err.Error()
 				out.Datasets = append(out.Datasets, row)

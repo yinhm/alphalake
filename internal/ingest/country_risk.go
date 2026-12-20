@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/yinhm/alphalake/internal/artifact"
@@ -102,13 +103,11 @@ func syncReference(ctx context.Context, db *sql.DB, root string, options Country
 	} else if options.Offline {
 
 		var id int64
-		err = db.QueryRowContext(ctx, `WITH latest AS (
-          SELECT release_id FROM meta.dataset_release WHERE source=? AND dataset=?
-          ORDER BY recorded_at DESC,release_id DESC LIMIT 1)
-          SELECT a.artifact_id FROM latest r
-          JOIN meta.dataset_release_artifact a ON a.release_id=r.release_id AND a.role='data'
-          JOIN meta.artifact raw ON raw.artifact_id=a.artifact_id
-          WHERE raw.source_locator=?`, feed.source, feed.dataset, feed.url).Scan(&id)
+		var address string
+		id, address, err = publishedReference(ctx, db, feed.source, feed.dataset)
+		if err == nil && address != feed.url {
+			err = errors.New("published locator mismatch")
+		}
 		if err != nil {
 			return out, fmt.Errorf("no published reference archive: %w", err)
 		}
@@ -203,4 +202,19 @@ func fetchReferenceArtifact(ctx context.Context, db *sql.DB, root string, option
 		return empty, errors.New("empty/oversized reference response")
 	}
 	return artifact.Persist(ctx, db, root, artifact.Input{Source: feed.source, Dataset: feed.dataset, SourceLocator: feed.url, FetchedAt: time.Now().UTC(), MediaType: feed.mediaType, ParserVersion: feed.parserVersion, IngestRunID: &runID, Content: body})
+}
+
+// Reinterpreting an old macro release must not promote it over newer official data.
+func publishedReference(ctx context.Context, db *sql.DB, source, dataset string) (int64, string, error) {
+	order := "r.recorded_at DESC,r.release_id DESC"
+	if strings.HasPrefix(dataset, "macro_") {
+		order = "coalesce(r.source_published_at,CAST(r.source_version AS TIMESTAMPTZ)) DESC," + order
+	}
+	var id int64
+	var address string
+	err := db.QueryRowContext(ctx, `WITH latest AS (
+ SELECT release_id FROM meta.dataset_release r WHERE r.source=? AND r.dataset=? ORDER BY `+order+` LIMIT 1)
+ SELECT a.artifact_id,a.source_locator FROM latest JOIN meta.dataset_release_artifact link USING(release_id)
+ JOIN meta.artifact a USING(artifact_id) WHERE link.role='data'`, source, dataset).Scan(&id, &address)
+	return id, address, err
 }
