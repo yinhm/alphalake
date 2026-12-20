@@ -5,6 +5,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import struct
 import tempfile
 
 from data_sources.paths import workspace_path
@@ -21,7 +22,10 @@ from tools.valuation_results import atomic_json, checked, digest_value, register
 
 def measures(body):
     dcf = body['dcf']
+    params = dcf['forecast_parameters']
     return dict(value_per_share=body['final']['value_per_share'],
+                terminal_wacc_source=params['cost_of_capital_stable_override']['source'],
+                terminal_growth_source=params['growth_perpetuity_rate']['source'],
                 risk_free=body['inputs']['macro_inputs']['risk_free_rate'],
                 wacc=body['cost_of_capital']['wacc'], terminal_wacc=dcf['terminal_wacc'],
                 terminal_growth=dcf['terminal_growth'], terminal_roic=dcf['terminal_roic'],
@@ -100,12 +104,90 @@ def events_by_ticker(path, rows):
                 and window['share_date'] <= window['close_date'] <= item['checked_at'][:10],
                 '资本事件返回状态错误')
         prefix = {'SHSE': 'sh', 'SZSE': 'sz'}[window['ticker'][:4]] + window['ticker'][5:] + ':'
+        checked(len({e['SourceRecordID'] for e in records}) == len(records), '资本事件重复')
         for event in records:
             date = datetime.fromisoformat(event['ActionDate']).date().isoformat()
+            bits = ':'.join(struct.pack('>d', event['RawC' + str(i)]).hex() for i in range(1, 5))
             checked(window['share_date'] < date <= window['close_date']
-                    and event['SourceRecordID'].startswith(prefix + date + ':')
+                    and event['SourceRecordID'] == f"{prefix}{date}:{event['SourceCategory']}:{bits}"
                     and event['Source'] == 'tdx', '资本事件证券或日期错误')
     return events
+
+
+def share_match(reported, observed):
+    """两份 float32 记录的舍入区间能否重叠，仅用于冲突筛查。"""
+    if not reported or reported <= 0 or not observed or observed <= 0:
+        return 'unknown'
+    # 财报原单位股，GBBQ 原单位万股，后者还经过一次整数股舍入。
+    def half_step(value):
+        bits, = struct.unpack('>I', struct.pack('>f', value))
+        return 2.0 ** ((bits >> 23) - 127 - 24)
+    error = half_step(reported) + half_step(observed / 10000) * 10000 + 0.5
+    return 'within_precision' if abs(reported - observed) <= error else 'conflict'
+
+
+def effects(event):
+    kind = event['ActionType']
+    category = event['SourceCategory']
+    a, b, c, d = (event['RawC' + str(i)] for i in range(1, 5))
+    if category == 1:
+        checked(kind == 'distribution' and [a,b,c,d] == [event[k] for k in
+                ('CashDividendPer10','RightsPrice','BonusOrSplitPer10','RightsPer10')],
+                '分派字段与来源不一致')
+        if min(a,b,c,d) < 0 or (b and not d):
+            return ['unresolved']
+        return [k for k, v in (('cash_dividend', a), ('bonus_or_split', c), ('rights', d)) if v] or ['unresolved']
+    if category == 5:
+        checked(kind == 'share_capital_change', '股本变动类别不一致')
+        if min(b, d) <= 0 or not (0 <= a <= b and 0 <= c <= d):
+            return ['unresolved']
+        if b != d:
+            return ['total_increase' if d > b else 'total_decrease']
+        if min(a, c) <= 0:
+            return ['unresolved']
+        return ['float_only' if a != c else 'unchanged_at_source_precision']
+    # 上市、回购等事件只提示核对，不与同日分派再次加总。
+    return ['other_event']
+
+
+def capital_review(row, current, item):
+    market = current['market']
+    reasons = []
+    if market.get('known_foreign_share_classes') or market['status'] == 'a_share_total_share_proxy':
+        reasons.append('foreign_class_proxy')
+    elif market['status'] != 'reported_share_price_proxy':
+        reasons.append('market_basis_unknown')
+    if market.get('source_identity_status', 'active') != 'active':
+        reasons.append('inactive_identifier')
+    reported = current['ttm'].get('shares_outstanding')
+    if row['share_date'] != market['share_period']:
+        reported = None
+        reasons.append('different_share_period')
+    totals = {}
+    for name, cutoff in [('base', row['share_date']), ('latest', row['close_date'])]:
+        anchor = item.get(name) or {}
+        if item['status'] == 'unknown' or not anchor.get('date') or anchor.get('conflict'):
+            reasons.append(name + '_unverified')
+            continue
+        checked(datetime.fromisoformat(anchor['date']).date().isoformat() <= cutoff
+                and type(anchor['total_shares']) is int, '股本记录日期或数量无效')
+        if anchor['total_shares'] <= 0:
+            reasons.append(name + '_unverified')
+            continue
+        totals[name] = anchor['total_shares']
+    match = share_match(reported * 1_000_000 if reported else None, totals.get('base'))
+    if match != 'within_precision':
+        reasons.append('share_basis_' + match)
+    if item['status'] == 'no_event_observed':
+        checked(item.get('base') == item.get('latest'), '无事件但股本记录发生变化')
+    if len(totals) == 2 and totals['base'] != totals['latest']:
+        reasons.append('anchor_total_changed')
+    counts = Counter(k for event in item.get('events', []) for k in effects(event))
+    reasons.extend(sorted(counts.keys() - {'float_only', 'unchanged_at_source_precision'}))
+    return dict(share_match=match, effects=counts, reasons=reasons,
+                reported_shares=round(reported * 1_000_000) if reported else None,
+                base=item.get('base'), latest=item.get('latest'),
+                status='reconcile' if reasons else 'manual_confirmation_required')
 
 
 def audit(events_path=None):
@@ -116,7 +198,7 @@ def audit(events_path=None):
     checked(get_db_path().resolve() == db.resolve(), '原生数据库路径不同')
     active = registry()['current']
     screen, _, signature = load_dataset(active)
-    rebuilt = projection()
+    rebuilt, current = projection()
     meta = screen['dataset']
     rebuilt['dataset']['built_at'] = meta['built_at']
     checked(screen == rebuilt, '已有新研究或发布变化，先核对并刷新故事索引')
@@ -132,6 +214,8 @@ def audit(events_path=None):
                           admission=row['admission'], reasons=row['research']['reasons'],
                           capital=events.get(t, {}).get('status', 'unchecked'),
                           events=Counter(e['ActionType'] for e in events.get(t, {}).get('events', [])))
+            if events_path:
+                record['capital_review'] = capital_review(row, current[t], events[t])
             rows.append(record)
             if row['mode'] != 'story' or row['admission'] == 'outdated':
                 record['status'] = 'excluded_' + row['admission']
@@ -146,12 +230,14 @@ def audit(events_path=None):
     checked(registry()['current'] == active and load_dataset(active)[2] == signature
             and file_digest(db) == meta['sqlite_sha256']
             and (not events_path or file_digest(events_path) == event_hash), '核验期间输入切换')
-    return dict(contract='story-maintenance-v1', checked_at=datetime.now(timezone.utc).isoformat(),
+    return dict(contract='story-maintenance-v2', checked_at=datetime.now(timezone.utc).isoformat(),
                 dataset=active, index_sha256=signature, calculation=runtime,
                 sqlite_sha256=meta['sqlite_sha256'], information_as_of=meta['information_as_of'],
                 reference_snapshot=meta['reference_snapshot_id'], risk_free=meta['native_rf'],
                 yield_date=meta['progress']['yield_date'], capital_sha256=event_hash,
                 automatic_adoption=False, price_comparison=False,
+                capital_effect_companies=Counter(k for r in rows for k in r.get('capital_review', {}).get('effects', {})),
+                capital_reasons=Counter(k for r in rows for k in r.get('capital_review', {}).get('reasons', [])),
                 counts=Counter(r['status'] for r in rows), capital=Counter(r['capital'] for r in rows),
                 rows=rows)
 

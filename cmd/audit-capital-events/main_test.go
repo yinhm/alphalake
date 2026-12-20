@@ -34,3 +34,19 @@ func TestWindow(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestAnchors(t *testing.T) {
+	w := window{"SZSE:300866", "2025-09-30", "2025-12-18"}
+	fetch := func(string) ([]domain.CorporateActionObservation, error) {
+		var rows []domain.CorporateActionObservation
+		for i, d := range []string{"2025-12-18", "2025-09-30", "2025-12-19", "2025-09-30", "2025-06-30"} {
+			date, _ := time.Parse(time.DateOnly, d)
+			rows = append(rows, domain.CorporateActionObservation{Action: domain.CorporateAction{ActionDate: date}, ShareCapital: &domain.ShareCapital{EffectiveDate: date, TotalShares: int64(100 + i)}})
+		}
+		return rows, nil
+	}
+	r := inspect(w, fetch)
+	if !r.Base.Conflict || r.Base.Date != w.Start || r.Latest.Conflict || r.Latest.Date != w.End || r.Latest.Total != 100 || len(r.Events) != 1 {
+		t.Fatal(r)
+	}
+}

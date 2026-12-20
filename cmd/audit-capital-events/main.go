@@ -20,12 +20,30 @@ type window struct {
 	End    string `json:"close_date"`
 }
 
+// Only observations with share semantics verified by the source adapter qualify.
+type anchor struct {
+	Date     string `json:"date"`
+	Total    int64  `json:"total_shares"`
+	Conflict bool   `json:"conflict"`
+}
+
+func (a *anchor) observe(row *domain.ShareCapital) {
+	day := row.EffectiveDate.Format(time.DateOnly)
+	if day > a.Date {
+		*a = anchor{Date: day, Total: row.TotalShares}
+	} else if day == a.Date && row.TotalShares != a.Total {
+		a.Conflict = true
+	}
+}
+
 type result struct {
 	window
 	Checked time.Time                `json:"checked_at"`
 	Status  string                   `json:"status"`
 	Reason  string                   `json:"reason,omitempty"`
 	Records int                      `json:"history_records"`
+	Base    anchor                   `json:"base"`
+	Latest  anchor                   `json:"latest"`
 	Events  []domain.CorporateAction `json:"events,omitempty"`
 }
 
@@ -62,6 +80,12 @@ func inspect(w window, fetch func(string) ([]domain.CorporateActionObservation, 
 	r.Status = "no_event_observed"
 	for _, row := range rows {
 		event := row.Action
+		if cap := row.ShareCapital; cap != nil && !cap.EffectiveDate.After(end) {
+			r.Latest.observe(cap)
+			if !cap.EffectiveDate.After(start) {
+				r.Base.observe(cap)
+			}
+		}
 		if event.ActionDate.After(start) && !event.ActionDate.After(end) {
 			r.Events = append(r.Events, event)
 			r.Status = "review_events"

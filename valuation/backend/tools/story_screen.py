@@ -357,8 +357,9 @@ def projection():
             'valuation.sqlite.delivery.json'))==receipt, '构建期间发布版本变化')
     checked(file_digest(workspace_path('valuation.sqlite'))==meta['sqlite_sha256'], '原生数据已切换')
     return dict(contract=CONTRACT, dataset=dataset, rows=rows, universe_count=len(rows),
-        admission_counts=counts, review_flag_counts=Counter(f for r in rows for f in r['review_flags']), issues=[])
+        admission_counts=counts, review_flag_counts=Counter(f for r in rows for f in r['review_flags']), issues=[]), current
 
 
 def build(activate=False):
-    return publish_projection(projection(), activate)
+    body, _ = projection()
+    return publish_projection(body, activate)
