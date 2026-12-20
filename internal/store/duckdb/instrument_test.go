@@ -33,6 +33,17 @@ func TestUpsertInstrumentIsIdempotentByOpenProviderIdentifier(t *testing.T) {
 		t.Fatal("first instrument ID is zero")
 	}
 
+	for _, quoteName := range []string{"XD贵州茅", "XR贵州茅", "DR贵州茅"} {
+		ref.Name = quoteName
+		if id, err := UpsertInstrument(ctx, db, ref, identifier); err != nil || id != firstID {
+			t.Fatal(id, err)
+		}
+		var stable string
+		if err := db.QueryRow("SELECT name FROM core.instrument WHERE instrument_id=?", firstID).Scan(&stable); err != nil || stable != "贵州茅台" {
+			t.Fatal(stable, err)
+		}
+	}
+
 	ref.Name = "贵州茅台股份有限公司"
 	secondID, err := UpsertInstrument(ctx, db, ref, identifier)
 	if err != nil {

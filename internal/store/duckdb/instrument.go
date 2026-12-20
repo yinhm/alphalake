@@ -245,17 +245,22 @@ func upsertInstrumentTx(ctx context.Context, tx *sql.Tx, ref domain.InstrumentRe
 		return instrumentID, nil
 	}
 
+	// TDX can truncate the security name to make room for an ex-date prefix.
+	// Keep the last name on this identity only; a new identity has no prior name.
+	temporaryName := identifier.Provider == "tdx" && identifier.Type == "symbol" &&
+		ref.Type == domain.InstrumentEquity && (ref.ExchangeMIC == "XSHG" || ref.ExchangeMIC == "XSHE") &&
+		(strings.HasPrefix(ref.Name, "XD") || strings.HasPrefix(ref.Name, "XR") || strings.HasPrefix(ref.Name, "DR"))
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE core.instrument
 		SET instrument_type = ?,
 		    exchange_mic = ?,
 		    currency = ?,
-		    name = ?,
+		    name = coalesce(CASE WHEN ? THEN nullif(name, '') END, ?),
 		    list_date = COALESCE(?, list_date),
 		    delist_date = COALESCE(?, delist_date),
 		    updated_at = now()
 		WHERE instrument_id = ?
-	`, ref.Type, nullableString(ref.ExchangeMIC), nullableString(ref.Currency), nullableString(ref.Name), ref.ListDate, ref.DelistDate, instrumentID); err != nil {
+	`, ref.Type, nullableString(ref.ExchangeMIC), nullableString(ref.Currency), temporaryName, nullableString(ref.Name), ref.ListDate, ref.DelistDate, instrumentID); err != nil {
 		return 0, fmt.Errorf("refresh canonical instrument: %w", err)
 	}
 	if identifier.ValidFrom != nil || identifier.ValidTo != nil {
