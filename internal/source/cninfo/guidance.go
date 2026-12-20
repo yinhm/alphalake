@@ -2,12 +2,16 @@ package cninfo
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
-const GuidanceClassifierVersion = "cninfo-guidance-v3"
+const GuidanceClassifierVersion = "cninfo-guidance-v4"
+
+// 公告编号和发布日期可能在经营年度之前，例如“临2026-02：2025年年度业绩预告”。
+var guidanceYear = regexp.MustCompile(`(?:^|[^0-9])((?:19|20)[0-9]{2})年`)
 
 // GuidanceTitle classifies disclosure type separately from periodic PIT anchors.
 func GuidanceTitle(title string) (kind, start, end, basis string) {
@@ -25,12 +29,17 @@ func GuidanceTitle(title string) (kind, start, end, basis string) {
 	if kind == "other" {
 		return kind, "", "", "unknown"
 	}
-	yearText := yearPattern.FindString(title)
+	years := guidanceYear.FindAllStringSubmatch(title, -1)
 	var year int
-	if yearText == "" {
+	if len(years) == 0 || strings.Contains(title, "前三年度") {
 		return kind, "", "", "unknown"
 	}
-	fmt.Sscan(yearText, &year)
+	for _, match := range years[1:] {
+		if match[1] != years[0][1] {
+			return kind, "", "", "unknown"
+		}
+	}
+	fmt.Sscan(years[0][1], &year)
 	switch {
 	case strings.Contains(title, "前三季度"):
 		return kind, fmt.Sprintf("%d-01-01", year), fmt.Sprintf("%d-09-30", year), "ytd"

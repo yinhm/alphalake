@@ -40,6 +40,13 @@ func TestGuidanceRealCatalogueAndClassification(t *testing.T) {
 		t.Fatal(total)
 	}
 	for _, test := range []struct{ title, kind, end, basis string }{
+		{"临2026-02：上实发展2025年年度业绩预告", "forecast", "2025-12-31", "fiscal_year"},
+		{"20260120-2026-002 津投城开2025年年度业绩预亏公告", "forecast", "2025-12-31", "fiscal_year"},
+		{"2026-003 鸿泉技术：2025年年度业绩预告", "forecast", "2025-12-31", "fiscal_year"},
+		{"2026年前三年度业绩预告的自愿性披露公告", "forecast", "", "unknown"},
+		{"2026-003 年度业绩预告", "forecast", "", "unknown"},
+		{"2025年度业绩快报及2026年第一季度业绩预告", "preliminary", "", "unknown"},
+		{"立讯精密工业股份有限公司2026年年度业绩预告", "forecast", "2026-12-31", "fiscal_year"},
 		{"2026年前三季度业绩预告", "forecast", "2026-09-30", "ytd"},
 		{"广汇能源股份有限公司2026年前三季度业绩预增公告", "forecast", "2026-09-30", "ytd"},
 		{"关于2026年前三季度业绩预告监管工作函的回复公告", "other", "", "unknown"},
