@@ -31,7 +31,7 @@ journalctl -u "$UNIT" -n 20 --no-pager
 
 ## 业绩预告刷新
 
-必读[采集入库指南](../../../docs/guides/earnings-guidance.md)和[独立契约](../../../docs/earnings-guidance-spec.md)。普通刷新复用已确认的报告期、范围文件和上次完整公告窗口起点；结束日延至本次中国日期，不缩短窗口或自行追加其他报告期。示例变量`GUIDANCE_PERIOD`、`NOTICE_START`、`NOTICE_END`、`GUIDANCE_SCOPE`均来自这些配置。
+必读[采集入库指南](../../../docs/guides/earnings-guidance.md)和[独立契约](../../../docs/earnings-guidance-spec.md)。健康检查分列网页基期与下一季末的本地预告，按同一批维护收据核对基期同日修订和关联变化。下一期无本地观测不证明未披露。普通刷新复用已确认的报告期、范围文件和上次完整公告窗口起点；结束日延至本次中国日期，不缩短窗口或自行追加其他报告期。示例变量`GUIDANCE_PERIOD`、`NOTICE_START`、`NOTICE_END`、`GUIDANCE_SCOPE`均来自这些配置。
 
 ```bash
 ./alphalake earnings-guidance "$ALPHALAKE_DB" \
@@ -137,3 +137,5 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.publish_native_valuati
 ## 公司故事索引
 
 维护收据在 `derived/daily-maintenance/current.json` 的 run 目录保留 completion.json、guidance-verified.json、macro-final.json，预告及宏观未核单列。按[选股契约](../../../docs/valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。核对范围、近期修订、诊断及报价后加 `--activate` 刷新固定池故事索引，复验当前 API。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。
+
+用户明确要求复验已交付估值时，按[故事持续复核](../../../docs/valuation/valuation-results-page-spec.md#已登记故事的持续复核)执行。常规刷新不自动重估。只有要求核对期后资本时才运行联网的事件检查，保留未知、未观测及有事件三类，不凭无事件结果开启价差。原条件复现、单利率敏感性和正式研究修订分别报告。

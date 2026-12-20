@@ -1,6 +1,6 @@
 """只读检查本地数据、消费快照与研究版本，不触发采集、发布或重估。"""
-from collections import Counter
-from datetime import datetime, timezone
+from collections import Counter, defaultdict
+from datetime import date, datetime, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -10,6 +10,7 @@ import subprocess
 from data_sources import macro_pages, valuation_results
 from data_sources.paths import workspace_path
 from data_sources.stock.pages import snapshot
+from data_sources.stock.metrics import quarter
 from tools.publish_native_valuation import digest, freshness_report, validate_check, runtime_identity
 
 BINARY = Path(__file__).resolve().parents[3]/'alphalake'
@@ -84,6 +85,17 @@ def macro():
                         for k in sorted({s.dataset for s in after.values()})})
 
 
+def notice_signatures(rows):
+    groups = defaultdict(list)
+    for row in rows:
+        # 公告同日也可能修订；运行 ID、抓取时间变化不属于内容变化。
+        keys = ('event_key', 'content_hash', 'announcement_date', 'normalization_version',
+                'period_basis', 'semantic_status', 'lifecycle', 'identity_status',
+                'verification', 'source_filing_id', 'filing_id', 'linked_disclosure')
+        groups[row['ticker']].append(json.dumps([row.get(k) for k in keys]))
+    return {k: sorted(v) for k, v in groups.items()}
+
+
 def guidance(period):
     data = query('earnings-guidance','--workspace',workspace_path(),'--period',period,
                  '--scope-file',workspace_path('derived','earnings-guidance','scope.json'))
@@ -95,13 +107,42 @@ def guidance(period):
         if row.get('announcement_date'):
             t = row['ticker']
             notices[t] = max(notices.get(t,''),row['announcement_date'])
-    return dict(notices=notices, period=period, scope=data['scope_companies'], observations=len(rows),
+    return dict(notices=notices, signatures=notice_signatures(rows), period=period, scope=data['scope_companies'], observations=len(rows),
                 companies=len({r['ticker'] for r in rows}), verification=Counter(r['verification'] for r in rows),
                 latest=max((r['announcement_date'] for r in rows if r.get('announcement_date')),default=None),
                 stale=sum(bool(r.get('source_stale')) for r in rows))
 
 
-def screen(info, notices):
+def next_guidance(period):
+    summary = guidance(quarter(date.fromisoformat(period), -1).isoformat())
+    summary.pop('notices')
+    summary.pop('signatures')
+    return summary
+
+
+def changed_guidance(meta, signatures, scope):
+    if signatures is None:
+        return None
+    root = workspace_path('derived', 'daily-maintenance').resolve()
+    pointer = root / 'current.json'
+    if not pointer.exists():
+        return None
+    run = workspace_path(json.loads(pointer.read_bytes())['run']).resolve()
+    if not run.is_relative_to(root):
+        raise ValueError('维护收据越界')
+    path = run / 'guidance-verified.json'
+    if not path.is_file():
+        return None
+    previous = json.loads(path.read_bytes())
+    if (json.loads((run/'completion.json').read_bytes())['finished_at'] != meta['progress'].get('maintenance')
+            or previous['period'] != meta['report_period'] or previous['period'] != meta['progress'].get('guidance')
+            or previous['contract_version'] != 'earnings-guidance-context-v1' or previous['is_reported_actual']):
+        return None
+    saved = notice_signatures(previous['observations'])
+    return sorted(t for t in scope if saved.get(t) != signatures.get(t))
+
+
+def screen(info, notices, signatures):
     data, _, _ = valuation_results.load_dataset(valuation_results.registry()['current'])
     meta = data['dataset']
     universe = read('coverage-universe','current.json')
@@ -116,6 +157,8 @@ def screen(info, notices):
     if Counter(r['admission'] for r in rows) != data['admission_counts']:
         raise ValueError('选股分类统计不符')
     return dict(id=meta['id'], count=len(rows), admission=data['admission_counts'],
+                changed_guidance=changed_guidance(meta, signatures, {r['ticker'] for r in rows}),
+                comparable=sum(r['descriptive_difference_pct'] is not None for r in rows),
                 changed_notices=[r['ticker'] for r in rows if notices.get(r['ticker']) != r['research']['notice']] if notices is not None else None,
                 review_reasons=Counter(reason for r in rows for reason in r['research']['reasons']))
 
@@ -154,8 +197,21 @@ def inspect():
             if missing:
                 report['warnings'].append(f'个股页有 {missing} 家未覆盖网页基期 {period}')
         run('guidance',lambda:guidance(period))
+        run('next_guidance', lambda: next_guidance(period))
+        upcoming = report.get('next_guidance', {})
+        if upcoming.get('observations') == 0:
+            report['warnings'].append(f"{upcoming['period']} 预告在本地无观测，需核对采集窗口")
+        elif upcoming.get('stale'):
+            report['warnings'].append('下一报告期预告含过期来源')
         notices = report.get('guidance',{}).pop('notices', None)
-        run('screen',lambda:screen(info, notices))
+        signatures = report.get('guidance', {}).pop('signatures', None)
+        run('screen',lambda:screen(info, notices, signatures))
+        if 'screen' in report:
+            changed = report['screen'].get('changed_guidance')
+            if changed is None:
+                report['warnings'].append('选股预告来源未能与同版维护收据核对')
+            elif changed:
+                report['warnings'].append('选股预告内容或公告关联有变化')
         if report.get('screen',{}).get('changed_notices'):
             report['warnings'].append('选股索引与主库预告日期不符')
         run('freshness',lambda:freshness_report(workspace_path('valuation.sqlite'),info['information_as_of']))

@@ -52,10 +52,40 @@ def test_available_stock_may_only_have_an_older_report(monkeypatch):
         {'report_period': period, 'information_as_of': '2026-11-01'}, {'a', 'b'}))
     monkeypatch.setattr(health, 'stock', lambda *args: {
         'statuses': {'available': 2}, 'periods': {period: 1, '2026-06-30': 1}})
-    for domain in ('macro', 'guidance', 'screen'):
+    monkeypatch.setattr(health, 'screen', lambda *args: {'changed_guidance': []})
+    for domain in ('macro', 'guidance', 'next_guidance'):
         monkeypatch.setattr(health, domain, lambda *args: {})
     monkeypatch.setattr(health, 'freshness_report', lambda *args: {
         'quotes': [], 'references': {'releases': [], 'wacc_releases': []}})
     result = health.inspect()
     assert result['status'] == 'attention'
     assert result['warnings'] == ['个股页有 1 家未覆盖网页基期 2026-09-30']
+
+
+def test_same_day_guidance_revision_and_link_changes(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
+    root = tmp_path / 'derived' / 'daily-maintenance'
+    run = root / 'one'
+    run.mkdir(parents=True)
+    (root/'current.json').write_text(json.dumps(dict(run='derived/daily-maintenance/one')))
+    (run/'completion.json').write_text(json.dumps(dict(finished_at='v1')))
+    period = '2026-09-30'
+    meta = dict(report_period=period, progress=dict(guidance=period, maintenance='v1'))
+    row = dict(ticker='SHSE:600019', announcement_date='2026-10-03', event_key='one',
+               content_hash='a', verification='unlinked')
+    saved = dict(period=period, observations=[row], contract_version='earnings-guidance-context-v1',
+                 is_reported_actual=False)
+    (run/'guidance-verified.json').write_text(json.dumps(saved))
+    def changed(**kwargs):
+        return health.changed_guidance(meta, health.notice_signatures([{**row, **kwargs}]), {row['ticker']})
+    assert changed(ingest_run_id=2) == []
+    assert changed(content_hash='b') == changed(verification='linked') == [row['ticker']]
+    meta['progress']['maintenance'] = 'v2'
+    assert changed() is None
+
+
+@pytest.mark.parametrize('period, expected', [('2026-09-30', '2026-12-31'), ('2026-12-31', '2027-03-31')])
+def test_next_guidance_is_independent_of_current_report_period(period, expected, monkeypatch):
+    monkeypatch.setattr(health, 'guidance', lambda p: dict(period=p, notices={}, signatures={}, observations=0))
+    assert health.next_guidance(period) == dict(period=expected, observations=0)
