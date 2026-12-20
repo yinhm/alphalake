@@ -209,9 +209,12 @@ def test_real_go_macro_snapshot_publishes_in_isolated_workspace(workspace, monke
     subprocess.run(['go', 'test', '-tags=full', './internal/ingest', '-run', '^TestMacroRealArchivesReplayAndFailedRunSurviveReopen$', '-count=1'],
                    cwd=Path(__file__).resolve().parents[3], env=env, check=True, capture_output=True, timeout=180)
     snapshot = json.loads(export.read_text())
-    assert len(snapshot['series']) == 188 and sum(len(s['points']) for s in snapshot['series']) == 844
+    assert len(snapshot['series']) == 191 and sum(len(s['points']) for s in snapshot['series']) == 847
+    core = [dict(series_code='cn_cpi_core_' + suffix, period_end='2026-09-30', value=value)
+            for suffix, value in (('yoy', '0.010'), ('mom', '0'), ('ytd_yoy', '0.011'))]
     _, commentary = inputs()
     commentary['sections'][0]['evidence'] = [dict(series_code='cn_cpi_yoy', period_end='2026-09-30', value='0.009')]
+    commentary['sections'][0]['evidence'].extend(core)
     page = store.publish(snapshot, commentary, 'real-archive-validation')
     assert len(page.snapshot.releases) == 17
     assert request('/api/macro/latest').json()['snapshot']['contract'] == 'alphalake-macro-snapshot-v1'
