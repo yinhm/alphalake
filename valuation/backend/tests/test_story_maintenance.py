@@ -31,8 +31,8 @@ def test_capital_window_keeps_unknown_and_rejects_wrong_company_or_date(tmp_path
 def test_rate_sensitivity_requires_exact_economic_replay(monkeypatch):
     inputs = dict(macro_inputs=dict(risk_free_rate=.01), company_metrics=dict(cost_of_capital=.09))
     request = dict(inputs=inputs)
-    saved = dict(ticker='SHSE:600019', inputs=inputs, cost_of_capital=dict(wacc=.09),
-                 dcf=dict(terminal_wacc=.08, terminal_growth=.01, terminal_roic=.09,
+    saved = dict(ticker='SHSE:600019', inputs=inputs, cost_of_capital=dict(wacc=.09, cost_of_debt_pretax=.03),
+                 dcf=dict(terminal_reinvestment=2, terminal_fcff=10, terminal_wacc=.08, terminal_growth=.01, terminal_roic=.09,
                           forecast_parameters=dict(cost_of_capital_stable_override=dict(source='explicit_input'),
                                                    growth_perpetuity_rate=dict(source='explicit_stable_capped')),
                           pv_cash_flows_sum=10, pv_terminal_value=20, fcff_projections=[11],
@@ -124,3 +124,64 @@ def test_same_share_count_does_not_cancel_cash_or_rights():
     with pytest.raises(ValueError, match='无事件'):
         audit.capital_review(row, current, dict(status='no_event_observed', base=base,
                                                latest=dict(base, total_shares=10000001)))
+
+
+def test_financing_origin_respects_even_equal_explicit_inputs(monkeypatch):
+    ticker = 'SHSE:600019'
+    key = 'cost_of_capital_stable_override'
+    terminal = 'valuation_assumptions.' + key
+    credit = 'methodology_choices.kd_direct_input'
+    main = dict(annual_forecast=[], annual_net_reinvestment=[], stable_growth_rate=.01, roic_stable_override=None)
+    request = dict(inputs=dict(ticker=ticker, prepared_ttm=dict(period_end='2026-09-30'),
+                               valuation_assumptions=dict(main, debt_tax_shield=None, **{key: .08}),
+                               methodology_choices=dict(cost_of_capital_approach='detailed', kd_approach='direct',
+                                                        kd_direct_input=.03, wacc_level_shift_bps=0)))
+    saved = dict(ticker=ticker, cost_of_capital=dict(wacc=.08), reference_snapshot=dict(id='old'))
+    prep = dict(ticker=ticker, status='prepared', overrides={}, database_request=dict(ticker=ticker),
+                reference_snapshot=dict(id='old'), source_metadata=dict.fromkeys(
+                    [terminal, credit, 'macro_inputs.risk_free_rate'], '人民币融资初值v1；'))
+    conditions = dict(ticker=ticker, financial_period='2026-09-30', main=main)
+    protocol = dict(requests=[dict(ticker=ticker, sha256='req')], override_source=None, reported_credit_policy=None)
+    docs = {'preparation': prep, 'conditions': conditions, 'delivery-protocol': protocol}
+    report = SimpleNamespace(files=[SimpleNamespace(id=k) for k in docs])
+    monkeypatch.setattr(audit, 'registered_json', lambda _, k: (docs[k], SimpleNamespace(sha256=k)))
+    args = report, request, SimpleNamespace(sha256='req'), saved
+    assert audit.financing_origin(*args)['origin'] == 'native_initialization'
+    main[key] = .08
+    assert audit.financing_origin(*args)['origin'] == 'explicit_terminal'
+    del main[key]
+    conditions['reference_overrides'] = {terminal: .08, credit: .03}
+    monkeypatch.setattr(audit, 'measures', lambda body: body)
+    result = audit.financing_check(None, *args, {}, {})
+    assert result['origin'] == 'explicit_terminal' and result['status'] == 'preserved_explicit'
+    conditions['reference_overrides'][credit] = .04
+    with pytest.raises(ValueError, match='原请求'):
+        audit.financing_origin(*args)
+    del conditions['reference_overrides']
+    prep['overrides'] = {'unknown': 1}
+    assert audit.financing_origin(*args)['origin'] == 'unverified'
+    report.files.clear()
+    assert audit.financing_origin(*args)['origin'] == 'unverified'
+
+
+def test_financing_bridge_rejects_unrelated_changes(monkeypatch):
+    monkeypatch.setattr(audit, 'measures', lambda body: body['final'])
+    base = dict(inputs=dict(methodology_choices=dict(kd_direct_input=.03), company_metrics=dict(cost_of_capital=.08),
+                            valuation_assumptions=dict(cost_of_capital_stable_override=.08)),
+                dcf=dict(revenue_projections=[5], ebit_projections=[3], reinvestment_projections=[1],
+                         fcff_projections=[2]), final=dict(value_per_share=10))
+    debt = deepcopy(base)
+    debt['inputs']['methodology_choices']['kd_direct_input'] = .02
+    debt['inputs']['company_metrics']['cost_of_capital'] = .07
+    debt.update(cost_of_capital=dict(wacc=.07), final=dict(value_per_share=11))
+    result = deepcopy(debt)
+    result['inputs']['valuation_assumptions']['cost_of_capital_stable_override'] = .07
+    result['final']['value_per_share'] = 13
+    args = dict(origin='native_initialization'), base, debt, result, {}, .02
+    bridge = audit.financing_bridge(*args)
+    assert bridge['debt_delta'] == 1 and bridge['terminal_delta'] == 2
+    with pytest.raises(ValueError, match='其他输入'):
+        audit.financing_bridge(dict(origin='explicit_terminal'), *args[1:])
+    result['dcf']['fcff_projections'] = [3]
+    with pytest.raises(ValueError, match='经营现金流'):
+        audit.financing_bridge(*args)

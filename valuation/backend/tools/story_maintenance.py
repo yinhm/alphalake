@@ -24,6 +24,8 @@ def measures(body):
     dcf = body['dcf']
     params = dcf['forecast_parameters']
     return dict(value_per_share=body['final']['value_per_share'],
+                pretax_debt_cost=body['cost_of_capital']['cost_of_debt_pretax'],
+                terminal_reinvestment=dcf['terminal_reinvestment'], terminal_fcff=dcf['terminal_fcff'],
                 terminal_wacc_source=params['cost_of_capital_stable_override']['source'],
                 terminal_growth_source=params['growth_perpetuity_rate']['source'],
                 risk_free=body['inputs']['macro_inputs']['risk_free_rate'],
@@ -41,7 +43,101 @@ def calculate(client, request, meta):
     return body
 
 
-def replay(client, row, meta):
+def financing_origin(report, request, source, saved):
+    """原生响应中的 explicit_input 不能区分公司指定和取数时写入的融资初值。"""
+    ids = ('preparation', 'conditions', 'delivery-protocol')
+    if not set(ids) <= {f.id for f in report.files}:
+        return dict(origin='unverified', reason='缺少同契约融资取数或条件附件')
+    (prep, p), (conditions, c), (protocol, d) = [registered_json(report, k) for k in ids]
+    hashes = {k: f.sha256 for k, f in zip(ids, (p, c, d))}
+    ticker = saved['ticker']
+    main = conditions['main']
+    inputs = request['inputs']
+    va = inputs['valuation_assumptions']
+    key = 'cost_of_capital_stable_override'
+    overrides = conditions.get('reference_overrides', {})
+    terminal = 'valuation_assumptions.' + key
+    credit = 'methodology_choices.kd_direct_input'
+    explicit = key in main or terminal in overrides
+    checked(prep['ticker'] == conditions['ticker'] == inputs['ticker'] == ticker
+            and conditions['financial_period'] == inputs['prepared_ttm']['period_end']
+            and prep['reference_snapshot']['id'] == saved['reference_snapshot']['id']
+            and [r['sha256'] for r in protocol['requests'] if r['ticker'] == ticker] == [source.sha256]
+            and all(main[k] == va[k] for k in ('annual_forecast', 'annual_net_reinvestment',
+                                               'stable_growth_rate', 'roic_stable_override'))
+            and (terminal not in overrides or overrides[terminal] == va[key])
+            and (credit not in overrides or overrides[credit] == inputs['methodology_choices']['kd_direct_input'])
+            and (key not in main or main[key] == va[key]), '公司条件、参考或原请求不一致')
+    sources = prep['source_metadata']
+    paths = ['macro_inputs.risk_free_rate', 'methodology_choices.kd_direct_input',
+             'valuation_assumptions.' + key]
+    method = inputs['methodology_choices']
+    if (prep['status'] != 'prepared' or prep['overrides'] or prep['database_request'] != {'ticker': ticker}
+            or protocol['override_source'] or protocol['reported_credit_policy']
+            or not all(sources.get(k, '').startswith('人民币融资初值v1；') for k in paths)
+            or method['cost_of_capital_approach'] != 'detailed' or method['kd_approach'] != 'direct'
+            or method['wacc_level_shift_bps'] or va['debt_tax_shield'] is not None
+            or set(main) - {key, 'annual_forecast', 'annual_net_reinvestment', 'research_expense_ratios',
+                            'roic_stable_override', 'stable_growth_rate', 'terminal_margin'}
+            or any(k in overrides for k in ('methodology_choices', 'valuation_assumptions',
+                                            'macro_inputs', 'macro_inputs.risk_free_rate'))
+            or (not explicit and (overrides or va[key] != saved['cost_of_capital']['wacc']))):
+        return dict(origin='unverified', evidence=hashes, reason='无法确认融资初值继承或存在独立覆盖')
+    return dict(origin='explicit_terminal' if explicit else 'native_initialization',
+                debt_explicit=credit in overrides, evidence=hashes)
+
+
+def financing_check(client, report, request, source, saved, updated, meta):
+    from api.database import _initialize_native_cny_financing
+    from api.routes import _get_damodaran_store
+    from engine.data_dictionary import CompanyValuationInput
+
+    evidence = financing_origin(report, request, source, saved)
+    if evidence['origin'] == 'unverified':
+        return evidence
+    if evidence['debt_explicit']:
+        return dict(evidence, status='preserved_explicit', financing_step=measures(updated),
+                    debt_delta=0, terminal_delta=0)
+    store = _get_damodaran_store()
+    original = CompanyValuationInput.model_validate(request['inputs'])
+    kd = original.methodology_choices.kd_direct_input
+    prior, _ = _initialize_native_cny_financing(original, store, original.macro_inputs.risk_free_rate)
+    if (not prior or original.methodology_choices.kd_direct_input != kd or
+            saved['reference_snapshot']['model_reference_hashes'] != store.reference_snapshot['model_reference_hashes']):
+        return dict(evidence, status='reference_review', reason='原信用成本或模型参考无法按同口径复现')
+    sources, _ = _initialize_native_cny_financing(original, store, None)
+    checked(original.macro_inputs.risk_free_rate == meta['native_rf'], '人民币参考不一致')
+    condition = deepcopy(request)
+    inputs = condition['inputs']
+    inputs['macro_inputs']['risk_free_rate'] = meta['native_rf']
+    inputs['methodology_choices']['kd_direct_input'] = original.methodology_choices.kd_direct_input
+    debt = calculate(client, condition, meta)
+    result = debt
+    if evidence['origin'] == 'native_initialization':
+        inputs['valuation_assumptions']['cost_of_capital_stable_override'] = debt['cost_of_capital']['wacc']
+        result = calculate(client, condition, meta)
+    return financing_bridge(evidence, updated, debt, result, sources, inputs['methodology_choices']['kd_direct_input'])
+
+
+def financing_bridge(evidence, updated, debt, result, sources, kd):
+    expected = deepcopy(updated['inputs'])
+    expected['methodology_choices']['kd_direct_input'] = kd
+    for step, body in enumerate((debt, result)):
+        if step and evidence['origin'] == 'native_initialization':
+            expected['valuation_assumptions']['cost_of_capital_stable_override'] = debt['cost_of_capital']['wacc']
+        expected['company_metrics']['cost_of_capital'] = body['cost_of_capital']['wacc']
+        checked(body['inputs'] == expected and body['cost_of_capital']['wacc'] == debt['cost_of_capital']['wacc'],
+                '融资对照改变了其他输入或初始资本成本')
+        checked(all(body['dcf'][k] == updated['dcf'][k] for k in
+                    ('revenue_projections', 'ebit_projections', 'reinvestment_projections', 'fcff_projections')),
+                '融资对照改变经营现金流，不能单独归因')
+    return dict(evidence, status='conditional_only', sources=sources, debt_step=measures(debt),
+                financing_step=measures(result),
+                debt_delta=debt['final']['value_per_share'] - updated['final']['value_per_share'],
+                terminal_delta=result['final']['value_per_share'] - debt['final']['value_per_share'])
+
+
+def replay(client, row, meta, financing=False):
     report = read_report(row['report_id'])
     files = row['research']['files']
     request, source = registered_json(report, files['request'])
@@ -72,6 +168,11 @@ def replay(client, row, meta):
     inputs['company_metrics']['cost_of_capital'] = updated['cost_of_capital']['wacc']
     checked(inputs == updated['inputs'], '利率以外的输入发生变化')
     after = measures(updated)
+    if financing:
+        try:
+            audit['financing'] = financing_check(client, report, request, source, saved, updated, meta)
+        except (KeyError, ValueError) as exc:
+            audit['financing'] = dict(status='rejected', reason=str(exc))
     return dict(audit, status='rf_sensitivity', sensitivity=after,
                 delta_per_share=after['value_per_share'] - before['value_per_share'],
                 changed_paths=[k for k in ('revenue_projections', 'ebit_projections',
@@ -190,7 +291,7 @@ def capital_review(row, current, item):
                 status='reconcile' if reasons else 'manual_confirmation_required')
 
 
-def audit(events_path=None):
+def audit(events_path=None, financing=False):
     from api.main import app
     from fastapi.testclient import TestClient
 
@@ -224,18 +325,19 @@ def audit(events_path=None):
                 record['status'] = 'blocked_inputs'
             else:
                 try:
-                    record.update(replay(client, row, meta))
+                    record.update(replay(client, row, meta, financing))
                 except ValueError as exc:
                     record.update(status='replay_failed', reason=str(exc))
     checked(registry()['current'] == active and load_dataset(active)[2] == signature
             and file_digest(db) == meta['sqlite_sha256']
             and (not events_path or file_digest(events_path) == event_hash), '核验期间输入切换')
-    return dict(contract='story-maintenance-v2', checked_at=datetime.now(timezone.utc).isoformat(),
+    return dict(contract='story-maintenance-v3', checked_at=datetime.now(timezone.utc).isoformat(),
                 dataset=active, index_sha256=signature, calculation=runtime,
                 sqlite_sha256=meta['sqlite_sha256'], information_as_of=meta['information_as_of'],
                 reference_snapshot=meta['reference_snapshot_id'], risk_free=meta['native_rf'],
                 yield_date=meta['progress']['yield_date'], capital_sha256=event_hash,
-                automatic_adoption=False, price_comparison=False,
+                automatic_adoption=False, price_comparison=False, financing_requested=financing,
+                financing_counts=Counter(r['financing'].get('status', 'unverified') for r in rows if 'financing' in r),
                 capital_effect_companies=Counter(k for r in rows for k in r.get('capital_review', {}).get('effects', {})),
                 capital_reasons=Counter(k for r in rows for k in r.get('capital_review', {}).get('reasons', [])),
                 counts=Counter(r['status'] for r in rows), capital=Counter(r['capital'] for r in rows),
@@ -247,17 +349,20 @@ if __name__ == '__main__':
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--windows', action='store_true', help='输出当前选股股本日和报价日')
     group.add_argument('--events', type=Path, help='只读资本事件核对 JSONL')
+    parser.add_argument('--financing', action='store_true', help='复验已登记人民币融资初值的传导，不发布')
     args = parser.parse_args()
+    if args.windows and args.financing:
+        parser.error('股本窗口与融资复验须分开执行')
     if args.windows:
         data = load_dataset(registry()['current'])[0]
         checked(data['dataset']['build_version'] == 'story-screen-v1', '需使用故事版选股')
         print(json.dumps(windows(data['rows'])))
     else:
-        result = audit(args.events)
+        result = audit(args.events, args.financing)
         root = workspace_path('derived', 'story-maintenance')
         root.mkdir(parents=True, exist_ok=True)
         target = Path(tempfile.mkdtemp(dir=root, prefix='run-')) / 'audit.json'
         atomic_json(target, result)
-        print(json.dumps(dict(receipt=str(target), counts=result['counts'], capital=result['capital'])))
-        if any(result['counts'][k] for k in ('replay_failed', 'replay_changed', 'sensitivity_rejected')):
+        print(json.dumps(dict(receipt=str(target), counts=result['counts'], capital=result['capital'], financing=result['financing_counts'])))
+        if result['financing_counts']['rejected'] or any(result['counts'][k] for k in ('replay_failed', 'replay_changed', 'sensitivity_rejected')):
             raise SystemExit(1)
