@@ -235,7 +235,9 @@ export default function ScreenPage() {
             const amount = comparable ? row.condition_value_cny_per_share! - row.close_cny! : null;
             const gapClass = `screen-number screen-gap-${differenceBand(difference, nonpositive)}`;
             const comparison = `${data.labels.comparison[row.comparison_display_status] ?? '不支持的比较状态'}：${row.comparison_display_reason}${nonpositive ? '；条件权益非正，不代表股票可交易的负价格或确定亏损。' : ''}`;
-            const review = row.review_flags.map(flag => data.labels.flag[flag]).join('；');
+            const reviews = row.review_flags.map(flag => data.labels.flag[flag]);
+            if (row.capital_path && row.capital_path.cumulative_fcff < 0) reviews.push('预测期累计 FCFF 为负');
+            const review = reviews.join('；');
             const quote = `收盘交易日：${date(row.close_date)}${row.close_date && row.close_date < Object.keys(data.dataset.quote_dates).filter(key => key !== 'unknown').sort().at(-1)! ? ' · 较旧报价' : ''}`;
             return <Fragment key={row.ticker}><tr>
             <td className="screen-company"><div className="screen-company-heading"><small title={row.ticker}><Link title={`${row.name}研究与条件估值`} aria-label={`${row.name}研究`} to={row.url} state={{ screenReturn: location.pathname + location.search }}>{row.ticker.split(':')[1]}</Link></small><Link title={`${row.name} · ${row.ticker} · 个股财务`} to={`/stock/${row.ticker}`}>{row.name}</Link>
@@ -248,7 +250,7 @@ export default function ScreenPage() {
             <td className={gapClass} title={comparison}>{difference === null ? <span className="screen-ellipsis">{data.labels.comparison[row.comparison_display_status] ?? '未比较'}</span> : `${signed(difference)}%`}</td>
             {primaryAssumptions.map(([key]) => <td className="screen-number screen-assumption" key={key} title={row.assumption_missing_reasons[key]}>{percent(row.assumptions[key])}</td>)}
             <td className="screen-number screen-wacc" title={row.assumption_missing_reasons.initial_wacc_rate}>{percent(row.assumptions.initial_wacc_rate)}</td>
-            <td className="screen-review">{review ? <button className="screen-ellipsis screen-review-summary" title={review} onClick={() => setExpanded(row.ticker)}>{data.labels.flag[row.review_flags[0]]}{row.review_flags.length > 1 ? ` +${row.review_flags.length - 1}` : ''}</button> : '—'}</td>
+            <td className="screen-review">{review ? <button className="screen-ellipsis screen-review-summary" title={review} onClick={() => setExpanded(row.ticker)}>{reviews[0]}{reviews.length > 1 ? ` +${reviews.length - 1}` : ''}</button> : '—'}</td>
             {showAssumptions && additionalAssumptions.map(([key]) => <td className="screen-number" key={key} title={row.assumption_missing_reasons[key]}>{key === 'first_year_funding_sales_to_capital' ? money(row.assumptions[key]) : percent(row.assumptions[key])}</td>)}
           </tr>{expanded === row.ticker && <tr><td colSpan={11 + Number(!!progress) + (showAssumptions ? additionalAssumptions.length : 0)}><RowDetails row={row} data={data} /></td></tr>}</Fragment>;
           })}</tbody>
@@ -264,7 +266,7 @@ export default function ScreenPage() {
 function RowDetails({ row, data }: { row: ScreenRow; data: ScreenResults }) {
   const location = useLocation();
   const research = row.research;
-  const {renewal, monitor} = row;
+  const {renewal, monitor, capital_path: capital} = row;
   const stages = research?.stages ?? data.dataset.runtime_stages;
   const facts = { 证券代码: row.ticker, 估值参考行业: row.reference_industry ?? '未知', 每股条件价值: money(row.condition_value_cny_per_share), 来源收盘价: money(row.close_cny), 报价交易日: date(row.close_date), 初始WACC: percent(row.assumptions.initial_wacc_rate),
     ...Object.fromEntries(extraColumns.map(([key, label]) => [label, key === 'first_year_funding_sales_to_capital' ? money(row.assumptions[key]) : percent(row.assumptions[key])])),
@@ -290,6 +292,23 @@ function RowDetails({ row, data }: { row: ScreenRow; data: ScreenResults }) {
           <div key={key}><dt>{label}</dt><dd>{percent(renewal.original[key])} → {percent(renewal.updated[key])}</dd></div>)}</dl>
       <Link to={'/screen?dataset='+data.dataset.story_base+'&q='+encodeURIComponent(row.ticker)}>对照原故事版本</Link>
     </section>}
+    {capital && <section className="screen-capital">
+      <strong>{row.grade === 'D' ? '历史或诊断路径，不作主值' : '研究条件'} · 投入与现金流（百万元）</strong>
+      <p>首年税后经营利润 {money(capital.first_nopat)}，减净投入 {money(capital.first_net)}，剩余 FCFF {money(capital.first_fcff)}。
+        {capital.first_research === null ? '研发投入未拆分。' :
+          <>净投入已含净研发 {money(capital.first_research)}，非研发余量 {money(capital.first_other)}。</>}</p>
+      <p>{capital.years} 年累计投入 {money(capital.invested)}，释放 {money(capital.released)}，净额 {money(capital.net)}，累计 FCFF {money(capital.cumulative_fcff)}。
+        {capital.trough_year === null ? '各年末累计 FCFF 均非负。' :
+          <>第 {capital.trough_year} 年末累计 FCFF 缺口最大，为 {money(capital.cumulative_shortfall)}。未计期初资金和融资。</>}</p>
+      {capital.cumulative_fcff < 0 && <p className="screen-caution">预测期累计 FCFF 为负。请核对资金来源、稳态投入回落依据和终值依赖。</p>}
+      {renewal && <p>预测期 FCFF 现值 {money(renewal.updated.pv_fcff)}，终值现值 {money(renewal.updated.pv_terminal)}。
+        {renewal.updated.pv_terminal + renewal.updated.pv_fcff <= 0
+          ? '经营价值非正，终值占比不宜解读。'
+          : renewal.updated.pv_fcff < 0 && '预测期折现后为负，经营价值依赖终值抵补。'}</p>}
+      <p>末年净投入 {money(capital.last_net)}。{renewal
+        ? <>融资复算后稳态净投入 {money(renewal.updated.terminal_reinvestment)}，稳态 FCFF {money(renewal.updated.terminal_fcff)}。</>
+        : <>原研究切换稳态资本规则对 FCFF 的影响 {signed(capital.terminal_rule_effect)}。</>}</p>
+    </section>}
     {monitor && <>
       <p>复核事项 · {monitor.tasks.map(k => taskNames[k] ?? k).join('、')}。{monitor.reasons.map(k => capitalReasons[k] ?? k).join('、')}</p>
       <p>区间股数净变化 {monitor.net_shares?.toLocaleString('zh-CN') ?? '待核'} 股
@@ -303,6 +322,7 @@ function RowDetails({ row, data }: { row: ScreenRow; data: ScreenResults }) {
       {renewal && <p>以下附件和情景均来自原研究，未随融资条件重算。</p>}
       <div className="screen-links">
         <Link to={row.url}>公司故事</Link>
+        <Link to={'/research?q='+encodeURIComponent(row.ticker)}>相关研究</Link>
         {Object.entries({story:'经营依据', request:'年度输入', result:'计算结果', review:'现金流核对'}).map(([key,title]) =>
           research.files[key] && <a key={key} href={`/api/research/${row.report_id}/files/${research.files[key]}?download=true`}>{title} ↓</a>)}
       </div>

@@ -19,6 +19,7 @@ from tools.csi300_valuation import check_cashflows
 from tools.evaluate_native_policy import calculate_request
 from tools.publish_native_valuation import runtime_identity
 from tools.story_screen import projection
+from tools.operating_bridge import capital_requirements
 from tools.data_health import guidance
 from tools.valuation_results import atomic_json, checked, digest_value, registered_json, publish_projection
 
@@ -454,9 +455,13 @@ def renew(report):
         checked(all(row[k] == record[k] for k in ('ticker', 'report_id', 'run_id', 'admission')),
                 '复核与候选证券或研究版本不符')
         renew_row(row, record, latest, report['calculation'])
+        if row['mode'] != 'pending':
+            review, source_file = registered_json(read_report(row['report_id']), row['research']['files']['review'])
+            checked(review['ticker'] == row['ticker'], '研究附件与证券不一致')
+            row['capital_path'] = dict(review_sha256=source_file.sha256, **capital_requirements(review))
     grades = Counter(r['grade'] for r in body['rows'])
     body['admission_counts'] = Counter(r['admission'] for r in body['rows'])
-    meta.update(story_base=report['dataset'], title='公司故事 · 融资更新与参考价差',
+    meta.update(story_base=report['dataset'], title='公司故事 · 投入与现金流复核',
                 condition_type='融资条件复算，经营路径保持原版。B 级采用资本基期代理，不代表预期收益。',
                 grades=grades, guidance_hashes=report['guidance_hashes'], capital_sha256=report['capital_sha256'])
     meta['id'] = 'stories-' + digest_value([meta, body['rows']])[:24]

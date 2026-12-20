@@ -200,7 +200,7 @@ test('story screen keeps diagnostic and native prices out of the main column', a
 
 test('proxy renewal separates prior story and financing attribution', async ({page}) => {
   await mock(page);
-  const step = {value_per_share:10, risk_free:.02, pretax_debt_cost:.04, wacc:.09, terminal_growth:.015, terminal_wacc:.08, terminal_roic:.08};
+  const step = {terminal_reinvestment:4,terminal_fcff:5,pv_fcff:-1,pv_terminal:0.5,value_per_share:10, risk_free:.02, pretax_debt_cost:.04, wacc:.09, terminal_growth:.015, terminal_wacc:.08, terminal_roic:.08};
   await page.route('**/api/valuation-results/screen-test*', route => route.fulfill({json:{
     contract:'alphalake-valuation-results-v1', dataset:{...dataset,grades:{B:1},story_base:'previous',progress:{
       latest:'2026-11-01',native:{ready:1},roles:{story:1},research_periods:{'2026-09-30':1},yield_date:'2026-10-30'}},
@@ -209,6 +209,8 @@ test('proxy renewal separates prior story and financing attribution', async ({pa
     range_unknown_counts:{},issues:[],offset:0,limit:50,rows:[{...rows[1],mode:'story',grade:'B',
       condition_value_cny_per_share:12,descriptive_difference_pct:20,comparison_display_status:'capital_date_proxy',
       renewal:{original:step,updated:{...step,value_per_share:12},previous_run:'old',rf_delta:1.5,debt_delta:.5,terminal_delta:0},
+      capital_path:{years:2,first_nopat:1,first_net:3,first_research:1,first_other:2,first_fcff:-2,
+        invested:3,released:1,net:2,cumulative_shortfall:2,trough_year:1,cumulative_fcff:-1,last_net:-1},
       monitor:{tasks:['review_financing'],reasons:[],notices:{},cash:null,net_shares:0}
     }]
   }}));
@@ -219,5 +221,9 @@ test('proxy renewal separates prior story and financing attribution', async ({pa
   await page.getByRole('button',{name:'详情 ＋'}).click();
   await expect(page.locator('.screen-renewal')).toContainText('10.00 → 12.00');
   await expect(page.locator('.screen-renewal')).toContainText('债务成本 +0.50');
+  await expect(page.locator('.screen-review-summary')).toContainText('预测期累计 FCFF 为负');
+  await expect(page.locator('.screen-capital')).toContainText('第 1 年末累计 FCFF 缺口最大，为 2.00');
+  await expect(page.locator('.screen-capital')).toContainText('经营价值非正，终值占比不宜解读');
+  await expect(page.locator('.screen-capital')).toContainText('融资复算后稳态净投入 4.00');
   await expect(page.getByText('对照原故事版本')).toHaveAttribute('href', /dataset=previous/);
 });

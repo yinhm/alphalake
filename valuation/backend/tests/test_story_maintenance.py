@@ -282,3 +282,24 @@ def test_screen_renewal_replays_prior_and_preserves_noncomparable_rows():
         run(dict(record, delta_per_share=3))
     with pytest.raises(ValueError, match='未核实'):
         run(dict(record, changed_paths=['fcff_projections']))
+
+
+def test_explicit_cash_path_retains_drawdown_releases_and_unknown_split():
+    rows = [dict(year=i, nopat_million_cny=profit, reinvestment_million_cny=net,
+                 fcff_million_cny=profit-net)
+            for i, (profit, net) in enumerate([(2, 5), (-2, -1), (10, 2)], 1)]
+    model = dict(unit='million_CNY', forecast=rows, economic_checks=dict(
+        terminal_transition=dict(fcff_rule_change_million_cny=-3)))
+    path = audit.capital_requirements(model)
+    assert (path['invested'], path['released'], path['net']) == (7, 1, 6)
+    assert path['first_research'] is None and path['first_other'] is None
+    assert (path['trough_year'], path['cumulative_shortfall'], path['cumulative_fcff']) == (2, 4, 4)
+    rows[0].update(research_net_investment_million_cny=7, implied_nonresearch_net_reinvestment_million_cny=-2,
+                   research_expense_million_cny=9, research_amortization_million_cny=2)
+    assert audit.capital_requirements(model)['first_other'] == -2
+    rows[1]['fcff_million_cny'] = 4
+    with pytest.raises(ValueError, match='FCFF'):
+        audit.capital_requirements(model)
+    rows[0]['research_expense_million_cny'] = 6
+    with pytest.raises(ValueError, match='研发'):
+        audit.capital_requirements(model)
