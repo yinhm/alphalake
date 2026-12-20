@@ -17,7 +17,16 @@ type RecentIngestRun struct {
 	FinishedAt *time.Time `json:"finished_at"`
 }
 
+type FinancialCoverage struct {
+	Period       string `json:"period"`
+	Source       int    `json:"source_instruments"`
+	Materialized int    `json:"projected_instruments"`
+}
+
 type OperationalStatus struct {
+	Financial           FinancialCoverage
+	LatestQuote         string
+	LatestDaily         string
 	SchemaVersion       int
 	LatestSchemaVersion int
 	ValidationFailures  int
@@ -55,6 +64,27 @@ func ReadOperationalStatus(ctx context.Context, db *sql.DB, recentLimit int) (Op
 		SELECT count(*) FROM meta.checkpoint
 	`).Scan(&out.Checkpoints); err != nil {
 		return out, fmt.Errorf("count checkpoints: %w", err)
+	}
+	// Count distinct resolved equities, not rows across package revisions.
+	if err := db.QueryRowContext(ctx, `WITH records AS (
+ SELECT r.source_record_id,r.instrument_id,r.report_period FROM fundamental.source_record r JOIN core.instrument i USING(instrument_id)
+ WHERE i.exchange_mic IN ('XSHG','XSHE') AND i.instrument_type='equity' AND i.currency='CNY')
+ SELECT coalesce(cast(max(r.report_period) as varchar),''),count(distinct r.instrument_id),count(distinct s.instrument_id)
+ FROM records r LEFT JOIN fundamental.statement_snapshot s USING(source_record_id,instrument_id,report_period)
+ WHERE r.report_period=(SELECT max(report_period) FROM records)`).Scan(&out.Financial.Period, &out.Financial.Source, &out.Financial.Materialized); err != nil {
+		return out, err
+	}
+	if err := db.QueryRowContext(ctx, `SELECT coalesce(cast(max(trade_date) as varchar),'') FROM market.ohlcv_daily JOIN core.instrument i USING(instrument_id)
+ WHERE i.exchange_mic IN ('XSHG','XSHE') AND i.currency='CNY' AND i.instrument_type='equity' AND source='tdx' AND "close" IS NOT NULL`).Scan(&out.LatestDaily); err != nil {
+		return out, err
+	}
+	if err := db.QueryRowContext(ctx, `SELECT coalesce(cast(max(o.trade_date) as varchar),'')
+ FROM market.daily_observation o JOIN core.instrument i USING(instrument_id) JOIN meta.ingest_run r USING(ingest_run_id)
+ WHERE i.exchange_mic IN ('XSHG','XSHE') AND i.currency='CNY' AND i.instrument_type='equity'
+ AND o.source='tdx' AND r.source='tdx' AND r.dataset IN ('daily_ohlcv','valuation_quote_window')
+ AND r.status IN ('completed','partial') AND o.close>0 AND o.recorded_at<=now() AND r.finished_at<=now()
+ AND r.started_at>=((o.trade_date::TIMESTAMP+INTERVAL 15 HOUR) AT TIME ZONE 'Asia/Shanghai')`).Scan(&out.LatestQuote); err != nil {
+		return out, err
 	}
 	if recentLimit == 0 {
 		return out, nil

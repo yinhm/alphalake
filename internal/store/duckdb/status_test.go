@@ -25,7 +25,11 @@ func TestReadOperationalStatusReportsDatabaseState(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `
-		INSERT INTO meta.validation_result (
+		INSERT INTO core.instrument(instrument_id,instrument_type,exchange_mic,currency) VALUES (1,'equity','XSHE','CNY'),(2,'equity','XBSE','CNY');
+ INSERT INTO market.daily_observation(instrument_id,trade_date,close,source,ingest_run_id) VALUES(1,'2025-09-01',3,'tdx',1),(1,'2025-09-02',0,'tdx',1);
+ INSERT INTO fundamental.source_record VALUES (1,1,1,'000001',1,1,'2026-06-30',1),(2,2,1,'000001',1,1,'2026-06-30',1),(3,3,1,'900000',1,1,'2026-09-30',2);
+ INSERT INTO fundamental.statement_snapshot(source_record_id,instrument_id,report_period,ingest_run_id,revenue) VALUES(1,1,'2026-06-30',1,0);
+ INSERT INTO meta.validation_result (
 			source, dataset, rule_code, severity, passed, details
 		) VALUES ('tdx', 'daily_ohlcv', 'test.rule', 'error', false, 'test')
 	`); err != nil {
@@ -38,6 +42,9 @@ func TestReadOperationalStatusReportsDatabaseState(t *testing.T) {
 	}
 	if status.SchemaVersion != status.LatestSchemaVersion || status.SchemaVersion != SchemaVersion {
 		t.Fatalf("schema versions = %d/%d, want %d/%d", status.SchemaVersion, status.LatestSchemaVersion, SchemaVersion, SchemaVersion)
+	}
+	if status.Financial != (FinancialCoverage{"2026-06-30", 1, 1}) || status.LatestQuote != "2025-09-01" || status.LatestDaily != "" {
+		t.Fatal(status)
 	}
 	if status.ValidationFailures != 1 || status.Checkpoints != 1 {
 		t.Fatalf("validation/checkpoints = %d/%d, want 1/1", status.ValidationFailures, status.Checkpoints)

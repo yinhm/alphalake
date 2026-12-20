@@ -244,3 +244,16 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.publish_frontend
 HTML响应`Cache-Control: no-store`；散列资源为`public, max-age=31536000, immutable`，404不缓存。文本响应沿既有ASGI中间件gzip压缩并区分`Accept-Encoding`，图片、已压缩资源及范围响应保留既有处理。页面资源失败提供显式刷新入口，不自动重载丢失手工输入。
 
 验收分开记录后端首读／暖请求、空浏览器缓存首屏、带宽与延迟、实际传输字节、页面渲染及旧标签页跨发布切页。仅本机API几十毫秒不能证明远端页面加载快；gzip后的大小不能冒充原始文件缩小。正文／附件继续执行来源验证，前端优化不改变财务快照、研究结果或估值规则。
+
+## 只读健康检查
+
+按[资源隔离](fundamental-memory-20260919.md)在同一项目与 workspace 中运行，先确认当前 Go 二进制已构建，输出路径为本轮新收据目录。
+
+```bash
+PYTHONPATH=valuation/backend .venv/bin/python -m tools.data_health > "$ALPHALAKE_RECEIPTS/health.json"
+```
+
+- `failed` 非零退出，查 `errors`。无法验证原生快照时，依赖其范围的检查不会产生通过结论。`attention` 表示已核验且有提示，个股缺价不阻止其他公司发布。`checked` 仅说明本地检查完成。
+- 主库最新财务统计只含已解析沪深人民币普通股，按证券去重，标准宽行存在不等于每项齐全。包校验只比本地清单、大小和 MD5；报价按实际交易日分组。主库 `latest_tdx_daily_bar` 表示日线表最大日期，`latest_tdx_quote` 检查日线与估值窗口中已完成收盘、有效运行的最新观测，均不代表全市场逐日齐全。历史诊断累计不等于当轮失败。参考日期按已发布快照列示，不自行设过期天数。
+- 原生范围、验收结果、计算版本与文件哈希分别检查。Stock 对照独立 API 收据，按各股最新期间统计，单列未覆盖网页基期的家数。预告按网页基期和专用范围查询，和正式事实分开。选股核对冻结池、计算版本、预告日期和审阅原因，不改估值。宏观比较主库和已发布期次的逐系列内容，不自动发布点评。
+- 检查不触网、不重算，不证明上游最新或服务在线。完整发布仍要验证主库导出、真实网页接口和原子切换；手工操作见[日常同步](../../skills/alphalake/references/daily-sync.md)。

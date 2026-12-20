@@ -21,6 +21,9 @@ func writeOperationalStatusJSON(w io.Writer, status duckstore.OperationalStatus,
 		payload["validation_scope"] = "all_retained_runs_not_new_failures"
 		payload["checkpoints"] = status.Checkpoints
 		payload["recent_runs"] = runs
+		payload["latest_financial"] = status.Financial
+		payload["latest_tdx_quote"] = status.LatestQuote
+		payload["latest_tdx_daily_bar"] = status.LatestDaily
 	}
 	return json.NewEncoder(w).Encode(payload)
 }

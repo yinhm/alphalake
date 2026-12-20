@@ -8,6 +8,12 @@
 
 从现有配置设置变量，不把历史示例当默认：`ALPHALAKE_DB`为主库，`ALPHALAKE_WORKSPACE`为配套归档根，`ALPHALAKE_PYTHON`为已安装后端依赖的解释器，`ALPHALAKE_RECEIPTS`为本轮新收据目录。报告期、窗口、范围及网页地址按对应任务核对；创建收据父目录，保留前后查询和版本，不向workspace顶层散放哈希与日志。
 
+在隔离服务中执行[只读健康检查](../../../docs/guides/system-delivery.md#只读健康检查)。维护前后分别留存 JSON，核对错误、警告、采集／发布差异、预告关联及研究版本。不要复用旧健康结果，也不要用本地检查替代上游收据。只查状态时不自动刷新。
+
+```bash
+PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.data_health > "$ALPHALAKE_RECEIPTS/health.json"
+```
+
 ## 监控与续跑
 
 从各来源最近一次完整收据还原窗口。财务发布、预告、参考和宏观可能在不同批次完成。将本次范围、来源窗口、目标交易日、原发布版本、服务名和分阶段日志放进同一新收据目录。先查是否已有运行中的维护，避免重复启动或并发写主库。
@@ -93,7 +99,7 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 ./alphalake macro-data "$ALPHALAKE_DB" --latest > "$ALPHALAKE_RECEIPTS/macro-latest.json"
 ```
 
-`--source`可限定`nbs`／`pbc`／`mof`。逐个核对`alphalake-macro-sync-v1`收据的请求／成功数据集、统计期、发布ID、观测与新增、未来空占位和失败；离线新增应为0且版本不变。原文坏档必须失败，partial不能称全量最新。各类最新期不同，不用今天或URL日期补发布时间；百分比已规范为小数，PMI仍为指数点。金额、同比及可比口径不可混算。
+`--source`可限定`nbs`／`pbc`／`mof`。逐个核对`alphalake-macro-sync-v1`收据的请求／成功数据集、统计期、发布ID、观测与新增、未来空占位和失败；同版离线新增应为0且版本不变，首次升级解析器需要比较系列、统计期、值和元数据，并区分解释新增与上游修订。原文坏档必须失败，partial不能称全量最新。各类最新期不同，不用今天或URL日期补发布时间；百分比已规范为小数，PMI仍为指数点。金额、同比及可比口径不可混算。
 
 宏观保留来源修订，不宣称严格历史PIT。它为经营判断提供证据，不自动把GDP／CPI／信贷变化代入公司增长、利润率、永续增长或WACC；不导出到财务SQLite，不发布网页财务库。当前库版本与迁移先查状态页，不能对旧库直接强制初始化。
 
