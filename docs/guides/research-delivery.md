@@ -142,3 +142,7 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.initial_coverage catal
 迁移只整理仍有意义、实际面向用户的研究交付，不移动或改写已冻结运行。旧报告转入新目录时一次性重定位相对链接；保留迁移前文本压缩件、原／新路径、哈希和原因。旧冻结验收按原提交及迁移收据复验，不加旧路径别名或兼容端点。PDF不复制。
 
 验收覆盖列表／搜索／分页、详情直接刷新、附文与PDF／模型链接、表格和公式、移动端、空目录／坏登记／缺文件、哈希篡改、越界路径及脚本拒绝；再用真实报告在既有8080服务验收。主库、财务SQLite与KB不因本功能改变。
+
+## 公司故事索引
+
+固定池单股交付注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。按[选股契约](../valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。核对范围、近期修订、诊断及报价后加 `--activate` 刷新固定池故事索引，复验当前 API。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。

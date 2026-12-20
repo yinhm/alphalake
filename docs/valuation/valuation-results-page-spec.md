@@ -22,6 +22,35 @@
 
 默认批次读取`GET /api/valuation-results/datasets`返回的`current`；实际范围、财务／股本基期、信息截止及报价日读取该批次元数据，不写死历史数量或日期。新增公司组合可独立交付`/screen?dataset=<id>`，不自动切换全项目默认。
 
+### 公司故事与估值
+
+默认 `stories-…` 批次由 `tools.valuation_results stories` 离线生成。范围来自 `derived/coverage-universe/current.json` 指向的正式名单与审核基线，逐条核对证券 ID、代码和名称来源。备选股不补位。原生准入、研究交付、待复核和经济认证分别判断。旧批次链接仍按冻结时点阅读。
+
+同一证券按财务基期、信息截止、发布时间降序选版。同序冲突、结果篡改、证券或期间错配中止发布。较新诊断不能回退到旧故事或默认估值。历史批次只承接已审核的单股报告，存量专项复核版按一次审核的 `derived/coverage-universe/story-bindings.json` 绑定登记哈希、中心三件套和用途，禁止丢失此文件后回退。普通笔记、季报摘录和运行成功均不自动晋级。单股页面和报告详情可带代码返回当前选股索引。
+
+| 研究状态 | 主值和用途 |
+| --- | --- |
+| 条件有效、仅行情更新 | 显示已保存的故事条件。行情更新不改写模型 |
+| 待复核 | 报告期仍匹配，保留原条件并列出新预告、股本、融资参考、计算版本或准入变化。不能视为已复核的今日价值 |
+| 需重研 | 有更新财报或同期间 TTM 宽表有变化，历史值仅列详情 |
+| 仅诊断、待补研究 | 主值为空。独立列示诊断、压力情景及已有原生基线，无基线留空 |
+
+数据以索引生成时点为准。原生值取与当前 SQLite 哈希匹配的完整发布收据。对照报告实际输入与发布版 TTM、期末股本、参考来源、国债及中国主权利差、计算阶段签名。签名差异提示核对，不证明公式改变。预告只检查当前维护窗口的公告日，同日保守提示。宏观分别标明维护数据及网页已发布的最新统计期。维护指针缺失时相关覆盖未知，不能推断没有预告。没有实时监控，未覆盖报告之外的全部资本事件和历史修订。
+
+### 新研究登记
+
+沿[研究登记](../guides/research-delivery.md)提交单股报告，在 files 注册 ID 为 `screen-story` 的 JSON。下例中的文件引用均为该报告登记的文件 ID。研究作者确认公司主张、来源证据、反例和年度条件，给出用途，已完成的主条件填 `story`，未闭合填 `diagnostic`。更新提供 `previous_id`，原始报告和附件不得改写。
+
+```json
+{"contract":"screen-story-v1","ticker":"SZSE:300866","period":"2026-09-30","role":"story",
+ "thesis":"填写经营主张及如何落到增长、利润率与投入","counterevidence":"填写可推翻的事实",
+ "story_sha256":"经营附件哈希","request_sha256":"请求哈希","result_sha256":"响应哈希","run_id":"填写已登记的中心运行ID","story":"judgment","request":"main-request","result":"main-result","review":"main-review","receipt":"delivery-summary"}
+```
+
+核对正文、经营依据、运行收据和三件套哈希。年度输入须有增长、利润率、税率和净再投资或资本倍率完整路径，逐年对照原生响应与现金流复核。采用原生具名交付的 `user_explicit` 收据。压力和风险情景只作对照。机器核对不能认证故事经济合理性。
+
+最新未复权收盘和原研究报价分开。可比性须另登记 `comparison` 文件 ID，对应文件须包含同一 ticker、run_id、quote_date、close、share_date、status（`capital_date_proxy`）及人工核对说明 reason。仅条件有效或仅行情更新且逐项匹配时可给出描述性价差。禁止跨基期套用旧价差。
+
 以下为首版`initial-coverage-all-20261021`的历史来源验收：财务／股本基期2026H1，财务信息截止`2026-10-20T14:58:53.187316+00:00`，不是现行默认状态。
 
 | 首版验收产物 | 已核实的内容 | 对页面的意义 |
@@ -143,7 +172,7 @@ dataset ID绑定来源总览、证券集合、条件类型和冻结版本；发�
 
 构建后核对完整证券集合、重复代码、状态／数量、逐行条件值／报价／日期／run ID、模型关联、提示统计及摘要大小。普通财务缺项、无报价、范围外和未提供可选假设是合法行，不能阻断发布；源哈希冲突、串批或已记录数值不一致属于完整性错误，保留诊断且不切换。先小批验证，再串行完成本地全批摘要；全批过程使用项目规定的独立1GiB服务并记录耗时、内存及体积，不继承真实库的测试环境。
 
-完整摘要就绪后原子写入 `current.json`，失败继续保留上一份有效指针。首版手工构建／切换，未来可接研究批次发布末尾；不安装调度或在HTTP请求中自动构建。已发布财务SQLite更新不会改写旧结果批次；页面明确“此表尚沿原研究快照”，需另外生成并发布新研究结果才更新估值。
+完整摘要就绪后原子写入 `current.json`，失败继续保留上一份有效指针。在手工维护或研究登记完成后重建选股索引并核验；不安装调度或在HTTP请求中自动构建。已发布财务SQLite更新不会改写旧结果批次；页面明确“此表尚沿原研究快照”，需另外生成并发布新研究结果才更新估值。
 
 ### 手工构建与切换
 
@@ -151,10 +180,15 @@ dataset ID绑定来源总览、证券集合、条件类型和冻结版本；发�
 
 ```bash
 ALPHALAKE_PYTHON=.venv/bin/python
+# 当前入口。先核对候选及独立链接，再加 --activate 原子切换，重复执行相同内容复用 ID。
+PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.valuation_results stories
+PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.valuation_results stories --activate
+
+# 以下为历史批次工具示例，不用于切换当前故事总览。
 PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.valuation_results check \
   initial-coverage-all-20261021 --ticker SZSE:300866 --ticker SZSE:301718
 PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.valuation_results build \
-  initial-coverage-all-20261021 --dataset-id initial-coverage-all-20261021 --activate
+  initial-coverage-all-20261021 --dataset-id initial-coverage-all-20261021
 # 回到仍保留且校验通过的已发布摘要：
 PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.valuation_results activate \
   initial-coverage-all-20261021

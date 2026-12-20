@@ -127,3 +127,7 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.publish_native_valuati
 ### 显式补齐财务历史
 
 用户授权扩大历史时，`sync-financial <db-path> --all --from YYYY-MM-DD --through YYYY-MM-DD`按上下界选择清单中的真实包；未提供`--from`不改变既有选择。先在未发布副本执行`extend-financial-history <source-db> <new-candidate-db>`，复用官方定义一致的历史映射及源归档，验收后协调替换主库与消费快照。当前普通审核映射可追溯至2015年；已有更早有效映射和后续语义版本保留，单位／期间不一致及同名歧义不自动扩展。历史缺包须单列尝试及失败收据，不把缓存缺失称为上游没有。Stock显示10年度／40季度，支撑窗口48季度；估值的必需历史仍按实际方法决定。
+
+## 公司故事索引
+
+维护收据在 `derived/daily-maintenance/current.json` 的 run 目录保留 completion.json、guidance-verified.json、macro-final.json，预告及宏观未核单列。按[选股契约](../../../docs/valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。核对范围、近期修订、诊断及报价后加 `--activate` 刷新固定池故事索引，复验当前 API。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。

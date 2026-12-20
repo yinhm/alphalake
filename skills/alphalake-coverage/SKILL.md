@@ -71,3 +71,7 @@ $alphalake-coverage 对安克创新、乐鑫科技、晶晨股份做批次研究
 $alphalake-coverage 继续指定批次，读取其冻结名单和进度，
 只推进未交付项目；已完成研究仅在新证据需要修订时另建版本。
 ```
+
+## 公司故事索引
+
+固定池单股交付注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。按[选股契约](../../docs/valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。核对范围、近期修订、诊断及报价后加 `--activate` 刷新固定池故事索引，复验当前 API。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。

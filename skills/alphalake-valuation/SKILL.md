@@ -89,3 +89,7 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 - 业绩预告仍为独立数据，不写财报／TTM、不取中点当事实、不把净利润等同EBIT。自动预告→故事绑定未实现，不能新增不存在的证据类型；当前可独立引用、解释对论点的影响，数值条件须按现有契约显式给定。
 - 经济信息不足时指出缺什么、影响哪项决策，并交付已有条件及限制；不要无止境追PDF、把详细未来资本预算设为所有公司的新门槛，或用贴近股价证明假设正确。
 - 日常同步用[alphalake](../alphalake/SKILL.md)；独立、只复用数据的DCF校验用[alphalake-dcf](../alphalake-dcf/SKILL.md)。普通完整研究不强制运行独立模型，也不把原生重放称独立验证。只有Excel为交付目标时再读取可用的xlsx Skill。
+
+## 公司故事索引
+
+固定池单股交付注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。按[选股契约](../../docs/valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。核对范围、近期修订、诊断及报价后加 `--activate` 刷新固定池故事索引，复验当前 API。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。
