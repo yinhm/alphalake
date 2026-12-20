@@ -17,6 +17,8 @@ CONTRACT = 'alphalake-valuation-results-v1'
 ADMISSIONS = {'ready': '已计算', 'blocked_required_inputs': '缺财务输入',
               'requires_scope_review': '待范围审核', 'outside_product_scope': '产品范围外',
               'not_calculated': '本情景未计算'}
+STORY_STATES = {'ready': '条件有效', 'quote_only': '仅行情更新', 'review': '待复核',
+                'outdated': '需重研', 'diagnostic': '仅诊断', 'not_calculated': '待补研究'}
 FLAGS = {'nonpositive_equity_condition': '条件权益非正',
          'capital_release_requires_recoverability_basis': '资本释放缺回收依据',
          'capitalized_research_without_explicit_future_tax_path': '未供未来研发税务路径',
@@ -147,7 +149,7 @@ class ResultQuery(BaseModel):
 
     @model_validator(mode='after')
     def valid(self):
-        for key, allowed in (('admission', ADMISSIONS), ('flag', FLAGS), ('comparison', COMPARISONS)):
+        for key, allowed in (('admission', ADMISSIONS | STORY_STATES), ('flag', FLAGS), ('comparison', COMPARISONS)):
             if set(getattr(self, key)) - set(allowed):
                 raise ValueError('未知筛选条件：' + key)
         if self.sort not in SORTS or self.direction not in ('asc', 'desc'):
@@ -173,12 +175,15 @@ def field_value(row, key):
 
 def query_results(identifier, query):
     data, search, digest = load_dataset(identifier)
+    states = STORY_STATES if data['dataset'].get('progress') else ADMISSIONS
+    if set(query.admission) - states.keys():
+        raise ResearchError(422, 'invalid_filter', '筛选状态不属于本批次')
     known_industries = {row['reference_industry'] or '' for row in data['rows']}
     if set(query.industry) - known_industries:
         raise ResearchError(422, 'invalid_filter', '未知估值参考行业')
     needle, ranges = normalized(query.q), query.ranges()
     choices = {key: set(getattr(query, key)) for key in ('admission', 'industry', 'flag', 'comparison')}
-    facets = dict(admission=Counter(dict.fromkeys(ADMISSIONS, 0)), industry=Counter(dict.fromkeys(known_industries, 0)),
+    facets = dict(admission=Counter(dict.fromkeys(states, 0)), industry=Counter(dict.fromkeys(known_industries, 0)),
                   flag=Counter(dict.fromkeys(FLAGS, 0)), comparison=Counter(dict.fromkeys(COMPARISONS, 0)))
     unknowns = Counter({key: 0 for key in ranges})
     matched = []
@@ -210,7 +215,7 @@ def query_results(identifier, query):
     return dict(contract=CONTRACT, dataset=dict(**deepcopy(data['dataset']), content_hash=digest),
                 universe_count=data['universe_count'], filtered_count=len(ordered),
                 admission_counts=deepcopy(data['admission_counts']),
-                labels=dict(admission=ADMISSIONS.copy(), flag=FLAGS.copy(), comparison=COMPARISONS.copy()),
+                labels=dict(admission=states.copy(), flag=FLAGS.copy(), comparison=COMPARISONS.copy()),
                 facets={key: dict(value) for key, value in facets.items()}, range_unknown_counts=dict(unknowns),
                 offset=offset, limit=query.limit, rows=deepcopy(ordered[offset:offset + query.limit]),
                 issues=deepcopy(data['issues']))

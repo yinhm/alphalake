@@ -320,3 +320,85 @@ def test_alias_paths_and_invalid_ids_rejected(workspace, published, client):
     alias = path.with_name('source.json');path.rename(alias);path.symlink_to(alias)
     assert client.get('/api/valuation-results/first').status_code == 503
     with pytest.raises(ValueError): tool.project('all-test','../outside')
+
+
+def test_story_refresh_distinguishes_input_revision_from_price_or_reference():
+    from tools.story_screen import freshness
+    facts = dict(revenues=100, shares_outstanding=5)
+    current = dict(ttm=facts, period='2026-09-30', admission='ready')
+    def state(period='2026-09-30', notice='', changes=()):
+        return freshness(period, facts, current, notice, '2026-10-30', changes)[0]
+    assert state() == 'ready'
+    assert state(notice='2026-10-30') == state(changes=['参考变化']) == 'review'
+    assert state('2026-06-30') == 'outdated'
+    current['ttm'] = dict(facts, revenues=101)
+    assert state() == 'outdated'
+    current['ttm'] = {}
+    assert state() == 'review'
+
+
+def test_new_diagnostic_cannot_fall_back_to_prior_value_or_native(monkeypatch):
+    from datetime import datetime, timezone
+    from tools import story_screen as story
+    dt = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    def version(name, period):
+        return SimpleNamespace(id=name, financial_period=period, published_at=dt, information_as_of=dt,
+            report_file='report', run_ids=['run'], share_date=period, research_date=dt.date(),
+            summary='研究', limitations=[], previous_id=None), {'role':'diagnostic'}
+    new = version('new', dt.date())
+    old = version('old', dt.date().replace(month=6))
+    monkeypatch.setattr(story, 'verified_file', lambda *args: None)
+    def model(report, spec, seed):
+        assert report.id == 'new'
+        return dict(role='diagnostic', value=100, run_id='run', industry='test', source={},
+                    flags=[], files={}, scenarios={}, stages={}, reference={'id':'test'}, facts={})
+    monkeypatch.setattr(story, 'model', model)
+    current = dict(name='test', admission='ready', missing_fields=[], value=200, market={}, period='2026-11-01')
+    row = story.build_row(dict(ticker='SHSE:600001'), [old,new], current, '', {})
+    assert row['admission'] == 'diagnostic'
+    assert row['condition_value_cny_per_share'] is row['descriptive_difference_pct'] is None
+    assert row['research']['native_value'] == 200 and row['research']['archived_value'] == 100
+    assert row['research']['history'][0]['id'] == 'old'
+    with pytest.raises(ValueError, match='同时间研究冲突'):
+        story.build_row(dict(ticker='SHSE:600001'), [new,new], current, '', {})
+
+
+def test_story_state_filters_are_isolated_from_frozen_batches(published, client):
+    body = deepcopy(source.load_dataset('first')[0])
+    body['dataset'].update(id='stories-test',progress={'native':{'ready':1}})
+    body['rows'][0]['admission'] = 'review'
+    tool.publish_projection(body)
+    assert client.get('/api/valuation-results/first?admission=review').status_code == 422
+    result = client.get('/api/valuation-results/stories-test?admission=review').json()
+    assert result['filtered_count'] == 1 and result['labels']['admission']['review'] == '待复核'
+
+
+def test_screen_story_requires_explicit_evidence_and_registered_hashes(workspace):
+    from tools.story_screen import candidates, rank
+    save(workspace/'derived/coverage-universe/story-bindings.json', {})
+    ticker = 'SHSE:600001'
+    seed = {ticker:dict(report_id='base', financial_period='2026-06-30', admission='ready')}
+    def register_story(name, period, previous=None):
+        folder = workspace/'research'/name
+        folder.mkdir(parents=True)
+        (folder/'report.md').write_text('# 经营证据')
+        files = [dict(id='report', label='正文', path=f'research/{name}/report.md')]
+        if previous:
+            spec = dict(contract='screen-story-v1', ticker=ticker, run_id='current', period=period,
+                        role='story', thesis='渠道扩展需要资本', counterevidence='存货积压')
+            for key in ('story','request','result','review','receipt','screen-story'):
+                path = folder/(key+'.json')
+                save(path, spec if key=='screen-story' else {'key':key})
+                spec[key] = key
+                spec[key+'_sha256'] = file_digest(path)
+                files.append(dict(id=key, label=key, path=path.relative_to(workspace).as_posix()))
+        return publish(folder, dict(contract='alphalake-research-v1', id=name, title=name, summary=name,
+            status='complete', kind='initial_coverage', financial_period=period, share_date=period,
+            information_as_of='2026-11-01T00:00:00Z', research_date='2026-11-02', previous_id=previous,
+            tickers=[ticker], run_ids=['current'], files=files))
+    register_story('base','2026-06-30')
+    register_story('update','2026-09-30','base')
+    assert max(candidates(seed)[ticker], key=rank)[0].id == 'update'
+    (workspace/'research/update/screen-story.json').write_text('{}')
+    with pytest.raises(ValueError,match='文件已变化'):
+        candidates(seed)

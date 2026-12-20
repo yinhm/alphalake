@@ -290,6 +290,8 @@ def activate(identifier):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
+    stories = commands.add_parser('stories', help='核对固定覆盖池的公司故事并生成新摘要')
+    stories.add_argument('--activate', action='store_true')
     check = commands.add_parser('check')
     check.add_argument('report_id')
     check.add_argument('--ticker', action='append', required=True)
@@ -304,7 +306,10 @@ def main():
     switch.add_argument('dataset_id')
     args = parser.parse_args()
     try:
-        if args.command == 'check':
+        if args.command == 'stories':
+            from tools.story_screen import build as build_stories
+            result = build_stories(args.activate)
+        elif args.command == 'check':
             body = project(args.report_id, args.report_id, args.ticker)
             result = dict(count=len(body['rows']), rows=body['rows'])
         elif args.command == 'build':
