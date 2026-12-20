@@ -1,4 +1,4 @@
-import { forecastValue } from '../lib/forecast';
+import { forecastValue, growthStage } from '../lib/forecast';
 import type { ValuationResponse } from '../types/valuation';
 import type { PatchValue } from '../api/client';
 import SpreadsheetCell from '../components/SpreadsheetCell';
@@ -46,7 +46,7 @@ export default function StoriesToNumbers({ data, onPatch, onPatchMany }: Props) 
     },
     {
       narrative: 'How fast will it grow after year 1?',
-      driver: data.inputs.valuation_assumptions.high_growth_years === 1 ? 'Revenue growth (transition anchor)' : `Revenue growth (years 2–${data.inputs.valuation_assumptions.high_growth_years})`,
+      driver: `Revenue growth (${growthStage(data)})`,
       termId: 'revenue-growth',
       bindingId: 'revenue-growth.high',
       input: 'revenue_growth_years_2_5',

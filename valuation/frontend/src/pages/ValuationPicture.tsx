@@ -1,4 +1,4 @@
-import { forecastValue } from '../lib/forecast';
+import { forecastValue, growthStage } from '../lib/forecast';
 import type { ValuationResponse } from '../types/valuation';
 import SpreadsheetCell from '../components/SpreadsheetCell';
 import SpreadsheetGrid from '../components/SpreadsheetGrid';
@@ -35,8 +35,8 @@ export default function ValuationPicture({ data }: { data: ValuationResponse; se
             <SpreadsheetCell type="financial" value={baseRevenue} tooltip="LTM revenue (base year). Source: IQ_TOTAL_REV rotated from FY-0 + quarterly delta." />
             <SpreadsheetCell type="label" value="→ Growth yr 1" />
             <SpreadsheetCell type="hypothesis" format="percent" value={forecastValue(data, 'revenue_growth_next_year')} tooltip="Resolved assumption: revenue_growth_next_year. Year-1 growth rate applied to base revenue." />
-            <SpreadsheetCell type="label" value="→ Growth yrs 2-5" />
-            <SpreadsheetCell type="hypothesis" format="percent" value={forecastValue(data, 'revenue_growth_years_2_5')} tooltip="Resolved assumption: revenue_growth_years_2_5. Single flat rate applied to years 2–5 per folder §3.1." />
+            <SpreadsheetCell type="label" value={`→ Growth: ${growthStage(data)}`} />
+            <SpreadsheetCell type="hypothesis" format="percent" value={forecastValue(data, 'revenue_growth_years_2_5')} tooltip={data.dcf?.forecast_parameters.revenue_growth_years_2_5?.basis} />
             <SpreadsheetCell type="label" value="→ Terminal revenues" />
             <SpreadsheetCell type="calc" value={terminalRevenue} tooltip="Terminal-year revenue resolved by the DCF engine, after the explicit projection period." />
           </tr>

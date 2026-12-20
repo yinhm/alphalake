@@ -1,3 +1,4 @@
+import { growthStage } from '../lib/forecast';
 import type { ValuationResponse } from '../types/valuation';
 
 type LiveValue = { label: string; value: string };
@@ -43,7 +44,7 @@ const fields = {
   'inputs.valuation_assumptions.stable_growth_rate': { label: '稳定增长率输入', read: d => d.inputs.valuation_assumptions?.stable_growth_rate, format: 'percent' },
   'inputs.valuation_assumptions.growth_perpetuity_rate': { label: '永续增长率覆盖输入', read: d => d.inputs.valuation_assumptions?.growth_perpetuity_rate, format: 'percent' },
   'inputs.valuation_assumptions.revenue_growth_next_year': { label: '下一年收入增长率假设', read: d => d.inputs.valuation_assumptions?.revenue_growth_next_year, format: 'percent' },
-  'inputs.valuation_assumptions.revenue_growth_years_2_5': { label: '第 2–5 年收入增长率假设', read: d => d.inputs.valuation_assumptions?.revenue_growth_years_2_5, format: 'percent' },
+  'inputs.valuation_assumptions.revenue_growth_years_2_5': { label: '收入增长率假设', read: d => d.inputs.valuation_assumptions?.revenue_growth_years_2_5, format: 'percent' },
   'inputs.valuation_assumptions.operating_margin_next_year': { label: '下一年经营利润率假设', read: d => d.inputs.valuation_assumptions?.operating_margin_next_year, format: 'percent' },
   'inputs.valuation_assumptions.target_operating_margin': { label: '目标经营利润率假设', read: d => d.inputs.valuation_assumptions?.target_operating_margin, format: 'percent' },
   'inputs.valuation_assumptions.sales_to_capital_high': { label: '高增长期销售／资本倍率假设', read: d => d.inputs.valuation_assumptions?.sales_to_capital_high, format: 'multiple' },
@@ -52,7 +53,7 @@ const fields = {
   'inputs.valuation_assumptions.roic_stable_override': { label: '稳定期 ROIC 覆盖输入', read: d => d.inputs.valuation_assumptions?.roic_stable_override, format: 'percent' },
   'inputs.valuation_assumptions.failure_probability': { label: '失败概率假设', read: d => d.inputs.valuation_assumptions?.failure_probability, format: 'percent' },
   'dcf.forecast_parameters.revenue_growth_next_year.value': { label: '生效的第一年增长率', read: d => d.dcf?.forecast_parameters?.revenue_growth_next_year?.value, format: 'percent' },
-  'dcf.forecast_parameters.revenue_growth_years_2_5.value': { label: '生效的高增长期增长率', read: d => d.dcf?.forecast_parameters?.revenue_growth_years_2_5?.value, format: 'percent' },
+  'dcf.forecast_parameters.revenue_growth_years_2_5.value': { label: '生效的收入增长率', read: d => d.dcf?.forecast_parameters?.revenue_growth_years_2_5?.value, format: 'percent' },
   'dcf.forecast_parameters.operating_margin_next_year.value': { label: '生效的第一年调整利润率', read: d => d.dcf?.forecast_parameters?.operating_margin_next_year?.value, format: 'percent' },
   'dcf.forecast_parameters.target_operating_margin.value': { label: '生效的目标调整利润率', read: d => d.dcf?.forecast_parameters?.target_operating_margin?.value, format: 'percent' },
   'dcf.forecast_parameters.sales_to_capital_high.value': { label: '生效的高增长期资本倍率', read: d => d.dcf?.forecast_parameters?.sales_to_capital_high?.value, format: 'multiple' },
@@ -103,13 +104,17 @@ export const KNOWLEDGE_BINDINGS = {
 export function resolveLiveValue(valuation: ValuationResponse | null, fieldPath: string): LiveValue | null {
   if (!valuation || !Object.hasOwn(fields, fieldPath)) return null;
   const field = fields[fieldPath as keyof typeof fields];
+  const growth = fieldPath === 'inputs.valuation_assumptions.revenue_growth_years_2_5'
+    || fieldPath === 'dcf.forecast_parameters.revenue_growth_years_2_5.value';
+  const label = growth ? `${field.label} · ${growthStage(valuation, true)}` : field.label;
+  if (growth && valuation.inputs.valuation_assumptions.annual_forecast) return { label, value: '见逐年预测' };
   const raw = field.read(valuation);
-  if (raw == null || !Number.isFinite(raw)) return { label: field.label, value: '未提供' };
-  if (field.format === 'percent') return { label: field.label, value: `${(raw * 100).toFixed(2)}%` };
+  if (raw == null || !Number.isFinite(raw)) return { label, value: '未提供' };
+  if (field.format === 'percent') return { label, value: `${(raw * 100).toFixed(2)}%` };
   const value = raw.toLocaleString('zh-CN', { maximumFractionDigits: field.format === 'multiple' ? 4 : 2 });
-  if (field.format === 'multiple') return { label: field.label, value };
+  if (field.format === 'multiple') return { label, value };
   const currency = valuation.inputs.reporting_currency || '报告币种未提供';
-  return { label: field.label, value: `${value} ${field.format === 'money' ? `百万 ${currency}` : `${currency}/股`}` };
+  return { label, value: `${value} ${field.format === 'money' ? `百万 ${currency}` : `${currency}/股`}` };
 }
 
 // Display the response's ingredients and provenance, never recompute them or

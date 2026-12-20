@@ -1,4 +1,4 @@
-import { forecastValue } from '../lib/forecast';
+import { forecastValue, growthStage } from '../lib/forecast';
 import type { ValuationResponse } from '../types/valuation';
 import SpreadsheetCell from '../components/SpreadsheetCell';
 import SpreadsheetGrid from '../components/SpreadsheetGrid';
@@ -73,7 +73,7 @@ export default function Diagnostics({ data }: { data: ValuationResponse; session
             <SpreadsheetCell format="percent" value={forecastValue(data, 'revenue_growth_next_year')} type="hypothesis" tooltip="Resolved assumption: valuation_assumptions.revenue_growth_next_year." />
           </tr>
           <tr>
-            <SpreadsheetCell value={data.inputs.valuation_assumptions.high_growth_years === 1 ? 'Your forecast — Transition growth anchor' : 'Your forecast — Initial-stage growth'} type="label" />
+            <SpreadsheetCell value={`Your forecast — ${growthStage(data)}`} type="label" />
             <SpreadsheetCell format="percent" value={forecastValue(data, 'revenue_growth_years_2_5')} type="hypothesis" tooltip={data.dcf?.forecast_parameters.revenue_growth_years_2_5?.basis} />
           </tr>
           <tr>
@@ -101,11 +101,11 @@ export default function Diagnostics({ data }: { data: ValuationResponse; session
               </tr>
               <tr>
                 <SpreadsheetCell value="Year 5 revenues" type="label" />
-                <SpreadsheetCell value={revYear5} type="calc" tooltip="Projected year-5 revenue: dcf.revenue_projections[4]. Compounds year-1 growth with years 2–5 growth." />
+                <SpreadsheetCell value={revYear5} type="calc" tooltip="Projected year-5 revenue: dcf.revenue_projections[4]. Uses the resolved annual growth path." />
               </tr>
               <tr>
                 <SpreadsheetCell value="Year 10 revenues" type="label" />
-                <SpreadsheetCell value={revYear10} type="calc" tooltip="Projected year-10 revenue: dcf.revenue_projections[9]. Years 6–10 converge linearly from years 2–5 growth to terminal growth (risk-free by default)." />
+                <SpreadsheetCell value={revYear10} type="calc" tooltip="Projected year-10 revenue: dcf.revenue_projections[9]. Uses the resolved annual growth path." />
               </tr>
             </>
           )}

@@ -65,7 +65,7 @@ test('LTM growth uses the backend aligned comparison and never substitutes stale
 
 function forecastFixture(annual = false) {
   const parameters = Object.fromEntries([
-    ['revenue_growth_next_year', .12], ['revenue_growth_years_2_5', .12],
+    ['revenue_growth_next_year', .12], ['revenue_growth_years_2_5', annual ? null : .12],
     ['operating_margin_next_year', .2], ['target_operating_margin', .2],
     ['margin_convergence_year', 5], ['sales_to_capital_high', 2.5],
     ['sales_to_capital_stable', 2.5], ['growth_perpetuity_rate', .01], ['cost_of_capital_stable_override', .1234],
@@ -117,6 +117,7 @@ test('forecast cells use resolved values, preserve zero and clear, and lock supe
   await expect(page.getByTestId('patch')).toHaveText('{"valuation_assumptions.operating_margin_next_year":null}');
   data = forecastFixture(true);
   await page.reload();
+  await expect(row("Revenue Growth — Annual path (scalar unused)")).toHaveCount(1);
   await expect(margin).toHaveText('20.00%');
   await margin.dblclick();
   await expect(margin.locator('input')).toHaveCount(0);

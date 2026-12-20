@@ -5,7 +5,7 @@ import SpreadsheetGrid from '../components/SpreadsheetGrid';
 import ColorLegend from '../components/ColorLegend';
 import CurrencyInfoPanel from '../components/CurrencyInfoPanel';
 import { elapsedQuarters } from '../lib/baseYear';
-import { forecastValue } from '../lib/forecast';
+import { forecastValue, growthStage } from '../lib/forecast';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -717,9 +717,8 @@ export default function InputSheet({ data, onUpdate }: InputSheetProps) {
               <SpreadsheetCell value={stats?.revenue_growth_3y?.q1 != null && stats?.revenue_growth_3y?.q3 != null ? `${pct(stats.revenue_growth_3y.q1)}–${pct(stats.revenue_growth_3y.q3)}` : '—'} type="reference" tooltip={stats ? `Q1/Median/Q3 of ${stats.n_firms} firms in ${ind.industry_name}\n(Source: Ginzu Input Stat Distributions)` : ''} />
             </tr>
 
-            {/* Revenue Growth — Years 2-5 */}
             <tr>
-              <SpreadsheetCell value={va.high_growth_years === 1 ? 'Revenue Growth — Transition Anchor' : `Revenue Growth — Years 2-${va.high_growth_years}`} type="label" termId="revenue-growth" bindingId="revenue-growth.high" />
+              <SpreadsheetCell value={`Revenue Growth — ${growthStage(data)}`} type="label" termId="revenue-growth" bindingId="revenue-growth.high" />
               <EditableNum value={va.revenue_growth_years_2_5} parameter={parameters?.revenue_growth_years_2_5} dotPath="valuation_assumptions.revenue_growth_years_2_5" format="pct" onUpdate={update} />
               <SpreadsheetCell value="—" type="calc" tooltip="Forward assumption — no per-year historical" />
               <SpreadsheetCell value={pct(rev_cagr_3)} type="calc" tooltip={cagrTooltip(3, latestFy, latestFy-3, 'Revenue')} />

@@ -1,4 +1,4 @@
-import { forecastValue } from '../lib/forecast';
+import { forecastValue, growthStage } from '../lib/forecast';
 import type { ValuationResponse } from '../types/valuation';
 import SpreadsheetCell from '../components/SpreadsheetCell';
 import SpreadsheetGrid from '../components/SpreadsheetGrid';
@@ -30,7 +30,7 @@ export default function AnswerKeys({ data }: { data: ValuationResponse; sessionI
       category: 'Key Assumptions',
       items: [
         { label: 'Revenue Growth (Yr 1)', format: 'percent', value: forecastValue(data, 'revenue_growth_next_year') },
-        { label: 'Revenue Growth (Yrs 2-5)', format: 'percent', value: forecastValue(data, 'revenue_growth_years_2_5') },
+        { label: `Revenue Growth (${growthStage(data)})`, format: 'percent', value: forecastValue(data, 'revenue_growth_years_2_5') },
         { label: 'Target Operating Margin', format: 'percent', value: forecastValue(data, 'target_operating_margin') },
         { label: 'Convergence Year', value: forecastValue(data, 'margin_convergence_year') },
         { label: 'Risk-free Rate', format: 'percent', value: macro.risk_free_rate },

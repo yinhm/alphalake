@@ -133,3 +133,16 @@ async function checkClient() {
   assert.equal(staleCalls, 2, 'only one retry after a stale release is allowed');
 }
 checkClient().then(() => console.log('knowledge matching, selection boundaries and release cache: passed')).catch(error => { console.error(error); process.exitCode = 1; });
+
+const { growthStage } = require('../src/lib/forecast.ts');
+const live = require('../src/knowledge/liveValues.ts');
+const growth = { high_growth_years: 1, projection_years: 10, revenue_growth_years_2_5: .18 };
+const scenario = { inputs: { valuation_assumptions: growth } };
+const readGrowth = () => live.resolveLiveValue(scenario, 'inputs.valuation_assumptions.revenue_growth_years_2_5');
+assert.equal(growthStage(scenario), 'Transition Anchor');
+assert.match(readGrowth().label, /过渡起点/);
+growth.high_growth_years = 4;
+assert.equal(growthStage(scenario), 'Years 2-4');
+assert.match(readGrowth().label, /2–4/);
+growth.annual_forecast = [];
+assert.equal(readGrowth().value, '见逐年预测');
