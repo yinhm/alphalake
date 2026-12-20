@@ -288,3 +288,34 @@ def test_operating_comparison_keeps_levels_and_changes_distinct(monkeypatch):
         peer = {**snapshot, key: 'different'}
         with pytest.raises(ValueError, match='不一致'):
             ob.compare('A', ['B'])
+
+
+def test_forecast_margin_requirements_separate_research_and_fixed_costs():
+    from tools.operating_bridge import margin_requirements
+
+    base = dict(revenue=Decimal(100), cost_of_revenue=Decimal(60), selling_expenses=Decimal(5),
+                administrative_expenses=Decimal(10), research_and_development_expense=Decimal(8))
+    bridge = dict(model_input_ebit=Decimal(16), adjusted_ebit=Decimal(20), lease_adjustment=Decimal(0),
+                  model_input_margin=Decimal('.16'), adjusted_margin=Decimal('.20'),
+                  research_expense=Decimal(8), research_amortization=Decimal(4))
+    year = dict(year=1, revenue_million_cny=Decimal(200), revenue_multiple_of_base=Decimal(2),
+                economic_ebit_million_cny=Decimal(50), adjusted_operating_margin=Decimal('.25'),
+                expense_basis_ebit_million_cny=Decimal(30), research_expense_million_cny=Decimal(40),
+                research_amortization_million_cny=Decimal(20))
+    model = dict(unit='million_CNY', margin_bridge=bridge, forecast=[year])
+    result = margin_requirements(base, model)
+    assert result['base']['residual_ratio'] == Decimal('-.01')
+    first = result['years'][0]
+    assert first['expense_margin'] == Decimal('.15')  # 调整率提高，费用化利润率下降
+    assert first['required_gross_margin'] == Decimal('.51')
+    assert first['required_gross_margin_fixed_admin'] == Decimal('.46')
+    assert first['implied_selling_expenses'] == -12
+    assert first['selling_only_requires_negative_expense']
+    for key in ('revenue', 'selling_expenses', 'research_and_development_expense'):
+        with pytest.raises(ValueError):
+            margin_requirements(base | {key: None}, model)
+    for key in ('revenue_multiple_of_base', 'research_amortization_million_cny', 'year'):
+        with pytest.raises(ValueError):
+            margin_requirements(base, model | dict(forecast=[year | {key: Decimal(3)}]))
+    with pytest.raises(ValueError, match='租赁'):
+        margin_requirements(base, model | dict(margin_bridge=bridge | dict(lease_adjustment=Decimal(1))))
