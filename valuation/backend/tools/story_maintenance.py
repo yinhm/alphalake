@@ -4,6 +4,7 @@ from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
+import math
 from pathlib import Path
 import struct
 import tempfile
@@ -208,6 +209,8 @@ def events_by_ticker(path, rows):
         checked(len({e['SourceRecordID'] for e in records}) == len(records), '资本事件重复')
         for event in records:
             date = datetime.fromisoformat(event['ActionDate']).date().isoformat()
+            checked(all(type(event[f'RawC{i}']) in (float, int) and math.isfinite(event[f'RawC{i}'])
+                        for i in range(1, 5)), '资本事件数值无效')
             bits = ':'.join(struct.pack('>d', event['RawC' + str(i)]).hex() for i in range(1, 5))
             checked(window['share_date'] < date <= window['close_date']
                     and event['SourceRecordID'] == f"{prefix}{date}:{event['SourceCategory']}:{bits}"
@@ -251,6 +254,41 @@ def effects(event):
     return ['other_event']
 
 
+def capital_bridge(item, totals):
+    """逐笔对账。分派条款不另计入股本变动，事件前后股数沿用 GBBQ 的整数股舍入。"""
+    distributions, movements, counts = [], [], Counter()
+    for e in sorted(item.get('events', []), key=lambda e: e['ActionDate']):
+        kinds = effects(e)
+        counts.update(kinds)
+        day = e['ActionDate'][:10]
+        if e['SourceCategory'] == 1:
+            if 'unresolved' not in kinds:
+                distributions.append(dict(date=day, cash_cny_per_share=e['CashDividendPer10'] / 10,
+                                          bonus_per_ten=e['BonusOrSplitPer10'], rights_per_ten=e['RightsPer10'],
+                                          rights_price=e['RightsPrice']))
+        elif e['SourceCategory'] in (2, 3, 5, 7, 8, 9, 10):
+            before, after = (int(e[k] + .5) for k in ('RawC2', 'RawC4'))
+            movements.append(dict(date=day, before=before, after=after, change=after-before))
+
+    status = 'unknown'
+    if len(totals) == 2:
+        previous = totals['base']
+        status = 'continuous' if movements else 'no_share_record'
+        if len({m['date'] for m in movements}) != len(movements):
+            status = 'ambiguous_order'
+        else:
+            for m in movements:
+                if m['before'] != previous or m['after'] <= 0:
+                    status = 'discontinuous'
+                    break
+                previous = m['after']
+            last = movements[-1]['date'] if movements else item['base']['date']
+            if previous != totals['latest'] or last != item['latest']['date']:
+                status = 'discontinuous'
+    return counts, dict(share_chain=status, movements=movements, distributions=distributions,
+                        net_share_change=totals['latest'] - totals['base'] if len(totals) == 2 else None)
+
+
 def capital_review(row, current, item):
     market = current['market']
     reasons = []
@@ -283,9 +321,18 @@ def capital_review(row, current, item):
         checked(item.get('base') == item.get('latest'), '无事件但股本记录发生变化')
     if len(totals) == 2 and totals['base'] != totals['latest']:
         reasons.append('anchor_total_changed')
-    counts = Counter(k for event in item.get('events', []) for k in effects(event))
+    counts, bridge = capital_bridge(item, totals)
     reasons.extend(sorted(counts.keys() - {'float_only', 'unchanged_at_source_precision'}))
-    return dict(share_match=match, effects=counts, reasons=reasons,
+    if bridge['share_chain'] in ('ambiguous_order', 'discontinuous'):
+        reasons.append('share_chain_' + bridge['share_chain'])
+    distributions = bridge['distributions']
+    if len({d['date'] for d in distributions}) != len(distributions):
+        reasons.append('same_day_distributions')
+    bridge['cash_only_cny_per_share'] = (sum(d['cash_cny_per_share'] for d in distributions)
+                                         if reasons == ['cash_dividend'] else None)
+    return dict(share_match=match, effects=counts, reasons=reasons, bridge=bridge,
+                share_date=row['share_date'], close_date=row['close_date'],
+                foreign_classes=market.get('known_foreign_share_classes'),
                 reported_shares=round(reported * 1_000_000) if reported else None,
                 base=item.get('base'), latest=item.get('latest'),
                 status='reconcile' if reasons else 'manual_confirmation_required')
@@ -363,7 +410,7 @@ def audit(events_path=None, financing=False):
     checked(registry()['current'] == active and load_dataset(active)[2] == signature
             and file_digest(db) == meta['sqlite_sha256']
             and (not events_path or file_digest(events_path) == event_hash), '核验期间输入切换')
-    return dict(contract='story-maintenance-v4', checked_at=datetime.now(timezone.utc).isoformat(),
+    return dict(contract='story-maintenance-v5', checked_at=datetime.now(timezone.utc).isoformat(),
                 dataset=active, index_sha256=signature, calculation=runtime,
                 sqlite_sha256=meta['sqlite_sha256'], information_as_of=meta['information_as_of'],
                 reference_snapshot=meta['reference_snapshot_id'], risk_free=meta['native_rf'],

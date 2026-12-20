@@ -115,7 +115,7 @@ def test_same_share_count_does_not_cancel_cash_or_rights():
     current = dict(market=dict(status='reported_share_price_proxy', share_period=row['share_date']),
                    ttm=dict(shares_outstanding=10))
     base = dict(date='2026-09-30', total_shares=10000000, conflict=False)
-    event = dict(ActionType='distribution', SourceCategory=1, RawC1=2, RawC2=5, RawC3=0, RawC4=1,
+    event = dict(ActionDate='2026-11-02', ActionType='distribution', SourceCategory=1, RawC1=2, RawC2=5, RawC3=0, RawC4=1,
                  CashDividendPer10=2, RightsPrice=5, BonusOrSplitPer10=0, RightsPer10=1)
     item = dict(status='review_events', base=base, latest=base, events=[event])
     result = audit.capital_review(row, current, item)
@@ -204,3 +204,47 @@ def test_review_tasks_preserve_overlaps_and_require_evidence():
     assert audit.review_tasks(row, dict(record, status='replay_changed'))[0] == 'verify_replay'
     assert audit.review_tasks(dict(row, admission='outdated', financial_admission='blocked_required_inputs'),
                               dict(record, status='excluded_outdated', triggers=['new_report'])) == ['verify_inputs', 'review_story']
+
+
+def test_capital_bridge_handles_multiple_dates_and_excludes_mixed_or_uncertain_cash():
+    row = dict(share_date='2026-09-30', close_date='2026-12-18')
+    market = dict(status='reported_share_price_proxy', share_period=row['share_date'])
+    current = dict(market=market, ttm=dict(shares_outstanding=10))
+    anchor = dict(date='2026-09-30', total_shares=10000000, conflict=False)
+    event = dict(ActionDate='2026-11-02', ActionType='distribution', SourceCategory=1,
+                 RawC1=2.5, RawC2=0, RawC3=0, RawC4=0, CashDividendPer10=2.5, RightsPrice=0,
+                 BonusOrSplitPer10=0, RightsPer10=0)
+    item = dict(status='review_events', base=anchor, latest=anchor, events=[event, dict(event, ActionDate='2026-10-10')])
+    def review():
+        return audit.capital_review(row, current, item)
+    assert review()['bridge']['cash_only_cny_per_share'] == .5
+    assert review()['status'] == 'reconcile'
+    market['known_foreign_share_classes'] = ['listed_h_shares']
+    assert review()['bridge']['cash_only_cny_per_share'] is None
+    del market['known_foreign_share_classes']
+    item['events'][1].update(ActionDate=event['ActionDate'], RawC1=3, CashDividendPer10=3)
+    assert 'same_day_distributions' in review()['reasons']
+    assert review()['bridge']['cash_only_cny_per_share'] is None
+    item['events'] = [dict(event, RawC3=3, BonusOrSplitPer10=3),
+                      dict(ActionDate=event['ActionDate'], ActionType='transfer_share_listing',
+                           SourceCategory=9, RawC1=10, RawC2=10000000, RawC3=13, RawC4=13000000)]
+    item['latest'] = dict(anchor, date=event['ActionDate'], total_shares=13000000)
+    bridge = review()['bridge']
+    assert bridge['net_share_change'] == 3000000 and bridge['share_chain'] == 'continuous'
+    assert bridge['cash_only_cny_per_share'] is None
+
+
+def test_share_chain_detects_intermediate_gap_and_same_day_ambiguity():
+    first = dict(ActionDate='2026-10-01', ActionType='share_capital_change',
+                 SourceCategory=5, RawC1=10, RawC2=100.5, RawC3=15, RawC4=120)
+    last = dict(first, ActionDate='2026-11-02', RawC2=120, RawC4=101)
+    item = dict(events=[last, first], latest=dict(date=last['ActionDate']))
+    totals = dict(base=101, latest=101)
+    counts, bridge = audit.capital_bridge(item, totals)
+    assert counts == {'total_increase': 1, 'total_decrease': 1}
+    assert bridge['share_chain'] == 'continuous' and bridge['net_share_change'] == 0
+    last['RawC2'] = 121
+    assert audit.capital_bridge(item, totals)[1]['share_chain'] == 'discontinuous'
+    first['ActionDate'] = last['ActionDate']
+    assert audit.capital_bridge(item, totals)[1]['share_chain'] == 'ambiguous_order'
+    assert audit.capital_bridge(item, {})[1]['net_share_change'] is None
