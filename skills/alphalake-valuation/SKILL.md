@@ -63,7 +63,7 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 | 从SQLite准备原生条件、完整显式请求交付 | `tools.evaluate_native_policy --prepare-inputs --ticker …`，可加已确认`--overrides`；已有请求用互斥的`--explicit-input`。[具名交付](../../docs/guides/company-valuation-entry.md#原生具名条件自动交付) |
 | 主张／证据到年度故事 | `tools.narrative_valuation prepare/run/verify/compare`；prepare需同版`alphalake-native-coverage-v1`收据。[叙事契约](../../docs/valuation/narrative-valuation-plan.md) |
 | 既有专项／行业政策 | `tools.company_valuation`，消费BatchPolicy；检查`alphalake-company-valuation-v1`及selection，不从候选自行选价。[统一入口](../../docs/guides/company-valuation-entry.md#使用) |
-| 最新业绩同比拆解 | `tools.operating_bridge SZSE:300866`，用实际证券替换示例。可用重复的 `--peer 证券ID` 做[同业检验](references/operating-analysis.md#同业检验)。用 `--report-id` 对照[原模型利润率](references/assumptions.md#检验利润率需要什么经营变化)。先看[单季与累计底稿](references/operating-analysis.md#单季与累计底稿)，再核对改变判断的差额。 |
+| 最新业绩同比拆解 | `tools.operating_bridge SZSE:300866`，用实际证券替换示例。可用重复的 `--peer 证券ID` 做[同业检验](references/operating-analysis.md#同业检验)。用 `--report-id` 检查利润率靠什么兑现、现金最紧在哪一年，见[原模型利润率与投入](references/assumptions.md#检验利润率需要什么经营变化)。先看[单季与累计底稿](references/operating-analysis.md#单季与累计底稿)，再核对改变判断的差额。 |
 | 标准经营依据与经济审阅 | `tools.review_operating_evidence`、`tools.review_native_policy`；来源金额元与估值百万元分开。[经营事实](../../docs/guides/company-valuation-entry.md#从标准库取得经营事实依据) |
 | 研究图表 | `tools.research_charts --input … --output …`，仅绘制已核对数据和现有引擎输出，写新研究目录；不改事实、参数或页面。[图表输入与交付](references/charts.md) |
 | 经营证据与预测约束 | `tools.review_operating_constraints`；保留公司分母，核对单位／期间、分部增长贡献及显式条件；区分历史归因、条件关系和未建立，半年结构不套入TTM。[约束契约](../../docs/valuation/narrative-valuation-plan.md#经营证据到预测约束) |

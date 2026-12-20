@@ -308,6 +308,7 @@ def test_forecast_margin_requirements_separate_research_and_fixed_costs():
     first = result['years'][0]
     assert first['expense_margin'] == Decimal('.15')  # 调整率提高，费用化利润率下降
     assert first['required_gross_margin'] == Decimal('.51')
+    assert first['required_other_net_ratio'] == Decimal('.10')
     assert first['required_gross_margin_fixed_admin'] == Decimal('.46')
     assert first['implied_selling_expenses'] == -12
     assert first['selling_only_requires_negative_expense']

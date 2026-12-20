@@ -126,6 +126,7 @@ def margin_requirements(base, model):
         years.append(dict(year=year, revenue=sales, adjusted_margin=target/sales,
                           expense_margin=expense/sales, research_ratio=research/sales,
                           required_gross_margin=needed+selling,
+                          required_other_net_ratio=residual + needed + selling - gross,
                           implied_selling_ratio=gross-needed,
                           selling_only_requires_negative_expense=needed > gross,
                           implied_selling_expenses=(gross-needed)*sales,
@@ -134,7 +135,42 @@ def margin_requirements(base, model):
                           expense_margin=ebit/revenue, adjusted_margin=adjusted/revenue,
                           residual_ratio=residual), years=years,
                 units='million_CNY; ratios and margins in fractions',
-                condition='其他净影响率固定；销售费率或毛利率分别固定；管理费率固定，另列管理费金额固定对照')
+                condition='固定其他净影响率反推毛利或销售费用；另列固定管理费金额对照。固定毛利及销管费率反推其他净影响，不自动剔除损失。')
+
+
+def capital_requirements(model):
+    """逐年核对原研究现金恒等式，保留负投入、亏损及未拆研发。金额均为百万元。"""
+    if model['unit'] != 'million_CNY' or not model['forecast']:
+        raise ValueError('需要百万元口径的完整预测')
+    cash = trough = invested = released = 0
+    trough_year = None
+    first = model['forecast'][0]
+    years = model['forecast']
+    for i, row in enumerate(years, 1):
+        net = row['reinvestment_million_cny']
+        flow = row['fcff_million_cny']
+        research = row.get('research_net_investment_million_cny')
+        other = row.get('implied_nonresearch_net_reinvestment_million_cny')
+        if row['year'] != i or not math.isclose(row['nopat_million_cny']-net, flow, abs_tol=1e-8):
+            raise ValueError(f'第{i}年 FCFF 不衔接')
+        if (research is None) != (other is None) or (research is not None and not (
+                math.isclose(research + other, net, abs_tol=1e-8)
+                and math.isclose(row['research_expense_million_cny']-row['research_amortization_million_cny'],
+                                 research, abs_tol=1e-8))):
+            raise ValueError(f'第{i}年研发及非研发投入不衔接')
+        invested += max(0, net)
+        released += max(0, -net)
+        cash += flow
+        if cash < trough:
+            trough, trough_year = cash, i
+    return dict(years=len(years), first_nopat=first['nopat_million_cny'],
+                first_net=first['reinvestment_million_cny'], first_fcff=first['fcff_million_cny'],
+                first_research=first.get('research_net_investment_million_cny'),
+                first_other=first.get('implied_nonresearch_net_reinvestment_million_cny'),
+                invested=invested, released=released, net=invested-released,
+                trough_year=trough_year, cumulative_shortfall=-trough, cumulative_fcff=cash,
+                last_net=years[-1]['reinvestment_million_cny'],
+                terminal_rule_effect=model['economic_checks']['terminal_transition']['fcff_rule_change_million_cny'])
 
 
 def report_margins(result, report_id, file_id):
@@ -153,7 +189,7 @@ def report_margins(result, report_id, file_id):
     points = {s['metric_id']: s['points'][0] for s in data['series'] if s['metric_id'] in fields}
     base = {key: value / 1000000 for key, value in usable_values(points).items() if value is not None}
     return dict(report_id=report_id, file_id=file_id, sha256=item.sha256,
-                period=data['periods'][0], **margin_requirements(base, model))
+                period=data['periods'][0], capital=capital_requirements(model), **margin_requirements(base, model))
 
 
 if __name__ == '__main__':
