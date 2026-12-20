@@ -207,7 +207,7 @@ function Company({ ticker }: { ticker: string }) {
   const update = (name: string, value: string) => { const next = new URLSearchParams(params); next.set(name, value); setParams(next); };
   const co = current?.detail?.company;
   const overview = current?.overview;
-  return <div className="stock-page"><nav className="stock-breadcrumb"><Link to="/stock">个股财务</Link><span>／ {ticker}</span><Link to="/screen">估值覆盖表</Link></nav>
+  return <div className="stock-page"><nav className="stock-breadcrumb"><Link to="/stock">个股财务</Link><span>／ {ticker}</span><Link to={'/screen?q='+encodeURIComponent(ticker ?? '')}>估值覆盖表</Link></nav>
     <Search submit={q => navigate(`/stock?q=${encodeURIComponent(q)}`)} />
     {current?.error ? <div className="stock-message" role="alert">{current.error} <button onClick={() => setAttempt(attempt + 1)}>重试</button></div> : !co || !overview ? <div className="stock-loading" role="status">正在读取公司财务与季度图表…</div> : <>
       <header className="stock-company-header"><div><p className="stock-eyebrow">ALPHALAKE · FINANCIALS</p><h1>{co.name} <small>{co.ticker}</small></h1><p>申万：{co.industry ?? '未关联'}{co.financial ? ' · 金融企业，仅作事实阅读' : ''}</p>

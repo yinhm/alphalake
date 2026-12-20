@@ -119,7 +119,8 @@ function ResearchArticle({ id }: { id: string }) {
         <header className="research-header"><p className="research-eyebrow">{RESEARCH_KINDS[current.report.kind]}</p><h1>{current.report.title}</h1>
           <p>{current.report.summary}</p></header>
         <dl className="research-facts">
-          <div><dt>证券</dt><dd><ResearchTickers tickers={current.report.tickers} /></dd></div>
+          <div><dt>证券</dt><dd><ResearchTickers tickers={current.report.tickers} />
+            {current.report.tickers.length === 1 && <Link to={'/screen?q='+encodeURIComponent(current.report.tickers[0])}>查看该股当前研究状态</Link>}</dd></div>
           <div><dt>研究日期</dt><dd>{current.report.research_date ?? '未注明'}</dd></div>
           <div><dt>财务基期</dt><dd>{current.report.financial_period ?? '未注明'}</dd></div>
           <div><dt>股本基期</dt><dd>{current.report.share_date ?? '未注明'}</dd></div>

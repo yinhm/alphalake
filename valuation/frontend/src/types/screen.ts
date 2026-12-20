@@ -1,4 +1,9 @@
 export interface ScreenDataset {
+  progress?: {
+    latest: string; yield_date: string; maintenance?: string; guidance?: string;
+    macro?: string; macro_page?: string; native: Record<string, number>;
+    roles: Record<string, number>; research_periods: Record<string, number>;
+  };
   id: string; title: string; source_report_id: string; report_url: string; csv_url: string | null;
   research_date: string | null; financial_period: string | null; information_as_of: string | null;
   research_frozen_at: string | null; company_evidence_acquired_at: string | null;
@@ -9,6 +14,14 @@ export interface ScreenDataset {
 }
 
 export interface ScreenRow {
+  research?: {
+    files: Record<string, string>; scenarios: Record<string, number>;
+    date: string; published_at: string; summary: string; counterevidence?: string | null; reasons: string[]; limitations: string[];
+    history: {id: string; date: string; period: string}[]; previous_id: string | null;
+    stages: Record<string, string>; reference_id: string | null; current_period: string;
+    source_price: number | null; archived_value: number | null; native_value: number | null;
+    notice: string | null;
+  };
   ticker: string; name: string; reference_industry: string | null; admission: string;
   financial_admission: string | null; missing_fields: string[]; reason: string;
   report_id: string; url: string; mode: string | null;

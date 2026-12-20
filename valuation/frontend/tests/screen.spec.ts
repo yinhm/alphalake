@@ -177,3 +177,23 @@ test('no publication does not trigger a valuation fallback',async({page})=>{
   await expect(page.getByRole('status')).toContainText('尚未发布估值结果表');
   expect(unexpected).toEqual([]);
 });
+
+test('story screen keeps diagnostic and native prices out of the main column', async ({page}) => {
+  await mock(page);
+  await page.route('**/api/valuation-results/screen-test*', route => route.fulfill({ json: {
+    contract:'alphalake-valuation-results-v1', dataset:{...dataset,progress:{
+      latest:'2026-11-01',native:{ready:1},roles:{diagnostic:1},research_periods:{'2026-09-30':1},yield_date:'2026-10-30'}},
+    universe_count:1, filtered_count:1, admission_counts:{diagnostic:1},
+    labels:{...labels,admission:{diagnostic:'仅诊断'}},facets:{industry:{},admission:{diagnostic:1},flag:{},comparison:{}},
+    range_unknown_counts:{},issues:[],offset:0,limit:50,rows:[{...rows[0],mode:'diagnostic',admission:'diagnostic',
+      condition_value_cny_per_share:null,descriptive_difference_pct:null,comparison_display_status:'not_calculated',
+      research:{summary:'经营故事',limitations:[],history:[],reasons:[],files:{request:'main-request'},scenarios:{},
+        source_price:30, archived_value:35, native_value:80, stages:{},date:'2026-11-01'}}],
+  }}));
+  await page.goto('/screen?dataset=screen-test');
+  await expect(page.locator('td.screen-value')).toHaveText('—');
+  await page.getByRole('button',{name:'详情 ＋'}).click();
+  await expect(page.getByText('仅诊断 · 35.00 元／股')).toBeVisible();
+  await expect(page.getByText('80.00',{exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:'年度输入 ↓'})).toHaveAttribute('href',/files\/main-request/);
+});

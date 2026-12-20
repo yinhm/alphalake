@@ -40,3 +40,10 @@
 .screen-message { margin:20px 0; padding:20px; background:white; border:1px dashed #b9cbd6; border-radius:8px; }.screen-message button { margin-left:14px; text-decoration:underline; }
 .screen-pagination { display:flex; justify-content:center; align-items:center; gap:22px; margin:20px 0; font-size:13px; }.screen-muted { font-size:12px; color:#657785; margin-top:10px; }
 @media(max-width:700px) { .screen-toolbar { display:grid; }.screen-toolbar form { min-width:0; }.screen-toolbar > label { max-width:100%; }.screen-page :is(.screen-industry,.screen-wacc,.screen-review,.screen-assumption) { display:none; }.screen-row-detail { max-width:85vw; }.screen-page .screen-company { min-width:168px; }.screen-options { position:static; }.screen-snapshot { padding:12px; } }
+.screen-progress { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin-bottom:12px; }
+.screen-progress > div { background:#edf5f6; padding:12px 16px; border-radius:8px; font-size:13px; }
+.screen-progress strong { color:#165b68; font-size:21px; margin-right:6px; font-variant-numeric:tabular-nums; }
+.screen-progress small { display:block; margin-top:4px; font-size:12px; color:#526777; }
+.screen-status[data-state=review] { color:#845114; }
+.screen-status[data-state=outdated], .screen-status[data-state=diagnostic] { color:#984743; }
+.screen-links { flex-wrap:wrap; }
