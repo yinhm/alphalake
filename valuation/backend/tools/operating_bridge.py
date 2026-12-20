@@ -19,10 +19,13 @@ def amounts(points):
            and p['status'] in ('reported', 'derived') else None for key, p in points.items()}
     sales, cash = row['revenue'], row['operating_cash_flow']
     gross = difference(sales, row['cost_of_revenue'])
-    row.update(gross_profit=gross,
-               gross_margin=gross / sales if sales and sales > 0 and gross is not None else None,
+    after_selling = difference(gross, row['selling_expenses'])
+    row.update(gross_profit=gross, gross_less_selling=after_selling,
                cash_less_profit=difference(cash, row['net_income']),
                cash_after_purchases=difference(cash, row['capital_expenditure_cash']))
+    for key, value in [('gross_margin', gross), ('selling_expense_ratio', row['selling_expenses']),
+                       ('gross_less_selling_ratio', after_selling)]:
+        row[key] = value / sales if sales and sales > 0 and value is not None else None
     return row
 
 
@@ -36,7 +39,9 @@ def bridge(prior, current):
     for key in EXPENSES:
         if residual is not None:
             residual = None if delta[key] is None else residual + delta[key]
-    return dict(prior=prior, current=current, change=delta, scale_at_prior_margin=scale,
+    base = prior['revenue']
+    growth = delta['revenue'] / base if base and base > 0 and delta['revenue'] is not None else None
+    return dict(prior=prior, current=current, change=delta, revenue_growth=growth, scale_at_prior_margin=scale,
                 margin_at_current_sales=margin, unexplained_operating_change=residual)
 
 
@@ -47,7 +52,7 @@ def review(ticker):
         raise ValueError('仅适用于有报表的非金融公司')
     result = dict(ticker=ticker, name=company['name'], release_id=release['release_id'],
                   information_as_of=release['information_as_of'], scope=release['statement_scope'],
-                  units='CNY except gross_margin (fraction)', latest=company['latest_report_period'])
+                  units='CNY except gross_margin, *_ratio and revenue_growth (fractions)', latest=company['latest_report_period'])
     for basis in ('quarter', 'ytd'):
         points = {}
         for view in ('income', 'cashflow'):
@@ -59,7 +64,22 @@ def review(ticker):
     return result
 
 
+def compare(ticker, peers):
+    if len(set([ticker, *peers])) != 1 + len(peers):
+        raise ValueError('对照证券不得重复或包含研究对象')
+    target = review(ticker)
+    target['peers'] = []
+    for other in peers:
+        peer = review(other)
+        if any(peer[k] != target[k] for k in ('release_id', 'latest', 'scope')):
+            raise ValueError(f'{other} 与研究对象版本、期间或报表范围不一致')
+        target['peers'].append(peer)
+    return target
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('ticker')
-    print(json.dumps(review(parser.parse_args().ticker), ensure_ascii=False, default=str, indent=2))
+    parser.add_argument('--peer', action='append', default=[], help='研究者选定的比较对象，可重复指定')
+    args = parser.parse_args()
+    print(json.dumps(compare(args.ticker, args.peer), ensure_ascii=False, default=str, indent=2))

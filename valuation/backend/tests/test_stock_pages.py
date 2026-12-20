@@ -257,3 +257,34 @@ def test_research_bridge_separates_margin_expenses_and_conflicts():
     points['cost_of_revenue']['warning'] = None
     assert amounts(points)['gross_margin'] is None
     assert amounts(points)['gross_profit'] == -60
+
+
+def test_operating_comparison_keeps_levels_and_changes_distinct(monkeypatch):
+    from tools import operating_bridge as ob
+
+    points = {k: dict(value='0', status='reported', warning=None) for k in ob.FIELDS}
+    points['revenue']['value'] = '100'
+    points['cost_of_revenue']['value'] = '40'
+    points['selling_expenses']['value'] = '10'
+    prior = ob.amounts(points)
+    points['revenue']['value'] = '120'
+    points['selling_expenses']['value'] = '26'
+    result = ob.bridge(prior, ob.amounts(points))
+    assert result['revenue_growth'] == Decimal('0.2')
+    assert result['change']['gross_less_selling'] == 4
+    assert result['change']['gross_less_selling_ratio'] == Decimal('-0.05')
+    points['selling_expenses']['value'] = None
+    assert ob.amounts(points)['gross_less_selling_ratio'] is None
+    points['revenue']['value'] = '0'
+    assert ob.bridge(ob.amounts(points), prior)['revenue_growth'] is None
+
+    snapshot = dict(release_id='one', latest='2026-09-30', scope='provider_default')
+    peer = dict(snapshot)
+    monkeypatch.setattr(ob, 'review', lambda t: dict(snapshot if t == 'A' else peer, ticker=t))
+    assert ob.compare('A', ['B'])['peers'][0]['ticker'] == 'B'
+    with pytest.raises(ValueError, match='重复'):
+        ob.compare('A', ['A'])
+    for key in snapshot:
+        peer = {**snapshot, key: 'different'}
+        with pytest.raises(ValueError, match='不一致'):
+            ob.compare('A', ['B'])
