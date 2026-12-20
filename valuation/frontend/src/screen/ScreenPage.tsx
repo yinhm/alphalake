@@ -35,6 +35,18 @@ const ranges = [
   { key: 'margin', label: '首年调整利润率（%）', suffix: '_rate', scale: 100 },
   { key: 'capital_ratio', label: '首年资金安排资本倍率（倍）', suffix: '', scale: 1 },
 ];
+const grades = { A: '已核对', B: '代理比较', C: '待核条件', D: '无主值' };
+const taskNames: Record<string, string> = {
+  verify_replay: '复现差异', verify_inputs: '原生准入', review_story: '经营故事', verify_reference: '参考数据',
+  verify_financing: '融资来源', verify_capital: '期后资本', review_financing: '融资条件', manual_confirmation: '人工确认',
+  diagnostic: '仅诊断', not_calculated: '尚未计算',
+};
+const capitalReasons: Record<string, string> = {
+  cash_dividend: '现金分派归属', foreign_class_proxy: '多股类代理', anchor_total_changed: '总股本变化',
+  total_increase: '股本增加', total_decrease: '股本减少', share_basis_conflict: '股本口径冲突',
+  different_share_period: '基期不同', share_basis_unknown: '股本待核', bonus_or_split: '送转', rights: '配股',
+  other_event: '其他事件', share_chain_discontinuous: '股本记录未衔接', share_chain_ambiguous_order: '同日股本顺序不明',
+};
 const extraColumns = [
   ['first_year_growth_rate', '首年增长'], ['first_year_adjusted_margin_rate', '首年调整利润率'],
   ['first_year_funding_sales_to_capital', '首年资金安排资本倍率'], ['terminal_growth_rate', '永续增长'],
@@ -152,6 +164,12 @@ export default function ScreenPage() {
         <div><strong>{progress.native.ready ?? 0}</strong> 原生基线可计算
           <small>另有 {progress.native.requires_scope_review ?? 0} 家待分类、{progress.native.blocked_required_inputs ?? 0} 家缺输入、{progress.native.outside_product_scope ?? 0} 家范围外</small></div>
       </div>}
+      {data.dataset.grades && <div className="screen-counts" aria-label="估值分级">
+        {Object.entries(grades).map(([key, label]) => <span key={key}>{key} · {label} <strong>{data.dataset.grades?.[key as keyof typeof grades] ?? 0}</strong></span>)}
+        <button type="button" aria-pressed={params.getAll('comparison').includes('capital_date_proxy')}
+          onClick={() => toggle('comparison', 'capital_date_proxy')}>筛选代理价差</button>
+        <small>B 级沿用原经营假设，价差仅供研究。C、D 级不参与比较。</small>
+      </div>}
       <div className="screen-snapshot">
         <dl><div><dt>财务基期</dt><dd>{date(data.dataset.financial_period)}</dd></div>
           <div><dt>股本基期（家数）</dt><dd>{Object.entries(data.dataset.share_dates).map(([key, count]) => `${key === 'unknown' ? '未知' : key}（${count}）`).join('；')}</dd></div>
@@ -159,7 +177,7 @@ export default function ScreenPage() {
           <div><dt>财务输入信息截止</dt><dd>{date(data.dataset.information_as_of)}</dd></div>
           {progress ? <>
             <div><dt>最近研究 · 各财务期家数</dt><dd>{progress.latest} · {Object.entries(progress.research_periods).map(([p,n]) => p+'（'+n+'）').join(' / ')}</dd></div>
-            <div><dt>人民币十年期国债 · 预告覆盖期</dt><dd>{progress.yield_date} · {progress.guidance ?? '未核'}</dd></div>
+            <div><dt>人民币十年期国债 · 预告覆盖期</dt><dd>{progress.yield_date} · {data.dataset.guidance_hashes ? Object.keys(data.dataset.guidance_hashes).join(' / ') : progress.guidance ?? '未核'}</dd></div>
             <div><dt>宏观最新统计期 · <Link to="/macro">网页统计期</Link></dt><dd>{progress.macro ?? '未核'} · {progress.macro_page ?? '未发布'}</dd></div>
             <div><dt>维护收据 · 索引生成（UTC）</dt><dd>{progress.maintenance?.slice(0,10) ?? '未核'} · {data.dataset.built_at.slice(0,10)}</dd></div>
           </> : <div><dt>研究冻结</dt><dd>{date(data.dataset.research_frozen_at)}</dd></div>}</dl>
@@ -222,7 +240,7 @@ export default function ScreenPage() {
             return <Fragment key={row.ticker}><tr>
             <td className="screen-company"><div className="screen-company-heading"><small title={row.ticker}><Link title={`${row.name}研究与条件估值`} aria-label={`${row.name}研究`} to={row.url} state={{ screenReturn: location.pathname + location.search }}>{row.ticker.split(':')[1]}</Link></small><Link title={`${row.name} · ${row.ticker} · 个股财务`} to={`/stock/${row.ticker}`}>{row.name}</Link>
               <button type="button" aria-label={`详情${expanded === row.ticker ? ' −' : ' ＋'}`} title={expanded === row.ticker ? '收起详情' : '展开完整数据与适用边界'} aria-expanded={expanded === row.ticker} onClick={() => setExpanded(expanded === row.ticker ? null : row.ticker)}>{expanded === row.ticker ? '−' : '＋'}</button></div></td>
-            <td className="screen-industry"><span className="screen-ellipsis" title={row.reference_industry ?? '未知'}>{row.reference_industry ?? '未知'}</span></td><td className="screen-status" data-state={row.admission} title={`${data.labels.admission[row.admission]}：${row.reason}`}>{data.labels.admission[row.admission]}</td>
+            <td className="screen-industry"><span className="screen-ellipsis" title={row.reference_industry ?? '未知'}>{row.reference_industry ?? '未知'}</span></td><td className="screen-status" data-state={row.admission} title={`${data.labels.admission[row.admission]}：${row.reason}`}>{row.grade ? row.grade+' '+(row.grade === 'D' ? data.labels.admission[row.admission] : grades[row.grade]) : data.labels.admission[row.admission]}</td>
             {progress && <td title={`研究日期 ${row.research?.date} · ${row.reason}`}>{row.financial_period}</td>}
             <td className={`screen-number screen-value ${nonpositive ? 'screen-caution' : ''}`} title={`每股条件价值：${money(row.condition_value_cny_per_share)} 元${nonpositive ? '；条件权益非正' : ''}`}>{money(row.condition_value_cny_per_share)}</td>
             <td className="screen-number" title={quote}>{money(row.close_cny)}{quote.includes('较旧报价') && <span className="screen-old-quote" aria-label="较旧报价">旧</span>}</td>
@@ -246,6 +264,7 @@ export default function ScreenPage() {
 function RowDetails({ row, data }: { row: ScreenRow; data: ScreenResults }) {
   const location = useLocation();
   const research = row.research;
+  const {renewal, monitor} = row;
   const stages = research?.stages ?? data.dataset.runtime_stages;
   const facts = { 证券代码: row.ticker, 估值参考行业: row.reference_industry ?? '未知', 每股条件价值: money(row.condition_value_cny_per_share), 来源收盘价: money(row.close_cny), 报价交易日: date(row.close_date), 初始WACC: percent(row.assumptions.initial_wacc_rate),
     ...Object.fromEntries(extraColumns.map(([key, label]) => [label, key === 'first_year_funding_sales_to_capital' ? money(row.assumptions[key]) : percent(row.assumptions[key])])),
@@ -255,20 +274,39 @@ function RowDetails({ row, data }: { row: ScreenRow; data: ScreenResults }) {
       原生基线仅供对照: money(research.native_value), 原生准入: ({ready:'可计算', blocked_required_inputs:'缺财务输入', requires_scope_review:'待分类', outside_product_scope:'范围外'} as Record<string,string>)[row.financial_admission ?? ''] ?? '未知',
       原生基线参考版本: data.dataset.reference_snapshot_id,
     } : { 研究冻结: row.research_frozen_at, 条件类型: row.mode ? data.dataset.condition_type : '未生成估值' }),
-    参考版本: research ? research.reference_id : data.dataset.reference_snapshot_id,
-    计算版本: stages.calculation, 审阅版本: stages.review,
+    参考版本: renewal ? data.dataset.reference_snapshot_id : research?.reference_id ?? data.dataset.reference_snapshot_id,
+    ...(renewal ? { 原研究版本: renewal.previous_run, 原研究参考: research?.reference_id, 复算结果摘要: renewal.updated.economic_sha256 } : {}),
+    计算版本: renewal?.calculation ?? stages.calculation, 原审阅版本: stages.review,
     'run ID': row.run_id, 模型文件哈希: row.model_source.sha256 };
   return <div className="screen-row-detail"><strong>{row.name} · 输入与适用边界</strong>
     <p>{data.labels.admission[row.admission]}{row.missing_fields.length > 0 ? `：${row.missing_fields.map(key => fields[key] ?? key).join('、')}` : ''}</p>
+    {renewal && <section className="screen-renewal">
+      <strong>融资条件更新 · {money(renewal.original.value_per_share)} → {money(renewal.updated.value_per_share)} 元／股</strong>
+      <p>依次改变无风险利率 {signed(renewal.rf_delta)}、债务成本 {signed(renewal.debt_delta)}、终值联动 {signed(renewal.terminal_delta)} 元／股。各项按显示精度取整。</p>
+      <p>预测期经营路径保持原版。{renewal.debt_explicit ? '保留指定债务成本。' : '债务成本随人民币参考更新。'}
+        {renewal.origin === 'native_initialization' ? '稳态沿用更新后的初始 WACC，可能同时改变再投资。' : '保留研究指定的稳态 WACC。'}永续增长按原模型上限约束。</p>
+      <dl>{([['risk_free','无风险利率'],['pretax_debt_cost','税前债务成本'],['wacc','初始 WACC'],
+        ['terminal_growth','永续增长'],['terminal_wacc','稳态 WACC'],['terminal_roic','稳态 ROIC']] as const).map(([key,label]) =>
+          <div key={key}><dt>{label}</dt><dd>{percent(renewal.original[key])} → {percent(renewal.updated[key])}</dd></div>)}</dl>
+      <Link to={'/screen?dataset='+data.dataset.story_base+'&q='+encodeURIComponent(row.ticker)}>对照原故事版本</Link>
+    </section>}
+    {monitor && <>
+      <p>复核事项 · {monitor.tasks.map(k => taskNames[k] ?? k).join('、')}。{monitor.reasons.map(k => capitalReasons[k] ?? k).join('、')}</p>
+      <p>区间股数净变化 {monitor.net_shares?.toLocaleString('zh-CN') ?? '待核'} 股
+        {monitor.cash !== null && ' · 每股派息 '+monitor.cash.toFixed(4)+' 元，归属待核，未抵扣估值'}
+        {monitor.foreign_classes?.length ? ' · '+monitor.foreign_classes.map(k => k === 'listed_h_shares' ? 'H 股' : k === 'listed_b_shares' ? 'B 股' : k).join('、') : ''}</p>
+      <p>预告公告日 · {Object.entries(monitor.notices).map(([period, day]) => period+' 期 '+(day ?? '窗口未见')).join(' ／ ')}</p>
+    </>}
     {research && <>
       <p>{research.summary}</p>
       {research.counterevidence && <p>可能推翻故事的证据 · {research.counterevidence}</p>}
+      {renewal && <p>以下附件和情景均来自原研究，未随融资条件重算。</p>}
       <div className="screen-links">
         <Link to={row.url}>公司故事</Link>
         {Object.entries({story:'经营依据', request:'年度输入', result:'计算结果', review:'现金流核对'}).map(([key,title]) =>
           research.files[key] && <a key={key} href={`/api/research/${row.report_id}/files/${research.files[key]}?download=true`}>{title} ↓</a>)}
       </div>
-      {Object.keys(research.scenarios).length > 0 && <p>同版情景对照（元／股，仅供分析） · {Object.entries(research.scenarios).map(([key,v]) => key+' '+money(v)).join(' ／ ')}</p>}
+      {Object.keys(research.scenarios).length > 0 && <p>原研究情景对照（元／股，仅供分析） · {Object.entries(research.scenarios).map(([key,v]) => key+' '+money(v)).join(' ／ ')}</p>}
       {research.archived_value !== null && <p><b>{row.mode === 'diagnostic' ? '仅诊断' : '历史故事值'} · {money(research.archived_value)} 元／股</b>，不参与主估值比较。</p>}
       {research.reasons.length > 0 && <p>复核依据 · {research.reasons.join('；')}</p>}
       <p>{research.limitations.join('；')}</p>

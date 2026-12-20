@@ -88,4 +88,4 @@ def test_same_day_guidance_revision_and_link_changes(tmp_path, monkeypatch):
 @pytest.mark.parametrize('period, expected', [('2026-09-30', '2026-12-31'), ('2026-12-31', '2027-03-31')])
 def test_next_guidance_is_independent_of_current_report_period(period, expected, monkeypatch):
     monkeypatch.setattr(health, 'guidance', lambda p: dict(period=p, notices={}, signatures={}, observations=0))
-    assert health.next_guidance(period) == dict(period=expected, observations=0)
+    assert health.next_guidance(period) == dict(period=expected, observations=0, signature=health.digest_value({}))

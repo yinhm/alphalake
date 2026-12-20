@@ -1,8 +1,8 @@
-"""复核已发布故事的原请求与人民币利率敏感性。只生成审阅收据，不发布或采纳。"""
+"""复核已发布故事的原请求与人民币利率敏感性。默认只生成收据，显式候选不切换当前批次。"""
 import argparse
 from collections import Counter
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import json
 import math
 from pathlib import Path
@@ -10,6 +10,7 @@ import struct
 import tempfile
 
 from data_sources.paths import workspace_path
+from data_sources.stock.metrics import quarter
 from data_sources.research_reports import file_digest, read_report
 from data_sources.us_cn_hk_db import get_db_path
 from data_sources.valuation_results import load_dataset, registry
@@ -18,7 +19,8 @@ from tools.csi300_valuation import check_cashflows
 from tools.evaluate_native_policy import calculate_request
 from tools.publish_native_valuation import runtime_identity
 from tools.story_screen import projection
-from tools.valuation_results import atomic_json, checked, digest_value, registered_json
+from tools.data_health import guidance
+from tools.valuation_results import atomic_json, checked, digest_value, registered_json, publish_projection
 
 
 def measures(body):
@@ -366,14 +368,15 @@ def review_tasks(row, record):
     return tasks or ['manual_confirmation']
 
 
-def audit(events_path=None, financing=False):
+def audit(events_path=None, financing=False, candidate=False):
     from api.main import app
     from fastapi.testclient import TestClient
 
     db = workspace_path('valuation.sqlite')
     checked(get_db_path().resolve() == db.resolve(), '原生数据库路径不同')
     active = registry()['current']
-    screen, _, signature = load_dataset(active)
+    source = load_dataset(active)[0]['dataset'].get('story_base', active)
+    screen, _, signature = load_dataset(source)
     rebuilt, current = projection()
     meta = screen['dataset']
     rebuilt['dataset']['built_at'] = meta['built_at']
@@ -382,6 +385,8 @@ def audit(events_path=None, financing=False):
     checked(meta['runtime_stages']['calculation'] == runtime, '当前运行版本未经原生发布验收')
     event_hash = file_digest(events_path) if events_path else None
     events = events_by_ticker(events_path, screen['rows']) if events_path else {}
+    periods = [meta['report_period'], quarter(datetime.fromisoformat(meta['report_period']).date(), -1).isoformat()]
+    signals = [guidance(p) for p in periods] if candidate else []
     rows = []
     with TestClient(app, raise_server_exceptions=False) as client:
         for row in screen['rows']:
@@ -406,12 +411,18 @@ def audit(events_path=None, financing=False):
             record.update(name=row['name'], financial_period=row['financial_period'],
                           financial_admission=row['financial_admission'], missing_fields=row['missing_fields'],
                           triggers=current[t]['triggers'], review_flags=row['review_flags'])
+            if signals:
+                cutoff = datetime.fromisoformat(row['information_as_of']).astimezone(timezone(timedelta(hours=8))).date().isoformat()
+                record['notices'] = {g['period']: g['notices'].get(t) for g in signals}
+                if any(d and d >= cutoff for d in record['notices'].values()) and 'guidance' not in record['triggers']:
+                    record['triggers'].append('guidance')
+                    record['reasons'] = [*record['reasons'], '同日或更新的经营预告待核']
             record['tasks'] = review_tasks(row, record)
-    checked(registry()['current'] == active and load_dataset(active)[2] == signature
+    checked(registry()['current'] == active and load_dataset(source)[2] == signature
             and file_digest(db) == meta['sqlite_sha256']
             and (not events_path or file_digest(events_path) == event_hash), '核验期间输入切换')
-    return dict(contract='story-maintenance-v5', checked_at=datetime.now(timezone.utc).isoformat(),
-                dataset=active, index_sha256=signature, calculation=runtime,
+    report = dict(contract='story-maintenance-v5', checked_at=datetime.now(timezone.utc).isoformat(),
+                dataset=source, index_sha256=signature, calculation=runtime,
                 sqlite_sha256=meta['sqlite_sha256'], information_as_of=meta['information_as_of'],
                 reference_snapshot=meta['reference_snapshot_id'], risk_free=meta['native_rf'],
                 yield_date=meta['progress']['yield_date'], capital_sha256=event_hash,
@@ -424,6 +435,88 @@ def audit(events_path=None, financing=False):
                 capital_reasons=Counter(k for r in rows for k in r.get('capital_review', {}).get('reasons', [])),
                 counts=Counter(r['status'] for r in rows), capital=Counter(r['capital'] for r in rows),
                 rows=rows)
+    if signals:
+        checked(all(g['observations'] and not g['stale'] and guidance(g['period']) == g for g in signals),
+                '预告窗口缺失、过期或发生变化')
+        report['guidance_hashes'] = {g['period']: digest_value(g['signatures']) for g in signals}
+    return report
+
+
+def renew(report):
+    """只消费本进程刚完成的复核。保留完整原版，候选不覆盖报告或网页默认。"""
+    source, _, signature = load_dataset(report['dataset'])
+    checked(signature == report['index_sha256'] and report['capital_sha256'] and report['guidance_hashes'],
+            '候选缺少同版故事、资本或预告')
+    body = deepcopy(source)
+    meta = body['dataset']
+    latest = max((d for d in meta['quote_dates'] if d != 'unknown'), default=None)
+    for row, record in zip(body['rows'], report['rows'], strict=True):
+        checked(all(row[k] == record[k] for k in ('ticker', 'report_id', 'run_id', 'admission')),
+                '复核与候选证券或研究版本不符')
+        renew_row(row, record, latest, report['calculation'])
+    grades = Counter(r['grade'] for r in body['rows'])
+    body['admission_counts'] = Counter(r['admission'] for r in body['rows'])
+    meta.update(story_base=report['dataset'], title='公司故事 · 融资更新与参考价差',
+                condition_type='融资条件复算，经营路径保持原版。B 级采用资本基期代理，不代表预期收益。',
+                grades=grades, guidance_hashes=report['guidance_hashes'], capital_sha256=report['capital_sha256'])
+    meta['id'] = 'stories-' + digest_value([meta, body['rows']])[:24]
+    meta['built_at'] = report['checked_at']
+    return body
+
+
+def renew_row(row, record, latest, calculation):
+    capital = record['capital_review']
+    row['grade'] = 'C' if row['condition_value_cny_per_share'] is not None else 'D'
+    row['monitor'] = dict(tasks=record['tasks'], notices=record['notices'], reasons=capital['reasons'],
+                          cash=capital['bridge']['cash_only_cny_per_share'],
+                          net_shares=capital['bridge']['net_share_change'], foreign_classes=capital['foreign_classes'])
+    row['research']['reasons'] = record['reasons']
+    if row['grade'] == 'C':
+        row['admission'] = 'review'
+    row['descriptive_difference_pct'] = None
+    row['comparison_display_status'] = 'not_compared' if row['grade'] == 'C' else 'not_calculated'
+    row['comparison_display_reason'] = '原条件待核或本期没有主估值，暂不比较'
+    if not latest or not row['close_cny'] or row['close_date'] != latest:
+        row.update(comparison_display_status='missing_price', comparison_display_reason='无本批最新收盘价')
+        return
+    if (row['grade'] != 'C' or row['mode'] != 'story' or row['financial_admission'] != 'ready' or row['review_flags']
+            or row['share_date'] != row['financial_period'] or capital['reasons']
+            or capital['status'] != 'manual_confirmation_required' or capital['bridge']['net_share_change'] != 0
+            or set(record['triggers']) - {'risk_free', 'calculation'}):
+        return
+    if record['tasks'] == ['manual_confirmation'] and record['status'] == 'reproduced':
+        if row['price_comparison_status'] == 'capital_date_proxy' and record['admission'] in ('ready', 'quote_only'):
+            row.update(grade='B', admission=record['admission'], comparison_display_status='capital_date_proxy',
+                       comparison_display_reason=row['price_comparison_reason'],
+                       descriptive_difference_pct=(row['condition_value_cny_per_share']/row['close_cny']-1)*100)
+        return
+    if record['tasks'] != ['review_financing'] or record['status'] != 'rf_sensitivity':
+        return
+    f = record['financing']
+    checked(f['status'] in ('conditional_only', 'preserved_explicit')
+            and not set(record['changed_paths']) - {'discount_factors'}, '融资条件或年度现金流未核实')
+    old, new = record['saved'], f['financing_step']
+    checked(old['economic_sha256'] == record['replay']['economic_sha256']
+            and old['value_per_share'] == row['condition_value_cny_per_share']
+            and math.isclose(old['value_per_share'] + record['delta_per_share'] + f['debt_delta']
+                             + f['terminal_delta'], new['value_per_share'], abs_tol=1e-8), '融资变化未闭合')
+    if new['value_per_share'] <= 0:
+        row['comparison_display_reason'] = '融资对照后条件权益非正，保留待核原值'
+        return
+    renewal = dict(previous_run=row['run_id'], original=old, updated=new, origin=f['origin'],
+                   debt_explicit=f['debt_explicit'], rf_delta=record['delta_per_share'],
+                   debt_delta=f['debt_delta'], terminal_delta=f['terminal_delta'], calculation=calculation)
+    pv = new['pv_terminal'] + new['pv_fcff']
+    row['assumptions'].update(initial_wacc_rate=new['wacc'], terminal_wacc_rate=new['terminal_wacc'],
+                              terminal_growth_rate=new['terminal_growth'],
+                              terminal_pv_share_rate=new['pv_terminal']/pv if pv else None)
+    renewal['result_sha256'] = record['result_sha256']
+    renewal['request_sha256'] = record['request_sha256']
+    row.update(renewal=renewal, run_id=digest_value([row['ticker'], renewal]), grade='B', admission='ready',
+               reason='已复现原故事并更新融资条件，保留经营假设', condition_value_cny_per_share=new['value_per_share'],
+               comparison_display_status='capital_date_proxy',
+               comparison_display_reason='B 级参考价差。资本基期代理，未发现需衔接的期后变动；未认证公司信用或预测。',
+               descriptive_difference_pct=(new['value_per_share']/row['close_cny']-1)*100)
 
 
 if __name__ == '__main__':
@@ -432,7 +525,10 @@ if __name__ == '__main__':
     group.add_argument('--windows', action='store_true', help='输出当前选股股本日和报价日')
     group.add_argument('--events', type=Path, help='只读资本事件核对 JSONL')
     parser.add_argument('--financing', action='store_true', help='复验已登记人民币融资初值的传导，不发布')
+    parser.add_argument('--candidate', action='store_true', help='登记分级选股候选，不切换当前批次')
     args = parser.parse_args()
+    if args.candidate and not (args.financing and args.events):
+        parser.error('选股候选需同时提供 --financing 和 --events')
     if args.windows and args.financing:
         parser.error('股本窗口与融资复验须分开执行')
     if args.windows:
@@ -440,7 +536,7 @@ if __name__ == '__main__':
         checked(data['dataset']['build_version'] == 'story-screen-v1', '需使用故事版选股')
         print(json.dumps(windows(data['rows'])))
     else:
-        result = audit(args.events, args.financing)
+        result = audit(args.events, args.financing, args.candidate)
         root = workspace_path('derived', 'story-maintenance')
         root.mkdir(parents=True, exist_ok=True)
         target = Path(tempfile.mkdtemp(dir=root, prefix='run-')) / 'audit.json'
@@ -449,3 +545,5 @@ if __name__ == '__main__':
                               financing=result['financing_counts'], primary_tasks=result['primary_tasks'])))
         if result['financing_counts']['rejected'] or any(result['counts'][k] for k in ('replay_failed', 'replay_changed', 'sensitivity_rejected')):
             raise SystemExit(1)
+        if args.candidate:
+            print(json.dumps(publish_projection(renew(result)), ensure_ascii=False))

@@ -248,3 +248,37 @@ def test_share_chain_detects_intermediate_gap_and_same_day_ambiguity():
     first['ActionDate'] = last['ActionDate']
     assert audit.capital_bridge(item, totals)[1]['share_chain'] == 'ambiguous_order'
     assert audit.capital_bridge(item, {})[1]['net_share_change'] is None
+
+
+def test_screen_renewal_replays_prior_and_preserves_noncomparable_rows():
+    original = dict(ticker='SHSE:600019', mode='story', admission='review', financial_admission='ready',
+                    review_flags=[], financial_period='2026-09-30', share_date='2026-09-30',
+                    condition_value_cny_per_share=10, close_cny=8, close_date='2026-12-18',
+                    run_id='original', research={}, assumptions={'first_year_growth_rate': .1})
+    capital = dict(reasons=[], status='manual_confirmation_required', foreign_classes=[],
+                   bridge=dict(net_share_change=0, cash_only_cny_per_share=None))
+    saved = dict(economic_sha256='before', value_per_share=10)
+    result = dict(value_per_share=12, wacc=.08, terminal_growth=.01, terminal_wacc=.09, pv_terminal=60, pv_fcff=40)
+    financing = dict(origin='explicit_terminal', status='conditional_only', financing_step=result,
+                     debt_explicit=False, debt_delta=.5, terminal_delta=0)
+    record = dict(status='rf_sensitivity', triggers=['risk_free'], capital_review=capital, notices={}, reasons=[],
+                  request_sha256='request', result_sha256='result', changed_paths=['discount_factors'],
+                  tasks=['review_financing'], replay=saved, saved=saved, delta_per_share=1.5, financing=financing)
+    def run(evidence=record, **changes):
+        row = deepcopy(dict(original, **changes))
+        audit.renew_row(row, evidence, original['close_date'], 'engine')
+        return row
+    row = run()
+    assert row['grade'] == 'B' and row['descriptive_difference_pct'] == 50
+    assert row['renewal']['previous_run'] == 'original' and row['run_id'] == run()['run_id'] != 'original'
+    assert row['assumptions']['terminal_pv_share_rate'] == .6 and row['assumptions']['first_year_growth_rate'] == .1
+    for rejected in (run(close_date=None), run(close_date='2026-12-17'), run(review_flags=['risk']),
+                     run(dict(record, triggers=['guidance'])), run(dict(record, tasks=['verify_capital'])),
+                     run(dict(record, capital_review=dict(capital, reasons=['cash_dividend'])))):
+        assert rejected['grade'] == 'C' and rejected['condition_value_cny_per_share'] == 10
+        assert rejected['descriptive_difference_pct'] is None
+    assert run(mode='diagnostic', condition_value_cny_per_share=None)['grade'] == 'D'
+    with pytest.raises(ValueError, match='未闭合'):
+        run(dict(record, delta_per_share=3))
+    with pytest.raises(ValueError, match='未核实'):
+        run(dict(record, changed_paths=['fcff_projections']))

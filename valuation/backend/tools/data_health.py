@@ -11,6 +11,7 @@ from data_sources import macro_pages, valuation_results
 from data_sources.paths import workspace_path
 from data_sources.stock.pages import snapshot
 from data_sources.stock.metrics import quarter
+from tools.valuation_results import digest_value
 from tools.publish_native_valuation import digest, freshness_report, validate_check, runtime_identity
 
 BINARY = Path(__file__).resolve().parents[3]/'alphalake'
@@ -116,7 +117,7 @@ def guidance(period):
 def next_guidance(period):
     summary = guidance(quarter(date.fromisoformat(period), -1).isoformat())
     summary.pop('notices')
-    summary.pop('signatures')
+    summary['signature'] = digest_value(summary.pop('signatures'))
     return summary
 
 
@@ -142,7 +143,7 @@ def changed_guidance(meta, signatures, scope):
     return sorted(t for t in scope if saved.get(t) != signatures.get(t))
 
 
-def screen(info, notices, signatures):
+def screen(info, notices, signatures, upcoming):
     data, _, _ = valuation_results.load_dataset(valuation_results.registry()['current'])
     meta = data['dataset']
     universe = read('coverage-universe','current.json')
@@ -156,8 +157,16 @@ def screen(info, notices, signatures):
         raise ValueError('选股范围、运行版本或财务快照待重新核验')
     if Counter(r['admission'] for r in rows) != data['admission_counts']:
         raise ValueError('选股分类统计不符')
+    if 'guidance_hashes' in meta:
+        hashes = {info['report_period']: digest_value(signatures), upcoming['period']: upcoming['signature']}
+        changed = [p for p, value in hashes.items() if meta['guidance_hashes'].get(p) != value]
+        if Counter(r['grade'] for r in rows) != meta['grades'] or any(
+                (r['grade'] in ('A','B')) != (r['descriptive_difference_pct'] is not None) for r in rows):
+            raise ValueError('选股等级或价差不符')
+    else:
+        changed = changed_guidance(meta, signatures, {r['ticker'] for r in rows})
     return dict(id=meta['id'], count=len(rows), admission=data['admission_counts'],
-                changed_guidance=changed_guidance(meta, signatures, {r['ticker'] for r in rows}),
+                changed_guidance=changed, grades=meta.get('grades'),
                 comparable=sum(r['descriptive_difference_pct'] is not None for r in rows),
                 changed_notices=[r['ticker'] for r in rows if notices.get(r['ticker']) != r['research']['notice']] if notices is not None else None,
                 review_reasons=Counter(reason for r in rows for reason in r['research']['reasons']))
@@ -205,7 +214,7 @@ def inspect():
             report['warnings'].append('下一报告期预告含过期来源')
         notices = report.get('guidance',{}).pop('notices', None)
         signatures = report.get('guidance', {}).pop('signatures', None)
-        run('screen',lambda:screen(info, notices, signatures))
+        run('screen',lambda:screen(info, notices, signatures, upcoming))
         if 'screen' in report:
             changed = report['screen'].get('changed_guidance')
             if changed is None:

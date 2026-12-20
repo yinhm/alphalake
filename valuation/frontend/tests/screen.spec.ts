@@ -197,3 +197,27 @@ test('story screen keeps diagnostic and native prices out of the main column', a
   await expect(page.getByText('80.00',{exact:true})).toBeVisible();
   await expect(page.getByRole('link',{name:'年度输入 ↓'})).toHaveAttribute('href',/files\/main-request/);
 });
+
+test('proxy renewal separates prior story and financing attribution', async ({page}) => {
+  await mock(page);
+  const step = {value_per_share:10, risk_free:.02, pretax_debt_cost:.04, wacc:.09, terminal_growth:.015, terminal_wacc:.08, terminal_roic:.08};
+  await page.route('**/api/valuation-results/screen-test*', route => route.fulfill({json:{
+    contract:'alphalake-valuation-results-v1', dataset:{...dataset,grades:{B:1},story_base:'previous',progress:{
+      latest:'2026-11-01',native:{ready:1},roles:{story:1},research_periods:{'2026-09-30':1},yield_date:'2026-10-30'}},
+    universe_count:1,filtered_count:1,admission_counts:{ready:1},labels,
+    facets:{industry:{},admission:{ready:1},flag:{},comparison:{capital_date_proxy:1}},
+    range_unknown_counts:{},issues:[],offset:0,limit:50,rows:[{...rows[1],mode:'story',grade:'B',
+      condition_value_cny_per_share:12,descriptive_difference_pct:20,comparison_display_status:'capital_date_proxy',
+      renewal:{original:step,updated:{...step,value_per_share:12},previous_run:'old',rf_delta:1.5,debt_delta:.5,terminal_delta:0},
+      monitor:{tasks:['review_financing'],reasons:[],notices:{},cash:null,net_shares:0}
+    }]
+  }}));
+  await page.goto('/screen?dataset=screen-test');
+  await expect(page.locator('td.screen-status')).toContainText('B 代理比较');
+  await page.getByRole('button',{name:'筛选代理价差'}).click();
+  await expect(page).toHaveURL(/comparison=capital_date_proxy/);
+  await page.getByRole('button',{name:'详情 ＋'}).click();
+  await expect(page.locator('.screen-renewal')).toContainText('10.00 → 12.00');
+  await expect(page.locator('.screen-renewal')).toContainText('债务成本 +0.50');
+  await expect(page.getByText('对照原故事版本')).toHaveAttribute('href', /dataset=previous/);
+});

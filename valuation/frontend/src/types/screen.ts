@@ -1,4 +1,7 @@
 export interface ScreenDataset {
+  grades?: Partial<Record<'A' | 'B' | 'C' | 'D', number>>;
+  story_base?: string;
+  guidance_hashes?: Record<string, string>;
   progress?: {
     latest: string; yield_date: string; maintenance?: string; guidance?: string;
     macro?: string; macro_page?: string; native: Record<string, number>;
@@ -13,7 +16,22 @@ export interface ScreenDataset {
   limitations: string[]; content_hash: string;
 }
 
+interface FinancingStep {
+  value_per_share: number; risk_free: number; pretax_debt_cost: number; wacc: number;
+  terminal_growth: number; terminal_wacc: number; terminal_roic: number;
+  terminal_reinvestment: number; terminal_fcff: number; economic_sha256: string;
+}
+
 export interface ScreenRow {
+  grade?: 'A' | 'B' | 'C' | 'D';
+  renewal?: {
+    original: FinancingStep; updated: FinancingStep; origin: string; debt_explicit: boolean;
+    previous_run: string; rf_delta: number; debt_delta: number; terminal_delta: number; calculation: string;
+  };
+  monitor?: {
+    tasks: string[]; notices: Record<string, string | null>; reasons: string[];
+    cash: number | null; net_shares: number | null; foreign_classes: string[] | null;
+  };
   research?: {
     files: Record<string, string>; scenarios: Record<string, number>;
     date: string; published_at: string; summary: string; counterevidence?: string | null; reasons: string[]; limitations: string[];
