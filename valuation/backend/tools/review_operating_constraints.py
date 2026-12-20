@@ -88,7 +88,8 @@ class Calculation(Record):
     annual_revenue_condition_cny: Decimal | None = None
     next_h1_growth_condition: Decimal | None = None
     total_growth_condition: Decimal | None = None
-    growth_driver: str | None = None
+    growth_driver: str | list[str] | None = None
+    unit_revenue_growth_condition: Decimal | None = Field(default=None, gt=-1)
     other_segments_growth_condition: Decimal | None = None
     condition: str = Field(min_length=1)
 
@@ -130,7 +131,8 @@ def calculate(rule, observations):
         raise ValueError('a threshold statement is not an exact calculation input; supply an explicit condition')
     if rule.kind == 'revenue_mix':
         return revenue_mix(rule, args)
-    if any(v is not None for v in (rule.total_growth_condition, rule.growth_driver, rule.other_segments_growth_condition)):
+    if any(v is not None for v in (rule.total_growth_condition, rule.growth_driver, rule.other_segments_growth_condition,
+                                   rule.unit_revenue_growth_condition)):
         raise ValueError('business growth conditions require a revenue mix')
     first = args[0]
     unit = UNITS[first.source_unit][0]
@@ -246,15 +248,18 @@ def revenue_mix(rule, args):
         raise ValueError('complete partition does not reconcile prior total within displayed rounding')
     condition_values=(rule.total_growth_condition,rule.growth_driver,rule.other_segments_growth_condition)
     requirement=None
-    if any(v is not None for v in condition_values):
+    if rule.unit_revenue_growth_condition is not None or any(v is not None for v in condition_values):
         target,driver,other=condition_values
-        if any(v is None for v in condition_values) or target < -1 or other < -1 or driver not in seen:
+        drivers = driver if isinstance(driver, list) else [driver]
+        if (any(v is None for v in condition_values) or target < -1 or other < -1
+                or not drivers or len(set(drivers)) != len(drivers) or not set(drivers) <= seen):
             raise ValueError('explicit total, other-business growth and existing driver required')
         if not complete:
             requirement=dict(status='unclassified_revenue_requires_explicit_condition',value=None)
         else:
-            value=Decimal(next(r['current_revenue_cny'] for r in rows if r['segment']==driver))
-            if value<=0:
+            amounts = [Decimal(r['current_revenue_cny']) for r in rows if r['segment'] in drivers]
+            value = sum(amounts)
+            if min(amounts) <= 0:
                 raise ValueError('positive driver revenue required')
             # 仅作条件负担反推；不将上期反推区间或余数归入某项业务。
             required=(total*target-(total-value)*other)/value
@@ -264,6 +269,12 @@ def revenue_mix(rule, args):
                 period_start=current.period_start.replace(year=current.period_start.year+1).isoformat(),
                 period_end=current.period_end.replace(year=current.period_end.year+1).isoformat(),
                 boundary='仅下一年同窗条件；半年分部不充当TTM分部，不认证公司增长')
+            unit_growth = rule.unit_revenue_growth_condition
+            if unit_growth is not None:
+                volume = (1+required)/(1+unit_growth)-1 if required >= -1 else None
+                requirement.update(driver_revenue_cny=str(value), unit_revenue_growth=str(unit_growth),
+                    required_sales_volume_growth=str(volume) if volume is not None else None,
+                    volume_boundary='仅适用于同一可加销售量口径；单位收入含组合，不等于同品价格或产能')
     return dict(id=rule.id,status='calculated',meaning='reported_revenue_mix_not_future_growth',unit='CNY',
         period_start=current.period_start.isoformat(),period_end=current.period_end.isoformat(),
         total_current_cny=str(total),total_prior_cny=str(base),observed_total_growth=str(total/base-1),

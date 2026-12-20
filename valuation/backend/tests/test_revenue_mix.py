@@ -118,3 +118,28 @@ def test_mix_in_native_review_keeps_h1_separate_from_annual_or_ttm_forecast(revi
     assert not relation['native_alignment']['condition_matches_forecast']
     assert relation['native_alignment']['first_forecast_window']==dict(period_start='2026-01-01',period_end='2026-12-31')
     assert not relation['native_alignment']['automatic_conversion']
+
+
+def test_volume_requirement_uses_combined_sales_and_multiplicative_growth():
+    options = dict(total_growth_condition='.08', growth_driver=['product/a', 'product/b'],
+                   other_segments_growth_condition='0', unit_revenue_growth_condition='-.10')
+    required = mix(data(), **options)['requirement']
+    assert Decimal(required['required_sales_volume_growth']) == Decimal('.20')
+    assert Decimal(required['driver_revenue_cny']) == 120
+    options['growth_driver'] = 'product/a'
+    options['other_segments_growth_condition'] = '.05'
+    assert Decimal(mix(data(), **options)['requirement']['required_driver_growth']) == Decimal('.10')
+    partial = data()
+    del partial['b'], partial['old-b']
+    assert mix(partial, **options)['requirement']['value'] is None
+    options['other_segments_growth_condition'] = '3'
+    assert mix(data(), **options)['requirement']['required_sales_volume_growth'] is None
+    for driver in ([], ['product/a']*2, ['product/a', 'product/c']):
+        with pytest.raises(ValueError):
+            mix(data(), **(options | dict(growth_driver=driver)))
+    with pytest.raises(ValueError):
+        mix(data(), **(options | dict(unit_revenue_growth_condition='-1')))
+    with pytest.raises(ValueError):
+        mix(data(), unit_revenue_growth_condition='0')
+    with pytest.raises(ValueError):
+        calculate(rule('growth', ['total', 'prior'], unit_revenue_growth_condition='0'), data())
