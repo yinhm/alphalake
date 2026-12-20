@@ -185,3 +185,22 @@ def test_financing_bridge_rejects_unrelated_changes(monkeypatch):
     result['dcf']['fcff_projections'] = [3]
     with pytest.raises(ValueError, match='经营现金流'):
         audit.financing_bridge(*args)
+
+
+def test_review_tasks_preserve_overlaps_and_require_evidence():
+    row = dict(mode='story', admission='review', financial_admission='ready', close_date='2026-12-18', review_flags=[])
+    record = dict(status='rf_sensitivity', triggers=['calculation', 'risk_free'], changed_paths=['discount_factors'])
+    assert audit.review_tasks(row, record) == ['verify_financing', 'verify_capital']
+    record.update(capital_review=dict(status='manual_confirmation_required'), financing=dict(status='conditional_only'))
+    assert audit.review_tasks(row, record) == ['review_financing']
+    record['financing']['status'] = 'preserved_explicit'
+    assert audit.review_tasks(row, record) == ['review_financing']
+    assert audit.review_tasks(row, dict(record, changed_paths=['fcff_projections']))[0] == 'review_story'
+    assert audit.review_tasks(dict(row, review_flags=['capital_release_requires_recoverability_basis']), record)[0] == 'review_story'
+    record['triggers'] += ['guidance', 'model_reference', 'share_basis']
+    assert audit.review_tasks(row, record) == ['review_story', 'verify_reference', 'verify_capital', 'review_financing']
+    assert audit.review_tasks(dict(row, mode='diagnostic'), record) == ['diagnostic']
+    assert audit.review_tasks(dict(row, mode='pending'), record) == ['not_calculated']
+    assert audit.review_tasks(row, dict(record, status='replay_changed'))[0] == 'verify_replay'
+    assert audit.review_tasks(dict(row, admission='outdated', financial_admission='blocked_required_inputs'),
+                              dict(record, status='excluded_outdated', triggers=['new_report'])) == ['verify_inputs', 'review_story']

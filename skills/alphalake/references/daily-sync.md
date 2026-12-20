@@ -138,4 +138,4 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.publish_native_valuati
 
 维护收据在 `derived/daily-maintenance/current.json` 的 run 目录保留 completion.json、guidance-verified.json、macro-final.json，预告及宏观未核单列。按[选股契约](../../../docs/valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。核对范围、近期修订、诊断及报价后加 `--activate` 刷新固定池故事索引，复验当前 API。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。
 
-用户明确要求复验已交付估值时，按[故事持续复核](../../../docs/valuation/valuation-results-page-spec.md#已登记故事的持续复核)执行。常规刷新不自动重估。只有要求核对期后资本时才运行联网的事件检查，保留未知、未观测及有事件三类。复核股本日和报价日各自最近的记录，分开列现金分派、送配股、总股本与流通量变化，以及股类代理或精度冲突；不得凭无事件或股本数值接近开启价差。原条件复现、单利率敏感性和正式研究修订分别报告。需拆解人民币融资传导时加 `--financing`，分别报告债务成本和终值联动，保留公司显式输入，来源不明留待审核。
+用户明确要求复验已交付估值时，按[故事持续复核](../../../docs/valuation/valuation-results-page-spec.md#已登记故事的持续复核)执行。常规刷新不自动重估。只有要求核对期后资本时才运行联网的事件检查，保留未知、未观测及有事件三类。复核股本日和报价日各自最近的记录，分开列现金分派、送配股、总股本与流通量变化，以及股类代理或精度冲突；不得凭无事件或股本数值接近开启价差。原条件复现、单利率敏感性和正式研究修订分别报告。需拆解人民币融资传导时加 `--financing`，分别报告债务成本和终值联动，保留公司显式输入，来源不明留待审核。按 `primary_tasks` 核对完整分母，按逐股 `tasks` 检查并存问题。注明预告覆盖期，融资复核候选不得计为已修订故事。

@@ -329,10 +329,12 @@ def test_story_refresh_distinguishes_input_revision_from_price_or_reference():
     def state(period='2026-09-30', notice='', changes=()):
         return freshness(period, facts, current, notice, '2026-10-30', changes)[0]
     assert state() == 'ready'
-    assert state(notice='2026-10-30') == state(changes=['参考变化']) == 'review'
+    assert state(notice='2026-10-30') == state(changes={'model_reference':'参考变化'}) == 'review'
     assert state('2026-06-30') == 'outdated'
     current['ttm'] = dict(facts, revenues=101)
     assert state() == 'outdated'
+    assert list(freshness(current['period'], facts, current, '2026-10-30', '2026-10-30',
+                     {'risk_free':'参考变化'})[1]) == ['revised_inputs', 'guidance', 'risk_free']
     current['ttm'] = {}
     assert state() == 'review'
 
@@ -354,8 +356,8 @@ def test_new_diagnostic_cannot_fall_back_to_prior_value_or_native(monkeypatch):
                     flags=[], files={}, scenarios={}, stages={}, reference={'id':'test'}, facts={})
     monkeypatch.setattr(story, 'model', model)
     current = dict(name='test', admission='ready', missing_fields=[], value=200, market={}, period='2026-11-01')
-    row = story.build_row(dict(ticker='SHSE:600001'), [old,new], current, '', {})
-    assert row['admission'] == 'diagnostic'
+    row, triggers = story.build_row(dict(ticker='SHSE:600001'), [old,new], current, '', {})
+    assert row['admission'] == 'diagnostic' and not triggers
     assert row['condition_value_cny_per_share'] is row['descriptive_difference_pct'] is None
     assert row['research']['native_value'] == 200 and row['research']['archived_value'] == 100
     assert row['research']['history'][0]['id'] == 'old'

@@ -291,6 +291,34 @@ def capital_review(row, current, item):
                 status='reconcile' if reasons else 'manual_confirmation_required')
 
 
+def review_tasks(row, record):
+    """首项用于互斥计数，其余事项保留，任何分组都不授权采纳。"""
+    if row['mode'] != 'story':
+        return ['diagnostic' if row['mode'] == 'diagnostic' else 'not_calculated']
+    tasks = []
+    status = record['status']
+    changes = set(record['triggers'])
+    if status in ('replay_failed', 'replay_changed', 'sensitivity_rejected'):
+        tasks.append('verify_replay')
+    if row['financial_admission'] != 'ready' or status == 'blocked_inputs' or 'financial_unverified' in changes:
+        tasks.append('verify_inputs')
+    if (row['admission'] == 'outdated' or 'guidance' in changes or row['review_flags']
+            or set(record.get('changed_paths', [])) - {'discount_factors'}):
+        tasks.append('review_story')
+    if changes & {'model_reference', 'reference_release'}:
+        tasks.append('verify_reference')
+    if status == 'rf_sensitivity':
+        financing = record.get('financing', {})
+        if financing.get('status') not in ('conditional_only', 'preserved_explicit'):
+            tasks.append('verify_financing')
+    if ('share_basis' in changes or not row['close_date']
+            or record.get('capital_review', {}).get('status') != 'manual_confirmation_required'):
+        tasks.append('verify_capital')
+    if status == 'rf_sensitivity' and 'verify_financing' not in tasks:
+        tasks.append('review_financing')
+    return tasks or ['manual_confirmation']
+
+
 def audit(events_path=None, financing=False):
     from api.main import app
     from fastapi.testclient import TestClient
@@ -328,15 +356,22 @@ def audit(events_path=None, financing=False):
                     record.update(replay(client, row, meta, financing))
                 except ValueError as exc:
                     record.update(status='replay_failed', reason=str(exc))
+            record.update(name=row['name'], financial_period=row['financial_period'],
+                          financial_admission=row['financial_admission'], missing_fields=row['missing_fields'],
+                          triggers=current[t]['triggers'], review_flags=row['review_flags'])
+            record['tasks'] = review_tasks(row, record)
     checked(registry()['current'] == active and load_dataset(active)[2] == signature
             and file_digest(db) == meta['sqlite_sha256']
             and (not events_path or file_digest(events_path) == event_hash), '核验期间输入切换')
-    return dict(contract='story-maintenance-v3', checked_at=datetime.now(timezone.utc).isoformat(),
+    return dict(contract='story-maintenance-v4', checked_at=datetime.now(timezone.utc).isoformat(),
                 dataset=active, index_sha256=signature, calculation=runtime,
                 sqlite_sha256=meta['sqlite_sha256'], information_as_of=meta['information_as_of'],
                 reference_snapshot=meta['reference_snapshot_id'], risk_free=meta['native_rf'],
                 yield_date=meta['progress']['yield_date'], capital_sha256=event_hash,
                 automatic_adoption=False, price_comparison=False, financing_requested=financing,
+                report_period=meta['report_period'], guidance_period=meta['progress'].get('guidance'),
+                primary_tasks=Counter(r['tasks'][0] for r in rows),
+                all_tasks=Counter(task for r in rows for task in r['tasks']),
                 financing_counts=Counter(r['financing'].get('status', 'unverified') for r in rows if 'financing' in r),
                 capital_effect_companies=Counter(k for r in rows for k in r.get('capital_review', {}).get('effects', {})),
                 capital_reasons=Counter(k for r in rows for k in r.get('capital_review', {}).get('reasons', [])),
@@ -363,6 +398,7 @@ if __name__ == '__main__':
         root.mkdir(parents=True, exist_ok=True)
         target = Path(tempfile.mkdtemp(dir=root, prefix='run-')) / 'audit.json'
         atomic_json(target, result)
-        print(json.dumps(dict(receipt=str(target), counts=result['counts'], capital=result['capital'], financing=result['financing_counts'])))
+        print(json.dumps(dict(receipt=str(target), counts=result['counts'], capital=result['capital'],
+                              financing=result['financing_counts'], primary_tasks=result['primary_tasks'])))
         if result['financing_counts']['rejected'] or any(result['counts'][k] for k in ('replay_failed', 'replay_changed', 'sensitivity_rejected')):
             raise SystemExit(1)

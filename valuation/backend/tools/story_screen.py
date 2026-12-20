@@ -192,27 +192,24 @@ def signals():
 
 
 def freshness(period, facts, current, notice, cutoff, changed):
-    stale, review = [], []
+    stale, review = {}, {}
     if current['period'] > period and current['ttm']:
-        stale.append('已有更新财报')
+        stale['new_report'] = '已有更新财报'
     elif current['period'] != period or not current['ttm']:
-        review.append('当前同口径财务不可核')
+        review['financial_unverified'] = '当前同口径财务不可核'
     else:
         differences = [k for k, v in current['ttm'].items() if facts.get(k) != v]
         if differences:
-            stale.append('同期间输入变化：' + '、'.join(differences))
+            stale['revised_inputs'] = '同期间输入变化：' + '、'.join(differences)
     if facts.get('shares_outstanding') is None or facts.get('shares_outstanding') != current['ttm'].get('shares_outstanding'):
-        review.append('股本变化或未知，未衔接')
+        review['share_basis'] = '股本变化或未知，未衔接'
     if notice and notice >= cutoff:
-        review.append('同日或更新预告 ' + notice)
-    review.extend(changed)
+        review['guidance'] = '同日或更新预告 ' + notice
+    review.update(changed)
     if current['admission'] != 'ready':
-        review.append('当前原生输入未准入')
-    if stale:
-        return 'outdated', stale + review
-    if review:
-        return 'review', review
-    return 'ready', []
+        review['native_blocked'] = '当前原生输入未准入'
+    reasons = {**stale, **review}
+    return ('outdated' if stale else 'review' if review else 'ready'), reasons
 
 
 def build_row(seed, versions, current, notice, meta):
@@ -226,31 +223,31 @@ def build_row(seed, versions, current, notice, meta):
     m = model(report, spec, seed) if report.run_ids else None
     role = m['role'] if m else 'pending'
     status = 'diagnostic' if m else 'not_calculated'
-    reasons = []
+    reasons = {}
     quote = current['market'].get('quote') or {}
     price = float(quote['close']) if quote.get('close') is not None else None
     checked(price is None or (number(price) > 0 and quote['adjustment'] == 'unadjusted'
             and quote['trade_date'] <= meta['information_as_of'][:10]), '行情不合格：' + ticker)
     if role == 'story':
-        changed = []
+        changed = {}
         if releases(m['reference']['releases']) != meta['releases']:
-            changed.append('行业或国家参考来源变化')
+            changed['reference_release'] = '行业或国家参考来源变化'
         if m['risk_free'] != meta['native_rf']:
-            changed.append(f"研究无风险利率 {m['risk_free']:.3%}，当前人民币参考 {meta['native_rf']:.3%}")
+            changed['risk_free'] = f"研究无风险利率 {m['risk_free']:.3%}，当前人民币参考 {meta['native_rf']:.3%}"
         if m['reference']['model_reference_hashes'] != meta['model_reference_hashes']:
-            changed.append('模型参考来源变化')
+            changed['model_reference'] = '模型参考来源变化'
         if m['stages'].get('calculation') != meta['runtime_stages']['calculation']:
-            changed.append('计算版本变化或不可直接比对')
+            changed['calculation'] = '计算版本变化或不可直接比对'
         status, reasons = freshness(period, m['facts'], current, notice,
             report.information_as_of.astimezone(timezone(timedelta(hours=8))).date().isoformat(), changed)
         if status == 'ready' and not price:
-            status, reasons = 'review', ['无合格收盘价']
+            status, reasons = 'review', {'quote': '无合格收盘价'}
         if status == 'ready' and quote['trade_date'] > report.information_as_of.astimezone(timezone(timedelta(hours=8))).date().isoformat():
             status = 'quote_only'
     main = role == 'story' and status != 'outdated'
     value = m['value'] if main else None
     assumptions = m['assumptions'] if main else dict.fromkeys(ASSUMPTIONS)
-    reason = '；'.join(reasons) or (report.summary if spec else seed['reason'])
+    reason = '；'.join(reasons.values()) or (report.summary if spec else seed['reason'])
     # 跨时点价差需要对这份研究与具体报价的资本范围另行核验。
     comparison = 'not_compared' if main else 'not_calculated'
     comparison_reason = '最新收盘仅供参照，未核对期后资本及股类' if main else '无本期故事主估值'
@@ -285,7 +282,7 @@ def build_row(seed, versions, current, notice, meta):
             stages=m['stages'] if m else {}, reference_id=m['reference']['id'] if m else None,
             source_price=m['facts'].get('stock_price_reporting') if m else None,
             archived_value=m['value'] if m and not main else None, native_value=current['value'],
-            notice=notice or None, reasons=reasons, current_period=current['period']))
+            notice=notice or None, reasons=list(reasons.values()), current_period=current['period'])), list(reasons)
 
 
 def native(scope):
@@ -336,7 +333,11 @@ def projection():
     pool = candidates(seed)
     current, meta, receipt = native(ids)
     notices, info = signals()
-    rows = [build_row(seed[t], pool[t], current[t], notices[t], meta) for t in sorted(ids)]
+    rows = []
+    for t in sorted(ids):
+        row, triggers = build_row(seed[t], pool[t], current[t], notices[t], meta)
+        current[t]['triggers'] = triggers
+        rows.append(row)
     counts = Counter(r['admission'] for r in rows)
     progress = dict(info, native=Counter(r['financial_admission'] for r in rows),
         roles=Counter(r['mode'] for r in rows), research_periods=Counter(r['financial_period'] for r in rows),
