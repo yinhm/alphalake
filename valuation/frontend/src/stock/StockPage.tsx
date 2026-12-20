@@ -10,7 +10,7 @@ import './stock.css';
 
 const COLORS = ['#24558c', '#118477', '#b56a27', '#80649a'];
 const BASIS: Record<string, string> = { quarter: '单季', ytd: '年初累计', ttm: '滚动一年', annual: '年度', instant: '期末余额' };
-const STATE: Record<string, string> = { available: '有标准数据', partial: '部分缺项', missing_source: '暂无标准数据', blocked_security_identity: '证券身份待核验' };
+const STATE: Record<string, string> = { available: '有标准数据', partial: '部分缺项', missing_source: '暂无核心数据', blocked_security_identity: '证券身份待核验' };
 const CARDS = ['revenue', 'net_income_parent', 'adjusted_net_income', 'operating_cash_flow', 'gross_margin', 'operating_margin', 'research_expense_ratio', 'asset_liability_ratio'];
 
 function number(value: unknown): number | null {

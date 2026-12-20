@@ -200,3 +200,23 @@ def test_changed_units_and_scope_reject_before_publish(publication,tmp_path):
     with pytest.raises(ValueError,match='单位'):
         build(directory,tmp_path/'invalid.sqlite',scope,{},'2026-10-20T00:00:00Z',date(2026,9,30))
     assert pages.detail('SZSE:300866')['release']['release_id']==release['release_id']
+
+
+def test_status_uses_latest_projected_core_not_source(tmp_path):
+    folder = tmp_path/'inputs'
+    scope = export_fixture(folder)
+    companies = folder/'companies.jsonl'
+    companies.write_text(''.join(json.dumps(dict(json.loads(line), financial_status='available'))+'\n'
+                                 for line in companies.read_text().splitlines()))
+    records = folder/'records.jsonl'
+    rows = [json.loads(line) for line in records.read_text().splitlines()]
+    for r in rows:
+        if r['period'] == '2026-06-30':
+            r.update(revenue_cumulative='0' if r['instrument_id'] == 1 else None,
+                     net_income_parent_ytd=None, total_assets=None)
+    records.write_text(''.join(json.dumps(r)+'\n' for r in rows))
+    path = tmp_path/'snapshot.sqlite'
+    build(folder,path,scope,{},'2026-10-20T00:00:00Z',date(2026,9,30))
+    with sqlite3.connect(path) as db:
+        assert db.execute('SELECT financial_status FROM stock_company ORDER BY instrument_id').fetchall() == [
+            ('partial',), ('missing_source',), ('missing_source',)]

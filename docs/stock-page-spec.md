@@ -356,3 +356,7 @@ journalctl -u alphalake-stock-publish.service --no-pager -n 30
 覆盖审计中的零／非零／缺项合计为该报告期已有本地源记录数；整期无记录另由完整证券目录保留，不能把该表当作所有上市期间齐全率。`available`只表示核心原值存在，不代表全部指标齐全、已逐公司PDF核验或估值可计算。
 
 真实网页性能入口为`node valuation/frontend/scripts/stock-performance.mjs`，默认读取既有8080及安克回归页；可显式设`ALPHALAKE_WEB_URL`、`ALPHALAKE_STOCK_TICKER`、`ALPHALAKE_WORKSPACE`。同样在独立1GiB服务运行，输出到`derived/stock/`，不进入默认单元测试；记录5次空HTTP缓存、10Mbps／100ms及CPU4倍限速的结果，并另测慢网、移动端和研究页按需加载。`desktop_target_met`单独报告目标，完成测量不等于所有性能目标都通过。
+
+### 最新期可读性
+
+列表和详情同时读取投影中的公司状态。按最新记录的累计营业收入、累计归母净利润和期末总资产三项统计，三项全有为有标准数据，仅部分有为部分缺项，均无或没有记录为缺核心值，零算有值。其他列仍逐项可读；证券身份隔离优先。来源记录状态不能替代这三项检查，逐格状态仍解释未物化、冲突及缺组成。

@@ -395,3 +395,7 @@ git show <提交> -- valuation/backend/engine
 沿用[既有方法及来源](default-assumptions.md)和达摩达兰[增长企业价值驱动](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/littlebook/growthvaluedrivers.htm)中的增长与资本需求关系。用选定行业存量倍率代理新增投入效率是本地条件，不能证明公司实际边际效率。安克创新 2026Q3 快照刻意切换至 Auto & Truck 作反例，编辑路径原为 252.287774 元/股，修复后与直接新建同为 202.472109 元/股。这不是对该公司行业归属或估值的建议。
 
 回归见 `test_native_input_gates.py`、`summary.spec.ts` 和 `check-knowledge.cjs`，覆盖新建与编辑一致性、用户覆盖、拒绝后状态、增长继承和逐年路径。
+
+## E48 季度滚动保留当前行情（2026-12-20）
+
+`ea70847` 修正 LTM 取数错误。原先 CIQ 已有 current 报价仍可能被空季度覆盖；现行首行市场槽独立于季度财务余额，旧 Ginzu 输入工具也不再将账面债务装作市场债务。沿用[达摩达兰资本成本资料](https://pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/wacc.html)的市场权重定义，首行槽位是本地契约。没有调整折现公式或权重政策。合成 CIQ 回归中现价10、市值1000、市场债务0保留，季度账面债务66；无当前行情时三者为空。见 `test_ciq_contract.py`、`engine/test_prepared_ttm.py`。显式 prepared TTM 计算路径不变。

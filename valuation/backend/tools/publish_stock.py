@@ -180,12 +180,10 @@ def build(directory, output, scope, financial, information_as_of, upper_period, 
             raw = companies[instrument]
             period = latest.get(instrument, {})
             quote = raw.get('quote') or {}
-            if raw.get('financial_status'):
-                status = raw['financial_status']
-            elif not period:
-                status = 'missing_source'
-            else:
-                status = 'available' if all(period.get(f) is not None for f in ('revenue_cumulative','net_income_parent_ytd','total_assets')) else 'partial'
+            core = sum(period.get(f) is not None for f in ('revenue_cumulative','net_income_parent_ytd','total_assets'))
+            status = ('missing_source','partial','partial','available')[core]
+            if raw.get('financial_status') == 'blocked_security_identity':
+                status = 'blocked_security_identity'
             share_period = next((r for r in conn.execute('SELECT report_period,total_shares FROM stock_financials WHERE ticker=? AND total_shares IS NOT NULL ORDER BY report_period DESC LIMIT 1',(identity['ticker'],))), None)
             row = (identity['ticker'],instrument,identity['name'],memberships.get(instrument),
                 int(financial.get(identity['ticker'],False)),raw.get('source_identity_status','active'),
