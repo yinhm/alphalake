@@ -214,3 +214,16 @@ def test_actual_xlsx_upload_success_or_422_without_creating_failed_sessions(tmp_
     else:
         assert response.status_code == 422, response.text
         assert not list_sessions()
+
+
+@pytest.mark.parametrize('k', [0, 2])
+def test_current_quotes_are_independent_of_period_rows(k):
+    data = sample()
+    data['annual'][0].update(stock_price=999, mv_debt=123)
+    data['quarterly'][0].update(stock_price=888, mv_equity=888, bv_debt=66)
+    for current in (dict(data['current'], mv_debt=0), {}):
+        mapped = map_ciq_financials(**dict(data, current=current))
+        ltm = compute_ltm_financials(mapped['raw_financials'][0], mapped['quarterly_financials'], k)
+        assert ltm.bv_debt == (66 if k else 0)
+        for key in ('stock_price', 'stock_price_reporting', 'mv_equity', 'mv_debt'):
+            assert getattr(ltm, key) == current.get(key)

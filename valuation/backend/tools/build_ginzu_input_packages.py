@@ -259,7 +259,7 @@ def extract_data_for_ticker(
             bv_equity=data.get("bv_equity"),
             bv_debt=data.get("bv_debt"),
             mv_equity=current.get("mv_equity") if yr_off == 0 else None,
-            mv_debt=data.get("bv_debt"),
+            mv_debt=current.get("mv_debt") if yr_off == 0 else None,
             shares_outstanding=data.get("shares_outstanding"),
             stock_price=current.get("stock_price") if yr_off == 0 else None,
             cross_holdings=data.get("cross_holdings"),

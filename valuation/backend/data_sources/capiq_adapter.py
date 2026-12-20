@@ -271,9 +271,8 @@ def map_ciq_financials(annual, quarterly, current, dates) -> dict:
             ciq_number(data, 'revenues', required=True)
             ciq_number(data, 'ebit', required=True)
             # Current market data does not replace annual operating observations.
-            for field in ('mv_equity', 'stock_price', 'stock_price_reporting', 'mv_debt'):
-                if ciq_number(current, field) is not None:
-                    data[field] = current[field]
+            for field in ('mv_equity', 'mv_equity_listing', 'stock_price', 'stock_price_reporting', 'mv_debt'):
+                data[field] = ciq_number(current, field)
         if revenues is not None and ebit is not None:
             raw.append(RawFinancials(fiscal_year=ciq_date(annual_dates[str(offset)]).year,
                 **{key: ciq_number(data, key) for key in RawFinancials.model_fields if key != 'fiscal_year'}))
