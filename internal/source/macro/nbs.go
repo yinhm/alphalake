@@ -177,7 +177,7 @@ func nbsGDP(b *builder, d Document, year, month int) error {
 func nbsPrices(b *builder, d Document, key string, year, month int) error {
 	labels := map[string][2]string{}
 	if key == "cpi" {
-		labels = map[string][2]string{"居民消费价格": {"cpi", "居民消费价格"}, "其中：食品": {"cpi_food", "食品消费价格"}, "非食品": {"cpi_nonfood", "非食品消费价格"}, "服务": {"cpi_services", "服务消费价格"}}
+		labels = map[string][2]string{"居民消费价格": {"cpi", "居民消费价格"}, "其中：食品": {"cpi_food", "食品消费价格"}, "非食品": {"cpi_nonfood", "非食品消费价格"}, "服务": {"cpi_services", "服务消费价格"}, "其中：不包括食品和能源": {"cpi_core", "核心居民消费价格"}}
 	} else {
 		labels = map[string][2]string{"一、工业生产者出厂价格": {"ppi", "工业生产者出厂价格"}, "二、工业生产者购进价格": {"ppi_input", "工业生产者购进价格"}, "生产资料": {"ppi_production_materials", "生产资料出厂价格"}, "原材料": {"ppi_raw_materials", "原材料出厂价格"}}
 	}
@@ -213,7 +213,7 @@ func nbsPrices(b *builder, d Document, key string, year, month int) error {
 }
 
 func nbsPMI(b *builder, d Document) error {
-	for _, t := range d.Tables {
+	for ti, t := range d.Tables {
 		var keys, names []string
 		switch {
 		case headerContains(t, "PMI", "生产", "新订单"):
@@ -231,6 +231,9 @@ func nbsPMI(b *builder, d Document) error {
 		default:
 			continue
 		}
+		if !strings.HasSuffix(d.Leads[ti], "（经季节调整）") {
+			return fmt.Errorf("PMI seasonal adjustment heading changed")
+		}
 		if !headerContains(t, "单位：%") {
 			return fmt.Errorf("PMI diffusion index scale header changed")
 		}
@@ -242,7 +245,7 @@ func nbsPMI(b *builder, d Document) error {
 			year, _ := strconv.Atoi(m[1])
 			month, _ := strconv.Atoi(m[2])
 			for i, key := range keys {
-				b.add("pmi_"+key, names[i], "month", "diffusion_index_percent_scale", "not_applicable", "provider_unspecified", "扩散指数，以50为较上月变化的分界，单位指数点；不是增长率或概率，配送时间有不同经济方向。", year, month, b.cell(row, i+1))
+				b.add("pmi_"+key, names[i], "month", "diffusion_index_percent_scale", "not_applicable", "seasonally_adjusted", "扩散指数，以50为较上月变化的分界，单位指数点；不是增长率或概率，配送时间有不同经济方向。", year, month, b.cell(row, i+1))
 			}
 		}
 	}

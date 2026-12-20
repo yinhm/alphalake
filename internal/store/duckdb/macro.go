@@ -44,6 +44,16 @@ func PublishMacroData(ctx context.Context, db *sql.DB, runID, artifactID int64, 
 	defer p.tx.Rollback()
 	series, _ := json.Marshal(s.Series)
 	observations, _ := json.Marshal(s.Observations)
+	// The reviewed NBS PMI heading applies to these series across releases.
+	// Keep the old release, parser version and observations intact.
+	if s.Dataset == "macro_pmi_v1" && s.Source == "nbs" && !p.existing {
+		if _, err = p.tx.ExecContext(ctx, "WITH incoming AS ("+macroSeriesInput()+`) UPDATE macro.series AS old SET seasonal_adjustment='seasonally_adjusted'
+          FROM incoming WHERE old.series_code=incoming.series_code AND old.dataset='macro_pmi_v1' AND old.source='nbs'
+          AND starts_with(old.series_code,'cn_pmi_') AND old.seasonal_adjustment='provider_unspecified'
+          AND incoming.seasonal_adjustment='seasonally_adjusted'`, string(series)); err != nil {
+			return 0, false, err
+		}
+	}
 	predicates := []string{}
 	for _, column := range macroSeriesColumns[1:] {
 		predicates = append(predicates, "old."+column+" IS DISTINCT FROM incoming."+column)

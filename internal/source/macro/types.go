@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const ParserVersion = "official-macro-tables-v1"
+const ParserVersion = "official-macro-tables-v2"
 
 //go:embed html.go types.go nbs.go pbc.go mof.go catalogue.go
 var implementation embed.FS

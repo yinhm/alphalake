@@ -67,6 +67,9 @@ func TestOfficialMacroPublicationFixtures(t *testing.T) {
 		{"gdp", "cn_gdp_nominal", "2026-09-30", "37536700000000.000000000000"},
 		{"gdp", "cn_gdp_real_yoy", "2026-09-30", "0.045000000000"},
 		{"gdp", "cn_gdp_real_qoq_sa", "2021-03-31", "0.000000000000"},
+		{"cpi", "cn_cpi_core_yoy", "2026-09-30", "0.010000000000"},
+		{"cpi", "cn_cpi_core_mom", "2026-09-30", "0.000000000000"},
+		{"cpi", "cn_cpi_core_ytd_yoy", "2026-09-30", "0.011000000000"},
 		{"cpi", "cn_cpi_yoy", "2026-09-30", "0.009000000000"},
 		{"ppi", "cn_ppi_yoy", "2026-09-30", "0.050000000000"},
 		{"pmi", "cn_pmi_manufacturing", "2025-09-30", "49.800000000000"},
@@ -204,4 +207,25 @@ func TestFinancialReportSeparatesBankLoansFromSocialFinancing(t *testing.T) {
 		}
 	}
 	t.Fatal("missing bank loan growth")
+}
+
+func TestMacroTableEvidence(t *testing.T) {
+	for _, key := range []string{"pmi", "cpi"} {
+		d, err := document(fixtureRaw(t, key), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if key == "pmi" {
+			d.Leads[0] = "表1（未经季节调整）"
+			if err = nbsPMI(&builder{}, d); err == nil {
+				t.Fatal("PMI heading not checked")
+			}
+		} else {
+			d.Text += "扣除食品和能源价格的核心CPI同比上涨9.9%"
+			b := &builder{series: map[string]Series{}, rows: map[string]Observation{}}
+			if err = nbsPrices(b, d, key, 2026, 9); err == nil && b.err == nil {
+				t.Fatal("core CPI conflict silently accepted")
+			}
+		}
+	}
 }
