@@ -60,3 +60,25 @@ func TestCapitalHistoryCopyKeepsSourceAndRejectsOverwrite(t *testing.T) {
 		t.Fatal("source overwrite accepted")
 	}
 }
+
+func TestKeepSmallerHistoryCopy(t *testing.T) {
+	dir := t.TempDir()
+	original, compact := filepath.Join(dir, "original"), filepath.Join(dir, "copy")
+	for _, test := range []struct{ copy, want string }{{"longer", "old"}, {"new", "old"}, {"ok", "ok"}} {
+		if err := os.WriteFile(original, []byte("old"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(compact, []byte(test.copy), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := keepSmallerHistoryCopy(original, compact); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(original); err != nil || string(data) != test.want {
+			t.Fatal(string(data), err)
+		}
+		if _, err := os.Stat(compact); !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+}

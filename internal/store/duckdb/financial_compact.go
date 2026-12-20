@@ -24,7 +24,8 @@ func CompactFinancialCopy(ctx context.Context, source, target string) error {
 	if err != nil {
 		return err
 	}
-	if _, err = db.ExecContext(ctx, `ATTACH `+duckdbStringLiteral(path)+` AS compacted; COPY FROM DATABASE alphalake TO compacted (SCHEMA)`); err != nil {
+	// Bound per-column pinned buffers when copying hundreds of financial columns.
+	if _, err = db.ExecContext(ctx, `ATTACH `+duckdbStringLiteral(path)+` AS compacted (BLOCK_SIZE 65536); COPY FROM DATABASE alphalake TO compacted (SCHEMA)`); err != nil {
 		return err
 	}
 	rows, err := db.QueryContext(ctx, `SELECT schema_name,table_name FROM duckdb_tables() WHERE database_name='alphalake' AND NOT internal ORDER BY schema_name,table_name`)

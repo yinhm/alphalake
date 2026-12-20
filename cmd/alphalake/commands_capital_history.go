@@ -77,9 +77,25 @@ func runFinancialHistory(ctx context.Context, args []string) error {
 	if err = store.CompactFinancialCopy(ctx, args[1], compact); err != nil {
 		return err
 	}
-	if err = os.Rename(compact, args[1]); err != nil {
+	if err = keepSmallerHistoryCopy(args[1], compact); err != nil {
 		return err
 	}
 	fmt.Printf("unpublished financial history candidate: %s source_sha256=%s run=%d inserted=%d updated=%d removed=%d rejected=%d; existing filing links retained; compare before publication\n", args[1], hex.EncodeToString(hash.Sum(nil)), run, result.Inserted, result.Updated, result.Removed, result.Rejected)
 	return nil
+}
+
+func keepSmallerHistoryCopy(original, compact string) error {
+	before, err := os.Stat(original)
+	if err != nil {
+		return err
+	}
+	after, err := os.Stat(compact)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "history bytes before=%d compact=%d\n", before.Size(), after.Size())
+	if after.Size() >= before.Size() {
+		return os.Remove(compact)
+	}
+	return os.Rename(compact, original)
 }
