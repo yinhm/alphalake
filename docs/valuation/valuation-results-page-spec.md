@@ -247,3 +247,22 @@ GET /api/valuation-results/{dataset_id}?q=&admission=&industry=&flag=&comparison
 实施修改范围为新摘要工具及读取模块、只读API、前端结果页／导航／类型／客户端、相应默认回归与本spec；不需要调整计算台账中的任何估值公式。实现后同步[研究交付](../guides/research-delivery.md)和[项目状态](../implementation-status.md)，并在估值Skill中补“查询已发布结果表”的入口，不把只读展示变成自动重算。
 
 首版不做收藏、用户表达式／自编策略、综合推荐分数、自动故事胜出者、实时行情或新模型。先交付可搜索、可设数值范围、可排序、含清晰口径与原报告链接的选股表。
+
+## 已登记故事的持续复核
+
+`tools.story_maintenance` 只读复核当前固定池。它重新构造故事索引并核对登记、证据哈希、证券、TTM、条件、参考及计算版本。索引或发布版本不一致时先定位差异，不能跨版本拼接。诊断、过期、待补和未准入仍保留行，不调用原生默认补位。
+
+- 对可核对的主条件，以原请求调用隔离的原生 API，核对经济输入、各模块、年度现金流和终值。与原结果不符时列差异模块，停止该股的利率分析。计算代码摘要不同本身不证明数值变化。重放成功只证明原条件在当前可用参考下可复现。
+- 原结果复现后，若人民币无风险利率不同，另做单输入敏感性。只改请求中的无风险利率，记录初始和终值 WACC、终值增长、ROIC、显式期及终值现值、每股变化。显式债务成本和终值覆盖原样保留，派生项按原生分支联动，不能称为完整市场 WACC 更新。未修改公司故事，不授予新估值或价差资格。
+- `audit-capital-events` 复用[TDX 公司行动解析](../decisions/002-gbbq-and-adjustment-segments.md)，只读取已指定沪深证券。按股本日之后至报价日（含）列出返回事件，保留实际查询时间。空响应、数量不符、串股、缺日期及失败保持未知。股本变动可能只涉及流通结构，不能逐条认作摊薄。未观测到事件也不能证明资本完整，后取得数据不能冒充原时点已知。此检查不更新主库或复权区间，正式发布仍受原比较证据契约约束。
+
+在[隔离服务](../guides/fundamental-memory-20260919.md)中串行执行，使用新收据目录。仅核对原条件时最后一行省略 `--events` 即可，前两行也无需执行。
+
+```bash
+export PYTHONPATH=valuation/backend
+.venv/bin/python -m tools.story_maintenance --windows > "$ALPHALAKE_RECEIPTS/windows.json"
+go run ./cmd/audit-capital-events < "$ALPHALAKE_RECEIPTS/windows.json" > "$ALPHALAKE_RECEIPTS/events.jsonl"
+.venv/bin/python -m tools.story_maintenance --events "$ALPHALAKE_RECEIPTS/events.jsonl"
+```
+
+逐股事件查询可能失败，核对整份收据的证券范围、日期、未知项和原因。审阅结果位于 `workspace/derived/story-maintenance/run-*/audit.json`，保存输入引用、原 run ID、当前计算签名和事件文件摘要。原条件重放失败或经济结果变化时命令非零退出，先查逐股原因。收据不发布到研究平台，不覆盖旧故事。

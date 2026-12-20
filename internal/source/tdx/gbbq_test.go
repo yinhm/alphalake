@@ -20,7 +20,7 @@ func (f *fakeGBBQClient) GetGbbq(code string) (*protocol.GbbqResp, error) {
 
 func TestFetchCorporateActionsNormalizesGBBQ(t *testing.T) {
 	day := time.Date(2026, 6, 30, 15, 0, 0, 0, time.Local)
-	fake := &fakeGBBQClient{resp: &protocol.GbbqResp{List: []*protocol.Gbbq{
+	fake := &fakeGBBQClient{resp: &protocol.GbbqResp{Count: 2, List: []*protocol.Gbbq{
 		{Code: "sh600519", Time: day, Category: 1, C1: 10.5, C2: 0, C3: 2, C4: 0},
 		{Code: "sh600519", Time: day.AddDate(0, 1, 0), Category: 5, C3: 123456789, C4: 200000000},
 	}}}
@@ -43,5 +43,28 @@ func TestFetchCorporateActionsNormalizesGBBQ(t *testing.T) {
 	}
 	if observations[1].ShareCapital == nil || observations[1].ShareCapital.TotalShares != 200000000 {
 		t.Fatalf("share capital = %#v", observations[1].ShareCapital)
+	}
+}
+
+func TestGBBQRejectsIncompleteOrMismatchedHistory(t *testing.T) {
+	valid := &protocol.Gbbq{Code: "sh600519", Time: time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), Category: 1}
+	wrong := *valid
+	wrong.Code = "sz000001"
+	for _, resp := range []*protocol.GbbqResp{
+		nil, {Count: 2, List: []*protocol.Gbbq{valid}},
+		{Count: 2, List: []*protocol.Gbbq{valid, nil}},
+		{Count: 2, List: []*protocol.Gbbq{valid, &wrong}},
+	} {
+		rows, err := fetchCorporateActions(context.Background(), &fakeGBBQClient{resp: resp}, valid.Code)
+		if err == nil || len(rows) != 0 {
+			t.Fatalf("accepted incomplete snapshot: %+v", resp)
+		}
+	}
+}
+
+func TestExplicitEmptyGBBQResponseRemainsDistinctFromNil(t *testing.T) {
+	rows, err := fetchCorporateActions(context.Background(), &fakeGBBQClient{resp: &protocol.GbbqResp{}}, "sh600519")
+	if err != nil || rows == nil || len(rows) != 0 {
+		t.Fatalf("rows=%v error=%v", rows, err)
 	}
 }

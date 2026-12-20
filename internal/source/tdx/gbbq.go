@@ -35,8 +35,8 @@ func fetchCorporateActions(ctx context.Context, c gbbqClient, symbol string) ([]
 	if err != nil {
 		return nil, fmt.Errorf("fetch TDX GBBQ for %s: %w", key.ProviderSymbol, err)
 	}
-	if resp == nil {
-		return nil, nil
+	if resp == nil || len(resp.List) != int(resp.Count) {
+		return nil, fmt.Errorf("empty or incomplete GBBQ response for %s", key.ProviderSymbol)
 	}
 
 	observations := make([]domain.CorporateActionObservation, 0, len(resp.List))
@@ -44,8 +44,8 @@ func fetchCorporateActions(ctx context.Context, c gbbqClient, symbol string) ([]
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if event == nil {
-			continue
+		if event == nil || event.Code != key.ProviderSymbol {
+			return nil, fmt.Errorf("invalid GBBQ record identity for %s", key.ProviderSymbol)
 		}
 		observation, err := GBBQObservation(
 			key.ProviderSymbol,

@@ -322,7 +322,7 @@ def native(scope):
     return rows, metadata, digest
 
 
-def build(activate=False):
+def projection():
     pointer = workspace_path('derived','coverage-universe','current.json')
     universe, signature = read_json(pointer)
     scope, digest = registered_json(read_report(universe['research_id']), 'scope')
@@ -356,5 +356,9 @@ def build(activate=False):
     checked(file_digest(pointer)==signature and file_digest(workspace_path('derived','system-delivery',
             'valuation.sqlite.delivery.json'))==receipt, '构建期间发布版本变化')
     checked(file_digest(workspace_path('valuation.sqlite'))==meta['sqlite_sha256'], '原生数据已切换')
-    return publish_projection(dict(contract=CONTRACT, dataset=dataset, rows=rows, universe_count=len(rows),
-        admission_counts=counts, review_flag_counts=Counter(f for r in rows for f in r['review_flags']), issues=[]), activate)
+    return dict(contract=CONTRACT, dataset=dataset, rows=rows, universe_count=len(rows),
+        admission_counts=counts, review_flag_counts=Counter(f for r in rows for f in r['review_flags']), issues=[])
+
+
+def build(activate=False):
+    return publish_projection(projection(), activate)
