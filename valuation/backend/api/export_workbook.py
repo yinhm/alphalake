@@ -92,6 +92,17 @@ def _section_title(ws, row, title, num_cols=6):
 
 # ── Sheet Writers ─────────────────────────────────────────────
 
+def _growth_stage(va):
+    if va.annual_forecast is not None:
+        return "Annual path (scalar unused)"
+    if va.projection_years == 1:
+        return "Year 1 only"
+    if va.high_growth_years == 1:
+        return "Transition Anchor"
+    end = min(va.high_growth_years, va.projection_years)
+    return "Year 2" if end == 2 else f"Years 2-{end}"
+
+
 def _write_input_sheet(wb: openpyxl.Workbook, inp: CompanyValuationInput, report: ValuationReport) -> dict:
     """Sheet 1: Input Sheet — mirrors frontend InputSheet.tsx.
 
@@ -194,13 +205,12 @@ def _write_input_sheet(wb: openpyxl.Workbook, inp: CompanyValuationInput, report
     # Row 34: Section 5 Value Drivers
     _section_title(ws, 34, "5. Value Drivers", 4)
     _cell(ws, 35, 1, "Revenue Growth - Next Year", font=BOLD_FONT)
-    _cell(ws, 35, 2, va.revenue_growth_next_year, fill=GREEN_FILL, fmt=PCT_FMT)
     _cell(ws, 35, 2, report.dcf.forecast_parameters["revenue_growth_next_year"].value, fill=GREEN_FILL, fmt=PCT_FMT)
     pos["growth_yr1"] = "B35"
     _cell(ws, 36, 1, "Operating Margin - Next Year", font=BOLD_FONT)
     _cell(ws, 36, 2, report.dcf.forecast_parameters["operating_margin_next_year"].value, fill=GREEN_FILL, fmt=PCT_FMT)
     pos["op_margin_current"] = "B36"
-    _cell(ws, 37, 1, "Revenue Growth - Transition Anchor" if va.high_growth_years == 1 else f"Revenue Growth - Years 2-{va.high_growth_years}", font=BOLD_FONT)
+    _cell(ws, 37, 1, f"Revenue Growth - {_growth_stage(va)}", font=BOLD_FONT)
     _cell(ws, 37, 2, report.dcf.forecast_parameters["revenue_growth_years_2_5"].value, fill=GREEN_FILL, fmt=PCT_FMT)
     pos["growth_yr2_5"] = "B37"
     _cell(ws, 38, 1, "Target Pre-tax Operating Margin", font=BOLD_FONT)
@@ -280,8 +290,8 @@ def _write_answer_keys(wb: openpyxl.Workbook, inp: CompanyValuationInput, report
             ("Shares Outstanding", fin0.shares_outstanding if fin0 else None, NUM_FMT),
         ]),
         ("Key Assumptions", GREEN_FILL, [
-            ("Revenue Growth (Yr 1)", va.revenue_growth_next_year, PCT_FMT),
-            ("Revenue Growth (transition anchor / initial stage)", va.revenue_growth_years_2_5, PCT_FMT),
+            ("Revenue Growth (Yr 1)", report.dcf.forecast_parameters["revenue_growth_next_year"].value, PCT_FMT),
+            (f"Revenue Growth ({_growth_stage(va)})", report.dcf.forecast_parameters["revenue_growth_years_2_5"].value, PCT_FMT),
             ("Target Operating Margin", va.target_operating_margin, PCT_FMT),
             ("Convergence Year", va.margin_convergence_year, None),
             ("Risk-free Rate", macro.risk_free_rate, PCT_FMT),
@@ -478,8 +488,8 @@ def _write_valuation_picture(wb: openpyxl.Workbook, inp: CompanyValuationInput, 
     row += 1
     for col, label, val, fill, fmt in [
         (1, "Current revenues", base_rev, BLUE_FILL, NUM_FMT),
-        (3, "Growth yr 1", va.revenue_growth_next_year, GREEN_FILL, PCT_FMT),
-        (5, "Growth yrs 2-5", va.revenue_growth_years_2_5, GREEN_FILL, PCT_FMT),
+        (3, "Growth yr 1", report.dcf.forecast_parameters["revenue_growth_next_year"].value, GREEN_FILL, PCT_FMT),
+        (5, f"Growth: {_growth_stage(va)}", report.dcf.forecast_parameters["revenue_growth_years_2_5"].value, GREEN_FILL, PCT_FMT),
         (7, "Terminal revenues", term_rev, GRAY_FILL, NUM_FMT),
     ]:
         _cell(ws, row, col, label, font=BOLD_FONT)
@@ -556,8 +566,8 @@ def _write_stories_to_numbers(wb: openpyxl.Workbook, inp: CompanyValuationInput,
     row += 1
 
     stories = [
-        ("How fast will the company grow revenues?", "Revenue growth (next year)", "revenue_growth_next_year", va.revenue_growth_next_year, "User Input", PCT_FMT, GREEN_FILL),
-        ("How fast will it grow after year 1?", "Revenue growth (transition anchor / initial stage)", "revenue_growth_years_2_5", va.revenue_growth_years_2_5, "User Input", PCT_FMT, GREEN_FILL),
+        ("How fast will the company grow revenues?", "Revenue growth (next year)", "revenue_growth_next_year", report.dcf.forecast_parameters["revenue_growth_next_year"].value, report.dcf.forecast_parameters["revenue_growth_next_year"].source, PCT_FMT, GREEN_FILL),
+        ("How fast will it grow after year 1?", f"Revenue growth ({_growth_stage(va)})", "revenue_growth_years_2_5", report.dcf.forecast_parameters["revenue_growth_years_2_5"].value, report.dcf.forecast_parameters["revenue_growth_years_2_5"].source, PCT_FMT, GREEN_FILL),
         ("How profitable at maturity?", "Target pre-tax operating margin", "target_operating_margin", va.target_operating_margin, "User Input", PCT_FMT, GREEN_FILL),
         ("How long to reach target margin?", "Year of convergence", "margin_convergence_year", va.margin_convergence_year, "User Input", None, GREEN_FILL),
         ("How efficiently reinvest?", "Sales/Capital (initial stage)", "sales_to_capital_high", None if va.annual_net_reinvestment is not None else va.sales_to_capital_high, "Not consumed: explicit total budget" if va.annual_net_reinvestment is not None else "Calculated", DEC_FMT, GRAY_FILL),
@@ -607,10 +617,10 @@ def _write_diagnostics(wb: openpyxl.Workbook, inp: CompanyValuationInput, report
     _cell(ws, row, 2, recent_growth, fill=GRAY_FILL, fmt=PCT_FMT)
     row += 1
     _cell(ws, row, 1, "Forecast - Year 1 growth", font=BOLD_FONT)
-    _cell(ws, row, 2, va.revenue_growth_next_year, fill=GREEN_FILL, fmt=PCT_FMT)
+    _cell(ws, row, 2, report.dcf.forecast_parameters["revenue_growth_next_year"].value, fill=GREEN_FILL, fmt=PCT_FMT)
     row += 1
-    _cell(ws, row, 1, "Forecast - Transition anchor / initial stage growth", font=BOLD_FONT)
-    _cell(ws, row, 2, va.revenue_growth_years_2_5, fill=GREEN_FILL, fmt=PCT_FMT)
+    _cell(ws, row, 1, f"Forecast - {_growth_stage(va)} growth", font=BOLD_FONT)
+    _cell(ws, row, 2, report.dcf.forecast_parameters["revenue_growth_years_2_5"].value, fill=GREEN_FILL, fmt=PCT_FMT)
     row += 2
 
     # Step 2: Dollar Revenues

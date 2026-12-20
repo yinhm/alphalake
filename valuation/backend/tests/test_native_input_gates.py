@@ -422,3 +422,64 @@ def test_database_product_scope_precedes_dcf_and_keeps_financial_readiness(monke
         store = _get_damodaran_store()
         store.lookup_industry = lambda *a, **kw: IndustryData(industry_name='Brokerage & Investment Banking', beta_u=1)
         assert client.post('/api/valuation/from-database', json=dict(ticker='TEST', risk_free_rate=.04)).status_code == 422
+
+
+def test_database_industry_patch_matches_creation_and_respects_explicit_capital(monkeypatch):
+    from contextlib import nullcontext
+    from fastapi.testclient import TestClient
+    from api.main import app
+    from api import routes
+
+    record = sample(monkeypatch)
+    record["financials_annual"].append(dict(fy_offset=1, revenues=800, ebit=100))
+    monkeypatch.setattr(db, 'get_connection', nullcontext)
+    store = routes._get_damodaran_store()
+    ratios = {'Synthetic': 4, 'Power': 1.5, 'Banks (Regional)': .3}
+    store.lookup_industry = lambda name, region: IndustryData(
+        industry_name=name, region=region, beta_u=.7, cost_of_debt_pretax=.045,
+        sales_to_capital=ratios[name])
+    industry = 'industry_data.industry_name'
+    high = 'valuation_assumptions.sales_to_capital_high'
+    stable = 'valuation_assumptions.sales_to_capital_stable'
+    with TestClient(app) as client:
+        def create(name):
+            return client.post('/api/valuation/from-database', json={'ticker':'TEST', 'industry_override':name})
+        first = create('Synthetic').json()
+        url = '/api/valuation/' + first['id']
+        def change(values):
+            return client.patch(url, json={'overrides':values})
+        direct = create('Power').json()
+        edited = change({industry:'Power'}).json()
+        assert edited['final'] == direct['final']
+        for field in (high, stable):
+            assert edited['source_metadata'][field] == direct['source_metadata'][field]
+        assert create('Banks (Regional)').status_code == 422
+        assert change({industry:'Banks (Regional)'}).status_code == 422
+        saved = client.get(url).json()
+        for field in ('inputs', 'source_metadata', 'final'):
+            assert saved[field] == edited[field]
+        assert change({high:7}).status_code == 200
+        values = change({industry:'Synthetic'}).json()['inputs']['valuation_assumptions']
+        assert (values['sales_to_capital_high'],values['sales_to_capital_stable']) == (7,4)
+        values = change({industry:'Power',stable:8}).json()['inputs']['valuation_assumptions']
+        assert (values['sales_to_capital_high'],values['sales_to_capital_stable']) == (7,8)
+
+
+@pytest.mark.parametrize("years,label", [(1, "Transition Anchor"), (2, "Year 2"), (4, "Years 2-4")])
+def test_growth_workbook_uses_resolved_stage(monkeypatch, years, label):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from api.export_workbook import generate_full_workbook
+
+    inputs, _ = _db_record_to_company_input(sample(monkeypatch), .04, None)
+    va = inputs.valuation_assumptions
+    va.high_growth_years = years
+    va.revenue_growth_next_year = .12
+    va.revenue_growth_years_2_5 = None
+    report = run_full_valuation(inputs)
+    wb = load_workbook(BytesIO(generate_full_workbook(inputs, report)))
+    matches = [row for ws in wb for row in ws.values
+               if any(isinstance(cell, str) and label in cell and 'growth' in cell.lower() for cell in row)]
+    assert len(matches) == 5
+    assert all(.12 in row for row in matches)
+    assert any('inherited' in row for row in matches)

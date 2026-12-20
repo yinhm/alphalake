@@ -973,6 +973,8 @@ def patch_valuation(session_id: str, req: OverrideRequest):
     store = session.reference_store
     inputs_dict = session.inputs.model_dump()
     industry_selected = "industry_data.industry_name" in req.overrides
+    if session.database_origin and 'industry_data' in req.overrides:
+        raise HTTPException(status_code=422, detail='请通过 industry_data.industry_name 选择已发布行业')
     if industry_selected:
         name = req.overrides["industry_data.industry_name"]
         if not isinstance(name, str):
@@ -1007,6 +1009,18 @@ def patch_valuation(session_id: str, req: OverrideRequest):
     # Rebuild inputs and recompute
     try:
         new_inputs = CompanyValuationInput(**inputs_dict)
+        industry_sources, industry_warnings = {}, []
+        if session.database_origin:
+            from data_sources.valuation_scope import FINANCIAL_INDUSTRIES
+            if new_inputs.industry_data.industry_name in FINANCIAL_INDUSTRIES:
+                raise ValueError('实际参考选择为金融行业，不适用当前非金融DCF')
+            if industry_selected:
+                from api.database import _industry_capital
+                industry_sources = _industry_capital(new_inputs, industry_warnings,
+                    tracker=session.source_tracker, overrides=req.overrides)
+                if not any(key in req.overrides or session.source_tracker.get(key)
+                           for key in ('option_inputs', 'option_inputs.stock_price_std_dev')):
+                    new_inputs.option_inputs.stock_price_std_dev = industry.std_dev_stock or 0.35
         financing_sources,financing_warnings={},[]
         source_prefix='人民币融资初值v1；'
         kd_path='methodology_choices.kd_direct_input'
@@ -1032,6 +1046,8 @@ def patch_valuation(session_id: str, req: OverrideRequest):
         new_inputs.valuation_assumptions.cost_of_capital_stable_override=new_report.cost_of_capital.wacc
         new_report=run_full_valuation(new_inputs,industry_lookup=ind_lookup)
         financing_sources[stable_path]='人民币融资初值v1；正常税盾初始WACC持有至稳态；现有税盾不可用调整另算，ROIC沿既有无超额回报分支。用户覆盖独立留痕'
+    financing_sources.update(industry_sources)
+    new_report.warnings.extend(industry_warnings)
     new_report.warnings.extend(financing_warnings)
     industry_resolved = industry_selected or not any(f['path']=='industry_data.industry_name' for f in session.unresolved_fields)
     unresolved = (_build_unresolved_fields(new_inputs, store, industry_resolved=industry_resolved)

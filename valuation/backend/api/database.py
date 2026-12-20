@@ -452,6 +452,9 @@ def _initialize_native_cny_financing(inputs, store, risk_free_rate):
     return sources,warnings
 
 
+_INITIAL_SOURCE = '来源初值v1；条件假设，未认证预测：'
+
+
 def _initialize_native_assumptions(inputs, report):
     """已批准的可编辑来源条件；不选择胜出预测，不覆盖显式路径或输入。"""
     assumptions = inputs.valuation_assumptions
@@ -462,7 +465,7 @@ def _initialize_native_assumptions(inputs, report):
     def initialize(name, value, basis):
         if getattr(assumptions, name) is None and value is not None and math.isfinite(value):
             setattr(assumptions, name, value)
-            sources['valuation_assumptions.' + name] = '来源初值v1；条件假设，未认证预测：' + basis
+            sources['valuation_assumptions.' + name] = _INITIAL_SOURCE + basis
 
     growth = inputs.company_metrics.revenue_growth
     if (assumptions.revenue_growth_next_year is None
@@ -484,13 +487,36 @@ def _initialize_native_assumptions(inputs, report):
         initialize('target_operating_margin', margin, '当前调整后利润率持平延续；未与不同口径行业均值混合，不认证可持续目标')
     if (assumptions.annual_sales_to_capital is None and assumptions.annual_net_reinvestment is None
             and assumptions.sales_to_capital_high is None):
-        ratio = inputs.industry_data.sales_to_capital
-        if ratio is not None and math.isfinite(ratio) and ratio > 0:
-            basis = f'{inputs.industry_data.region}/{inputs.industry_data.industry_name}行业销售资本倍率参考；作为新增投入效率的条件代理，不是公司边际效率'
-            initialize('sales_to_capital_high', ratio, basis)
-            initialize('sales_to_capital_stable', ratio, basis + '；终值再投资仍由g/ROIC决定')
+        sources.update(_industry_capital(inputs, report.warnings))
+    return sources
+
+
+def _industry_capital(inputs, warnings, *, tracker=None, overrides=()):
+    """只更新依然由行业供给的倍率，两阶段分别保留用户选择。"""
+    assumptions = inputs.valuation_assumptions
+    industry = inputs.industry_data
+    ratio = industry.sales_to_capital
+    sources = {}
+    for field in ('sales_to_capital_high', 'sales_to_capital_stable'):
+        path = 'valuation_assumptions.' + field
+        if tracker is None:
+            if getattr(assumptions, field) is not None:
+                continue
+        elif (path in overrides or 'valuation_assumptions' in overrides
+              or (tracker.get('valuation_assumptions') or '').startswith('User override')
+              or not (tracker.get(path) or '').startswith(_INITIAL_SOURCE)):
+            continue
+        if ratio is None or not math.isfinite(ratio) or ratio <= 0:
+            basis = '来源初值：没有合格匹配行业资本倍率，沿用引擎回退条件，不能冒称有来源的公司效率'
+            if basis not in warnings:
+                warnings.append(basis)
+            setattr(assumptions, field, None)
         else:
-            report.warnings.append('来源初值：没有合格匹配行业资本倍率；保留原2.5倍条件，不能冒称有来源的公司效率')
+            setattr(assumptions, field, ratio)
+            basis = f'{industry.region}/{industry.industry_name}行业销售资本倍率参考；作为新增投入效率的条件代理，不是公司边际效率'
+            if field == 'sales_to_capital_stable':
+                basis += '；终值再投资仍由g/ROIC决定'
+        sources[path] = _INITIAL_SOURCE + basis
     return sources
 
 
@@ -558,6 +584,7 @@ def from_database(req: FromDatabaseRequest) -> dict:
     if not industry_resolved:
         report.warnings.append('公司行业未匹配；当前行业仅为原模型占位，请使用原页面确认行业，不能视为公司分类事实。')
     session = create_session(inputs, report, unresolved_fields=unresolved, reference_store=store)
+    session.database_origin = True
     session.source_tracker.record('macro_inputs.risk_free_rate',
         'User-provided assumption; not an automatically selected market yield' if req.risk_free_rate is not None
         else 'Original model default 0.0425; not an observed market yield')

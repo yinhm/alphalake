@@ -24,6 +24,7 @@ class Session:
     source_tracker: SourceTracker | None = None
     unresolved_fields: list[dict] = field(default_factory=list)
     valuation_proxy: dict | None = None
+    database_origin: bool = False
     last_access: float = field(default_factory=monotonic)
 
 
