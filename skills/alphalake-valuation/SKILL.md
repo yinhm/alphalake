@@ -41,6 +41,10 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 
 仅当用户请求多家公司逐家研究时，由[批次研究](../alphalake-coverage/SKILL.md)确定名单和分工。单家公司无需加载整个研究池。
 
+## 决定增长路径前
+
+每次首次覆盖、更新和批次重估都先做[经营日历与可比窗口](references/operating-analysis.md#经营日历与可比窗口)检查，再按[增长与资金需求](references/assumptions.md#增长与资金需求)解释首年增量、中期持续性及对应投入。单季增速不能单独决定年度起点或多年回落速度。已有研究先按[修订复核](references/updates-and-comparison.md#修订复核)说明改判依据，同一财报基期重新撰稿也适用。
+
 ## 首次覆盖与季度更新分稿
 
 首次覆盖按[首次覆盖模板](assets/report-template.md)建立可供下一季检验的经营基线。季度更新按[公司季度更新模板](assets/quarterly-update.md)和[版本比较](references/updates-and-comparison.md)交代新增信息、判断及价值变化。组合或市场财报综述另用 alphalake-quarterly-review。两类公司报告都按[成稿复核](references/editorial-review.md)迭代，先查数字和证据，再以读者视角删改，达到对应交付要求再登记。
@@ -95,4 +99,4 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 
 ## 公司故事索引
 
-固定池单股交付注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。按[选股契约](../../docs/valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。保留当前默认，按选股契约用 `tools.story_maintenance --dataset <基础索引ID>` 输出窗口，再以同一 ID 和实核事件生成融资候选。核对全分母、原运行、诊断、报价和逐行变化，获准切换时才激活已验收的候选 ID，复验 API 和数据健康，失败退回旧 ID。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。
+固定池单股交付中，拟替代当前选股行且已通过修订复核的计算版本注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。已有三期原文研究时关联登记 ID 和哈希。确需以未计算状态替换当前行时按契约注册 `screen-pending`。仅供对照的报告不注册这两项声明。按[选股契约](../../docs/valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。保留当前默认，按选股契约用 `tools.story_maintenance --dataset <基础索引ID>` 输出窗口，再以同一 ID 和实核事件生成融资候选。核对全分母、原运行、诊断、报价和逐行变化，获准切换时才激活已验收的候选 ID，复验 API 和数据健康，失败退回旧 ID。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。
