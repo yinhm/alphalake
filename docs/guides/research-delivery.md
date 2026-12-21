@@ -147,4 +147,4 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.initial_coverage catal
 
 ## 公司故事索引
 
-固定池单股交付注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。按[选股契约](../valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。核对范围、近期修订、诊断及报价后加 `--activate` 刷新固定池故事索引，复验当前 API。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。
+固定池单股交付注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。按[选股契约](../valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。保留当前默认，按选股契约用 `tools.story_maintenance --dataset <基础索引ID>` 输出窗口，再以同一 ID 和实核事件生成融资候选。核对全分母、原运行、诊断、报价和逐行变化，获准切换时才激活已验收的候选 ID，复验 API 和数据健康，失败退回旧 ID。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。

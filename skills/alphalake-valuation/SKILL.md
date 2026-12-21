@@ -51,7 +51,7 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 4. **形成成套假设**：先记录研究条件及采用依据，再计算；用[证据到参数的对应表](references/assumptions.md#从主张落到实际年度输入)写明为什么是这条路径及持续期、替代路径为何不同。联动收入、利润、研发／税务、资本、融资及终值。已看过旧值如实说明，不声称盲选；不得把规则候选称为合理参数自动选择器。
 5. **计算并核验**：调用下表既有入口，保存完整请求／响应、运行ID与证据。按[执行与读取](references/delivery-and-explanation.md#执行与读取)核对真实输出位置、状态、拒绝及经济审阅；不在报告或Skill中重写估值公式。数值异常先追踪输入，不因结果难看反向改故事。
 6. **把经营研判与估值合成报告**：首页并列经营判断和主条件每股值；正文先把业务及业绩讲透，再说明其如何进入现金流、终值和股权桥。模型表、图及自动拼装报告只是材料，须由研究者完成独立可读的综合正文。通常选4—8幅关键图，优先解释实际经营，再展示预测；数据不足用表或说明原因，不凑图。复用`tools.research_charts`及既有发布入口，按所选稿型、[交付规范](references/delivery-and-explanation.md)和[图表契约](references/charts.md)交付。
-7. **保存与修订**：记录主张、条件、输出及下一次观察事件；已有工具按其契约生成ID与修订关系。新证据未改变条件时也可只记录论点变化，不强行重算。见[更新与比较](references/updates-and-comparison.md)。
+7. **保存与修订**：将增长、利润率、投入三项判断各自写成下次可核对的指标，注明期间、来源、推翻条件及影响。修订先原样重放，再分步归因；已有工具按其契约生成ID与修订关系。新证据未改变条件时也可只记录论点变化，不强行重算。见[更新与比较](references/updates-and-comparison.md)。
 
 ## 复用现有入口
 
@@ -93,4 +93,4 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 
 ## 公司故事索引
 
-固定池单股交付注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。按[选股契约](../../docs/valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。核对范围、近期修订、诊断及报价后加 `--activate` 刷新固定池故事索引，复验当前 API。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。
+固定池单股交付注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。按[选股契约](../../docs/valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。保留当前默认，按选股契约用 `tools.story_maintenance --dataset <基础索引ID>` 输出窗口，再以同一 ID 和实核事件生成融资候选。核对全分母、原运行、诊断、报价和逐行变化，获准切换时才激活已验收的候选 ID，复验 API 和数据健康，失败退回旧 ID。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。
