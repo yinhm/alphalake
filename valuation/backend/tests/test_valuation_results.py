@@ -404,3 +404,40 @@ def test_screen_story_requires_explicit_evidence_and_registered_hashes(workspace
     (workspace/'research/update/screen-story.json').write_text('{}')
     with pytest.raises(ValueError,match='文件已变化'):
         candidates(seed)
+
+
+def test_pending_research_binds_filing_without_borrowing_a_value(workspace):
+    from tools.story_screen import candidates, build_row
+
+    ticker = 'SHSE:600001'
+    period = '2026-09-30'
+    save(workspace/'derived/coverage-universe/story-bindings.json', {})
+
+    def note(name, status, kind, **items):
+        folder = workspace/'research'/name
+        folder.mkdir(parents=True)
+        (folder/'report.md').write_text('# 经营证据')
+        files = [dict(id='report', label='正文', path=f'research/{name}/report.md')]
+        for key, item in items.items():
+            save(folder/(key+'.json'), item)
+            files.append(dict(id=key, label=key, path=f'research/{name}/{key}.json'))
+        publish(folder, dict(contract='alphalake-research-v1', id=name, title=name, summary=name,
+            status=status, kind=kind, financial_period=period, share_date=period,
+            information_as_of='2026-11-01T00:00:00Z', research_date='2026-11-02',
+            tickers=[ticker], files=files))
+
+    note('base', 'complete', 'initial_coverage')
+    note('filing', 'complete', 'research_note',
+         evidence=dict(ticker=ticker, documents={k:dict(pages=[1]) for k in ('FY','H1','Q3')}))
+    manifest = workspace/'research/filing/research.json'
+    note('pending', 'partial', 'research_note', **{'screen-pending': dict(
+        contract='screen-pending-v1', role='pending', ticker=ticker, period=period,
+        thesis='未算', counterevidence='研发不足', filing_id='filing', filing_sha256=file_digest(manifest))})
+    seed = {ticker:dict(ticker=ticker, report_id='base', financial_period=period, admission='ready', reference_industry='test')}
+    current = dict(name='test', admission='ready', missing_fields=[], value=200, market={}, period=period)
+    row, _ = build_row(seed[ticker], candidates(seed)[ticker], current, '', {})
+    assert row['admission'] == 'not_calculated' and row['research']['filing_id'] == 'filing'
+    assert row['condition_value_cny_per_share'] is row['run_id'] is None
+    manifest.write_text(manifest.read_text()+'\n')
+    with pytest.raises(ValueError, match='原文研究'):
+        candidates(seed)

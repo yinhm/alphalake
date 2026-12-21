@@ -36,6 +36,7 @@ def candidates(seed):
         if report.id == seed[ticker]['report_id']:
             continue
         files = {f.id: f for f in report.files}
+        checked(not {'screen-pending', 'screen-story'} <= files.keys(), '研究用途冲突：' + report.id)
         if 'screen-story' in files:
             spec, _ = registered_json(report, 'screen-story')
             checked(spec['contract'] == 'screen-story-v1' and spec['period'] == report.financial_period.isoformat()
@@ -44,15 +45,35 @@ def candidates(seed):
                     and spec['result_sha256'] == files[spec['result']].sha256
                     and all(isinstance(spec[k], str) and spec[k].strip() for k in ('thesis','counterevidence')),
                     '公司证据、反证或运行绑定不完整：' + report.id)
+        elif 'screen-pending' in files:
+            spec, _ = registered_json(report, 'screen-pending')
+            checked(spec['contract'] == 'screen-pending-v1' and spec['ticker'] == ticker
+                    and spec['period'] == report.financial_period.isoformat()
+                    and spec['role'] == 'pending' and not report.run_ids and report.status == 'partial'
+                    and spec.get('filing_id') and spec['thesis'].strip() and spec['counterevidence'].strip(),
+                    '未计算研究登记不完整：' + report.id)
         elif report.id in frozen:
             binding = frozen.pop(report.id)
             checked(binding['manifest_sha256'] == file_digest(path), '历史登记已变化：' + report.id)
             spec = binding['spec']
         else:
             continue
-        checked(spec['role'] in ('story', 'diagnostic') and spec['ticker'] == ticker
-                and spec['run_id'] in report.run_ids and all(spec[key] in files for key in
-                    ('story','request','review','result','receipt')), '无效研究声明：' + report.id)
+        if spec.get('filing_id'):
+            filing = read_report(spec['filing_id'])
+            checked(filing.tickers == [ticker] and filing.financial_period == report.financial_period
+                    and filing.status == 'complete' and filing.information_as_of and report.information_as_of
+                    and filing.information_as_of <= report.information_as_of
+                    and file_digest(workspace_path('research', filing.id, 'research.json')) == spec['filing_sha256'],
+                    '原文研究与证券或基期不符：' + report.id)
+            verified_file(filing, filing.report_file)
+            evidence, _ = registered_json(filing, 'evidence')
+            checked(evidence.get('ticker') == ticker and all(
+                evidence.get('documents', {}).get(k, {}).get('pages') for k in ('FY', 'H1', 'Q3')),
+                '缺原文定位：' + report.id)
+        if 'screen-pending' not in files:
+            checked(spec['role'] in ('story', 'diagnostic') and spec['ticker'] == ticker
+                    and spec['run_id'] in report.run_ids and all(spec[key] in files for key in
+                        ('story','request','review','result','receipt')), '无效研究声明：' + report.id)
         checked(report.financial_period and report.information_as_of and report.research_date
                 and report.share_date and (spec['role'] != 'story' or report.status == 'complete'),
                 '研究登记不完整：' + report.id)
@@ -219,7 +240,7 @@ def build_row(seed, versions, current, notice, meta):
     period = report.financial_period.isoformat()
     ticker = seed['ticker']
     verified_file(report, report.report_file)
-    checked(report.run_ids or (spec is None and seed['admission']=='blocked_required_inputs'), report.id + '：缺运行')
+    checked(report.run_ids or (spec and spec['role'] == 'pending') or (spec is None and seed['admission']=='blocked_required_inputs'), report.id + '：缺运行')
     m = model(report, spec, seed) if report.run_ids else None
     role = m['role'] if m else 'pending'
     status = 'diagnostic' if m else 'not_calculated'
@@ -273,7 +294,7 @@ def build_row(seed, versions, current, notice, meta):
         run_id=m['run_id'] if m else None, assumptions=assumptions,
         assumption_missing_reasons={k:'未供主条件或该项不适用' for k,v in assumptions.items() if v is None},
         review_flags=m['flags'] if m else [], model_source=m['source'] if m else dict(path=None,sha256=None),
-        research=dict(files=m['files'] if m else {}, scenarios=m['scenarios'] if m else {},
+        research=dict(filing_id=spec.get('filing_id') if spec else None, files=m['files'] if m else {}, scenarios=m['scenarios'] if m else {},
             summary=spec.get('thesis', report.summary) if spec else report.summary,
             counterevidence=spec.get('counterevidence') if spec else None, date=report.research_date.isoformat(),
             published_at=report.published_at.isoformat(), previous_id=report.previous_id,
@@ -339,7 +360,7 @@ def projection():
         current[t]['triggers'] = triggers
         rows.append(row)
     counts = Counter(r['admission'] for r in rows)
-    progress = dict(info, native=Counter(r['financial_admission'] for r in rows),
+    progress = dict(info, filing_count=sum(bool(r['research']['filing_id']) for r in rows), native=Counter(r['financial_admission'] for r in rows),
         roles=Counter(r['mode'] for r in rows), research_periods=Counter(r['financial_period'] for r in rows),
         latest=max(r['research']['date'] for r in rows), yield_date=meta.pop('yield_date'),
         approved_seed=universe['screen_dataset_id'], seed_hash=source, scope_hash=universe['scope_sha256'])

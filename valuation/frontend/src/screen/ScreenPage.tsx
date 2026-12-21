@@ -157,10 +157,14 @@ export default function ScreenPage() {
     {pending && <p role="status">{data ? '正在更新筛选；下表仍为上次已完成查询结果。' : '正在读取选股结果…'}</p>}
     {data && <>
       {progress && <div className="screen-progress" aria-label="研究覆盖进度">
-        <div><strong>{progress.roles.story ?? 0} / {data.universe_count}</strong> 已交付故事条件
-          <small>含需重研的历史条件，诊断不计入</small></div>
-        <div><strong>{(data.admission_counts.ready ?? 0) + (data.admission_counts.quote_only ?? 0) + (data.admission_counts.review ?? 0)}</strong> 同期故事值
-          <small>其中 {data.admission_counts.review ?? 0} 家待复核，保留原条件</small></div>
+        {progress.filing_count !== undefined && <div><strong>{progress.filing_count} / {data.universe_count}</strong> 原文研究
+          <small>已关联年报、中报和三季报的研究</small></div>}
+        <div><strong>{(progress.roles.story ?? 0) + (progress.roles.diagnostic ?? 0)} / {data.universe_count}</strong> 已计算
+          <small>含历史条件和诊断，未计算 {progress.roles.pending ?? 0} 家</small></div>
+        <div><strong>{(data.admission_counts.ready ?? 0) + (data.admission_counts.quote_only ?? 0) + (data.admission_counts.review ?? 0)}</strong> 本期故事主值
+          <small>其中 {data.admission_counts.review ?? 0} 家待核，过期条件另列</small></div>
+        {data.dataset.grades && <div><strong>{(data.dataset.grades.A ?? 0) + (data.dataset.grades.B ?? 0)}</strong> 可比较价差
+          <small>其中 {data.dataset.grades.B ?? 0} 家采用股本基期代理</small></div>}
         <div><strong>{progress.native.ready ?? 0}</strong> 原生基线可计算
           <small>另有 {progress.native.requires_scope_review ?? 0} 家待分类、{progress.native.blocked_required_inputs ?? 0} 家缺输入、{progress.native.outside_product_scope ?? 0} 家范围外</small></div>
       </div>}
@@ -168,7 +172,7 @@ export default function ScreenPage() {
         {Object.entries(grades).map(([key, label]) => <span key={key}>{key} · {label} <strong>{data.dataset.grades?.[key as keyof typeof grades] ?? 0}</strong></span>)}
         <button type="button" aria-pressed={params.getAll('comparison').includes('capital_date_proxy')}
           onClick={() => toggle('comparison', 'capital_date_proxy')}>筛选代理价差</button>
-        <small>B 级沿用原经营假设，价差仅供研究。C、D 级不参与比较。</small>
+        <small>D 级含 {data.admission_counts.diagnostic ?? 0} 家仅诊断、{data.admission_counts.outdated ?? 0} 家过期、{data.admission_counts.not_calculated ?? 0} 家未计算。C、D 级不参与比较。</small>
       </div>}
       <div className="screen-snapshot">
         <dl><div><dt>财务基期</dt><dd>{date(data.dataset.financial_period)}</dd></div>
@@ -322,6 +326,7 @@ function RowDetails({ row, data }: { row: ScreenRow; data: ScreenResults }) {
       {renewal && <p>以下附件和情景均来自原研究，未随融资条件重算。</p>}
       <div className="screen-links">
         <Link to={row.url}>公司故事</Link>
+        {research.filing_id && <Link to={'/research/' + research.filing_id}>三期原文研究</Link>}
         <Link to={'/research?q='+encodeURIComponent(row.ticker)}>相关研究</Link>
         {Object.entries({story:'经营依据', request:'年度输入', result:'计算结果', review:'现金流核对'}).map(([key,title]) =>
           research.files[key] && <a key={key} href={`/api/research/${row.report_id}/files/${research.files[key]}?download=true`}>{title} ↓</a>)}

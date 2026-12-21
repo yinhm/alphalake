@@ -3,7 +3,7 @@ export interface ScreenDataset {
   story_base?: string;
   guidance_hashes?: Record<string, string>;
   progress?: {
-    latest: string; yield_date: string; maintenance?: string; guidance?: string;
+    filing_count?: number; latest: string; yield_date: string; maintenance?: string; guidance?: string;
     macro?: string; macro_page?: string; native: Record<string, number>;
     roles: Record<string, number>; research_periods: Record<string, number>;
   };
@@ -41,7 +41,7 @@ export interface ScreenRow {
   };
   research?: {
     files: Record<string, string>; scenarios: Record<string, number>;
-    date: string; published_at: string; summary: string; counterevidence?: string | null; reasons: string[]; limitations: string[];
+    filing_id?: string | null; date: string; published_at: string; summary: string; counterevidence?: string | null; reasons: string[]; limitations: string[];
     history: {id: string; date: string; period: string}[]; previous_id: string | null;
     stages: Record<string, string>; reference_id: string | null; current_period: string;
     source_price: number | null; archived_value: number | null; native_value: number | null;

@@ -26,6 +26,8 @@
 
 原故事 `stories-…` 批次由 `tools.valuation_results stories` 离线生成。范围来自 `derived/coverage-universe/current.json` 指向的正式名单与审核基线，逐条核对证券 ID、代码和名称来源。备选股不补位。原生准入、研究交付、待复核和经济认证分别判断。旧批次链接仍按冻结时点阅读。
 
+原文研究按已绑定的三期报告计数。已计算按故事及诊断计数，包含已过期的计算。本期故事主值只计有效、仅行情更新及待复核，价差仅比较 A、B 级。D 级分列诊断、过期和未计算，不能据此推断有多少公司未研究。原生基线另列。
+
 同一证券按财务基期、信息截止、发布时间降序选版。同序冲突、结果篡改、证券或期间错配中止发布。较新诊断不能回退到旧故事或默认估值。历史批次只承接已审核的单股报告，存量专项复核版按一次审核的 `derived/coverage-universe/story-bindings.json` 绑定登记哈希、中心三件套和用途，禁止丢失此文件后回退。普通笔记、季报摘录和运行成功均不自动晋级。单股页面和报告详情可带代码返回当前选股索引。
 
 | 研究状态 | 主值和用途 |
@@ -61,6 +63,10 @@
  "thesis":"填写经营主张及如何落到增长、利润率与投入","counterevidence":"填写可推翻的事实",
  "story_sha256":"经营附件哈希","request_sha256":"请求哈希","result_sha256":"响应哈希","run_id":"填写已登记的中心运行ID","story":"judgment","request":"main-request","result":"main-result","review":"main-review","receipt":"delivery-summary"}
 ```
+
+关联原文研究时，声明增加 `filing_id` 与 `filing_sha256`，指向同证券、同基期、信息截止不晚于本次研究的完整单股报告及其 research.json 摘要。核验正文、evidence 附件和 FY、H1、Q3 页码定位。详情提供原文研究链接。
+
+研究已交付但未计算时，登记 partial 报告，运行列表为空。仅注册 `screen-pending` 声明，契约为 `screen-pending-v1`，role 为 pending，填写 ticker、period、thesis、counterevidence 及上述两个原文绑定字段。与 `screen-story` 互斥，仍按同一排序选版。
 
 核对正文、经营依据、运行收据和三件套哈希。年度输入须有增长、利润率、税率和净再投资或资本倍率完整路径，逐年对照原生响应与现金流复核。采用原生具名交付的 `user_explicit` 收据。压力和风险情景只作对照。机器核对不能认证故事经济合理性。
 
