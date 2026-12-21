@@ -251,13 +251,23 @@ def runtime_identity(workspace):
     """完整追溯与实际执行依赖分别签名，研究工具不使原生发布失效。"""
     from api.alphalake import runtime_versions
     backend = Path(__file__).resolve().parents[1]
+    aliases = backend.parent/'knowledge_base'/'segment_aliases.json'
     files = sorted(p for p in backend.rglob('*.py') if 'tests' not in p.relative_to(backend).parts) + sorted((backend/'data_sources').glob('*.json'))
     hashes = {str(p):digest(p) for p in files}
+    # Industry/geography resolution reads this outside the Python package.
+    if aliases.is_file():
+        hashes[str(aliases)] = digest(aliases)
     versions = runtime_versions()
+    readers = {'api/stock.py', 'api/knowledge.py', 'api/research.py', 'api/macro.py',
+               'api/valuation_results.py', 'api/frontend.py', 'data_sources/research_reports.py',
+               'data_sources/macro_pages.py', 'data_sources/macro_comparison.py',
+               'data_sources/valuation_results.py'}
     core = {str(p):hashes[str(p)] for p in files
-            if p.relative_to(backend).parts[0] in ('api', 'engine', 'data_sources', 'knowledge')
+            if p.relative_to(backend).parts[0] in ('api', 'engine', 'data_sources')
             and p.relative_to(backend).parts[:2] != ('data_sources', 'stock')
-            and p.relative_to(backend).as_posix() != 'api/stock.py'}
+            and p.relative_to(backend).as_posix() not in readers}
+    if str(aliases) in hashes:
+        core[str(aliases)] = hashes[str(aliases)]
     export = export_runtime_files(backend)
     review = core | {str(p):hashes[str(p)] for p in files
         if p.relative_to(backend).as_posix() in ('tools/check_native_sqlite.py','tools/review_native_policy.py')}

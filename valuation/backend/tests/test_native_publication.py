@@ -427,6 +427,20 @@ def test_runtime_identity_excludes_tests_but_tracks_execution_code(tmp_path, mon
     (backend/'api').mkdir(exist_ok=True)
     (backend/'api/stock.py').write_text('read only stock API')
     assert delivery.runtime_identity(tmp_path)['stages'] == research['stages']
+    for filename in ('knowledge/store.py', 'api/knowledge.py', 'api/research.py', 'api/macro.py',
+                     'api/valuation_results.py', 'data_sources/valuation_results.py'):
+        reader = backend/filename
+        reader.parent.mkdir(exist_ok=True)
+        reader.write_text('read only change')
+        current = delivery.runtime_identity(tmp_path)
+        assert str(reader) in current['files']
+        assert current['stages']['calculation'] == research['stages']['calculation']
+        assert current['stages']['review'] == research['stages']['review']
+    aliases = tmp_path/'knowledge_base/segment_aliases.json'
+    aliases.parent.mkdir()
+    aliases.write_text('{}')
+    assert delivery.runtime_identity(tmp_path)['stages']['calculation'] != current['stages']['calculation']
+    aliases.unlink()
     (backend/'tools/export_alphalake_sqlite.py').write_text('changed conversion')
     export = delivery.runtime_identity(tmp_path)
     assert export['stages']['export'] != research['stages']['export']
