@@ -20,7 +20,7 @@ export function Harness() {
   const [cleared, setCleared] = useState(false);
   // Intentionally independent response numbers test display, not calculation.
   const valuation = cleared ? null : { id: 'synthetic-session', ticker: wacc === 0.1 ? 'SYNTH:FIRST' : 'SYNTH:SECOND',
-    inputs: { reporting_currency: 'USD', macro_inputs: {}, industry_data: { industry_name: '合成行业', region: 'TEST' } },
+    inputs: { reporting_currency: 'USD', macro_inputs: {}, industry_data: { wacc: 0.073, industry_name: '合成行业', region: 'TEST' } },
     cost_of_capital: { wacc, beta_l: 1.25 }, source_metadata: { 'cost_of_capital.wacc': wacc === 0.1 ? '原始合成来源' : '用户合成覆盖' },
     reference_snapshot: { id: 'standard-test-snapshot' }, warnings: [] } as unknown as ValuationResponse;
   return <BrowserRouter><KnowledgeProvider valuation={valuation}>
@@ -29,6 +29,7 @@ export function Harness() {
         <h1>合成词条交互测试</h1>
         <SelectionToggle />
         <p><Term termId="wacc" bindingId="wacc.current">WACC</Term></p>
+        <p><Term termId="wacc" bindingId="industry.wacc">行业参考</Term></p>
         <p data-testid="ambiguous">资本</p>
         <p data-testid="alias">Ｃａｐｉｔａｌ ｃｏｓｔ</p>
         <p data-testid="numeric">123.45%</p>

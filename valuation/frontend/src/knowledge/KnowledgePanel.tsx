@@ -55,7 +55,7 @@ export function KnowledgePanel() {
       <Link to={`/knowledge/${selected.termId}`} onClick={closePanel} aria-label="打开完整词条页">完整页面 ↗</Link>
       <button ref={closeRef} type="button" className="knowledge-close" aria-label="关闭词条解释" onClick={closePanel}>×</button>
     </div></header>
-    <div ref={bodyRef} className="knowledge-panel-body"><KnowledgeArticle termId={selected.termId} bindingId={selected.bindingId} onTerm={openTerm} /></div>
+    <div ref={bodyRef} className="knowledge-panel-body"><KnowledgeArticle key={selected.termId} termId={selected.termId} bindingId={selected.bindingId} onTerm={openTerm} /></div>
   </div>;
   return wide
     ? <aside className="knowledge-panel" data-knowledge-surface aria-label="估值词条解释">{content}</aside>

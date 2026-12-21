@@ -7,6 +7,7 @@ import type { KnowledgeTermSummary } from './types';
 
 const lessons = ['lesson-financials', 'lesson-cashflow', 'lesson-growth', 'lesson-risk', 'lesson-terminal', 'lesson-equity', 'lesson-full-dcf'];
 const categories = [
+  { title: '公司财务与价值投资', description: '从第一笔投资学起，完成一份可复核的公司研究。', terms: ['finance-curriculum', 'investment-project', 'research-final', 'statement-atlas'] },
   { title: '财务报表', description: '先分清期末余额、期间流量与报表之间的联系。', terms: ['balance-sheet', 'income-statement', 'cash-flow-statement'] },
   { title: '利润与现金流', description: '会计利润怎样变成可以分配给资本提供者的现金？', terms: ['ebit', 'ebitda', 'fcff'] },
   { title: '增长与资本效率', description: '把收入、利润率和支持增长的投入一起考虑。', terms: ['revenue-forecasting', 'margin-forecasting', 'sales-to-capital', 'roic'] },
@@ -40,6 +41,7 @@ function KnowledgeHome({ terms }: { terms: KnowledgeTermSummary[] }) {
   return <div className="knowledge-home">
     {(publishedLessons.length > 0 || available.has('learning-roadmap')) && <section aria-labelledby="knowledge-learning-title">
       <h2 id="knowledge-learning-title">估值自学路线</h2>
+      {available.has('finance-curriculum') && <p className="knowledge-link">{termLink('finance-curriculum')}</p>}
       <p>第一次学习，建议按顺序阅读：理解报表，构建现金流，再判断预测、风险和股权归属。</p>
       {available.has('learning-roadmap') && <p className="knowledge-link">{termLink('learning-roadmap')}</p>}
       <ol className="knowledge-learning-path">{publishedLessons.map(id => <li key={id}>{termLink(id)}</li>)}</ol>
@@ -90,7 +92,7 @@ export function KnowledgePage() {
             <strong>{term.title_zh || term.title_en}</strong>{term.title_en && <span>{term.title_en}</span>}<p>{term.summary}</p>
           </Link></li>)}</ul>}
         </section>
-        {termId && <div ref={articleRef} className="knowledge-page-article"><Link to="/knowledge" className="knowledge-back">← 知识库首页</Link><KnowledgeArticle termId={termId} presentation={Boolean(presentation)} onTerm={id => navigate(`/knowledge/${id}${presentation && index.terms.some(term => term.term_id === id && term.kind === '课程讲义') ? '?view=slides' : ''}`)} /></div>}
+        {termId && <div ref={articleRef} className="knowledge-page-article"><Link to="/knowledge" className="knowledge-back">← 知识库首页</Link><KnowledgeArticle key={termId} termId={termId} presentation={Boolean(presentation)} onTerm={id => navigate(`/knowledge/${id}${presentation && index.terms.some(term => term.term_id === id && term.kind === '课程讲义') ? '?view=slides' : ''}`)} /></div>}
       </div>}
   </div>;
 }

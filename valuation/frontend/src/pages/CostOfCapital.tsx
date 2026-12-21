@@ -618,21 +618,21 @@ export default function CostOfCapital({ data, onPatch }: Props) {
       {/* ─── INDUSTRY REFERENCE ─── */}
       <Section title="Industry Reference" subtitle={`Damodaran ${ind.region} industry averages for "${ind.industry_name}".`}>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
-          <KV label="Industry β_u" termId="beta"             value={fmtNum(ind.beta_u)}
+          <KV label="Industry β_u" termId="beta" bindingId="industry.beta-u"             value={fmtNum(ind.beta_u)}
                                                tooltip={damodaran("betas.xls", "Unlevered beta", ind.industry_name)} />
-          <KV label="Industry β_u (cash-corr)" termId="beta" value={fmtNum(ind.beta_u_corrected_for_cash)}
+          <KV label="Industry β_u (cash-corr)" termId="beta" bindingId="industry.beta-u-corrected-for-cash" value={fmtNum(ind.beta_u_corrected_for_cash)}
                                                tooltip={damodaran("betas.xls", "Unlevered beta corrected for cash", ind.industry_name)} />
-          <KV label="Industry D/E" termId="capital-structure"           value={fmtNum(ind.industry_d_e_ratio)}
+          <KV label="Industry D/E" termId="capital-structure" bindingId="industry.industry-d-e-ratio"           value={fmtNum(ind.industry_d_e_ratio)}
                                              tooltip={damodaran("betas.xls", "D/E Ratio", ind.industry_name)} />
-          <KV label="Industry effective tax" termId="effective-tax-rate" value={fmtPct(ind.industry_effective_tax_rate)}
+          <KV label="Industry effective tax" termId="effective-tax-rate" bindingId="industry.industry-effective-tax-rate" value={fmtPct(ind.industry_effective_tax_rate)}
                                              tooltip={damodaran("betas.xls", "Effective Tax rate", ind.industry_name)} />
-          <KV label="Industry Ke" termId="cost-of-equity"            value={fmtPct(ind.cost_of_equity)}
+          <KV label="Industry Ke" termId="cost-of-equity" bindingId="industry.cost-of-equity"            value={fmtPct(ind.cost_of_equity)}
                                              tooltip={damodaran("wacc.xls", "Cost of Equity", ind.industry_name)} />
-          <KV label="Industry Kd pre-tax" termId="cost-of-debt"    value={fmtPct(ind.cost_of_debt_pretax)}
+          <KV label="Industry Kd pre-tax" termId="cost-of-debt" bindingId="industry.cost-of-debt-pretax"    value={fmtPct(ind.cost_of_debt_pretax)}
                                              tooltip={damodaran("wacc.xls", "Cost of Debt (pre-tax)", ind.industry_name)} />
-          <KV label="Industry WACC" termId="wacc"          value={fmtPct(ind.wacc)}
+          <KV label="Industry WACC" termId="wacc" bindingId="industry.wacc"          value={fmtPct(ind.wacc)}
                                              tooltip={damodaran("wacc.xls", "Cost of Capital", ind.industry_name)} />
-          <KV label="Industry ROIC" termId="roic"          value={fmtPct(ind.roic)}
+          <KV label="Industry ROIC" termId="roic" bindingId="industry.roic"          value={fmtPct(ind.roic)}
                                              tooltip={damodaran("EVA.xls", "ROIC", ind.industry_name)} />
         </div>
       </Section>

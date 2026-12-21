@@ -885,10 +885,10 @@ export default function InputSheet({ data, onUpdate }: InputSheetProps) {
             const betaFile = bSuffix ? `beta${bSuffix}.xls` : 'betas.xls';
             const waccFile = bSuffix ? `wacc${bSuffix}.xls` : 'wacc.xls';
             return (<>
-              <tr><SpreadsheetCell value="Unlevered Beta" type="label" width="200px" termId="beta" /><SpreadsheetCell value={dec(ind.beta_u)} type="reference" tooltip={`Source: ${betaFile}`} /></tr>
-              <tr><SpreadsheetCell value="Industry D/E Ratio" type="label" /><SpreadsheetCell value={pct(ind.industry_d_e_ratio)} type="reference" tooltip={`Source: ${betaFile}`} /></tr>
-              <tr><SpreadsheetCell value="Industry Eff Tax Rate" type="label" /><SpreadsheetCell value={pct(ind.industry_effective_tax_rate)} type="reference" tooltip={`Source: ${waccFile}`} /></tr>
-              <tr><SpreadsheetCell value="Pre-tax Cost of Debt" type="label" termId="cost-of-debt" /><SpreadsheetCell value={pct(ind.cost_of_debt_pretax)} type="reference" tooltip={`Source: ${waccFile}`} /></tr>
+              <tr><SpreadsheetCell value="Unlevered Beta" type="label" width="200px" termId="beta" bindingId="industry.beta-u" /><SpreadsheetCell value={dec(ind.beta_u)} type="reference" tooltip={`Source: ${betaFile}`} /></tr>
+              <tr><SpreadsheetCell value="Industry D/E Ratio" type="label" termId="capital-structure" bindingId="industry.industry-d-e-ratio" /><SpreadsheetCell value={pct(ind.industry_d_e_ratio)} type="reference" tooltip={`Source: ${betaFile}`} /></tr>
+              <tr><SpreadsheetCell value="Industry Eff Tax Rate" type="label" termId="effective-tax-rate" bindingId="industry.industry-effective-tax-rate" /><SpreadsheetCell value={pct(ind.industry_effective_tax_rate)} type="reference" tooltip={`Source: ${waccFile}`} /></tr>
+              <tr><SpreadsheetCell value="Pre-tax Cost of Debt" type="label" termId="cost-of-debt" bindingId="industry.cost-of-debt-pretax" /><SpreadsheetCell value={pct(ind.cost_of_debt_pretax)} type="reference" tooltip={`Source: ${waccFile}`} /></tr>
               <tr><SpreadsheetCell value="Levered Beta" type="label" termId="beta" bindingId="beta.levered" /><SpreadsheetCell value={dec(coc?.beta_l)} type="calc" /></tr>
               <tr><SpreadsheetCell value="Cost of Equity" type="label" termId="cost-of-equity" bindingId="cost-of-equity.current" /><SpreadsheetCell value={pct(coc?.cost_of_equity)} type="calc" /></tr>
               <tr><SpreadsheetCell value="D/E Ratio (Company)" type="label" termId="capital-structure" bindingId="capital-structure.debt-equity" /><SpreadsheetCell value={dec(coc?.d_e_ratio)} type="calc" /></tr>

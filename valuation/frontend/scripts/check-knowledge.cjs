@@ -146,3 +146,13 @@ assert.equal(growthStage(scenario), 'Years 2-4');
 assert.match(readGrowth().label, /2–4/);
 growth.annual_forecast = [];
 assert.equal(readGrowth().value, '见逐年预测');
+
+const liveModule = require('../src/knowledge/liveValues.ts');
+const synthetic = { inputs: { industry_data: { beta_u: .65, cost_of_debt_pretax: .056, roic: .17 },
+  valuation_assumptions: { roic_stable_override: .1 } }, cost_of_capital: { beta_l: 1.24, cost_of_debt_aftertax: .042 } };
+for (const [key, expected] of [['beta-u', '0.65'], ['cost-of-debt-pretax', '5.60%'], ['roic', '17.00%'], ['wacc', '未提供']]) {
+  const path = liveModule.KNOWLEDGE_BINDINGS['industry.' + key].fieldPath;
+  assert.equal(liveModule.resolveLiveValue(synthetic, path).value, expected);
+  assert.deepEqual(liveModule.resolveLiveContext(synthetic, path).components, []);
+}
+assert.equal(searchTerms('topic-11', searchSample)[0].term_id, 'topic-11');

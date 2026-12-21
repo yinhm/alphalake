@@ -39,7 +39,14 @@ export function readSelection(selection: Selection | null): { text: string; term
 export function searchTerms(query: string, terms: KnowledgeTermSummary[]): KnowledgeTermSummary[] {
   const q = normalizeAlias(query);
   if (!q) return terms;
-  const matches = terms.filter(term => normalizeAlias([term.title_zh, term.title_en, term.category, ...term.aliases].join(' ')).includes(q));
-  const exactIds = new Set(matchTerms(q, matches).map(term => term.term_id));
-  return matches.sort((a, b) => Number(exactIds.has(b.term_id)) - Number(exactIds.has(a.term_id)));
+  const rank = (term: KnowledgeTermSummary) => {
+    const names = [term.term_id, term.title_zh, term.title_en, ...term.aliases].map(normalizeAlias);
+    if (names.includes(q)) return 0;
+    if (names.some(name => name.startsWith(q))) return 1;
+    if (names.some(name => name.includes(q))) return 2;
+    return normalizeAlias(term.category ?? '').includes(q) ? 3 : 4;
+  };
+  return terms.map(term => ({ term, rank: rank(term) })).filter(hit => hit.rank < 4)
+    .sort((a, b) => a.rank - b.rank || (a.term.term_id < b.term.term_id ? -1 : 1))
+    .map(hit => hit.term);
 }

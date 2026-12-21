@@ -280,3 +280,20 @@ def test_cli_init_build_validate_and_no_overwrite(tmp_path, monkeypatch, capsys,
     assert main(["build", "--source", str(source)]) == 0
     assert main(["validate"]) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["terms"] == 2
+
+
+def test_verified_generation_reuses_digest_but_rejects_in_place_change(database, monkeypatch):
+    from knowledge import store
+    from unittest.mock import Mock
+
+    digest = Mock(wraps=store.publication_token)
+    monkeypatch.setattr(store, "publication_token", digest)
+    read_index()
+    read_term("test-alpha")
+    search_terms("共享", 10)
+    assert digest.call_count == 1
+    with sqlite3.connect(database) as conn:
+        conn.execute("UPDATE kb_term SET summary='tampered'")
+    with pytest.raises(KnowledgeError) as error:
+        read_index()
+    assert error.value.code == "knowledge_invalid"

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+from threading import Lock
 from urllib.parse import urlparse
 
 from data_sources.paths import workspace_path
@@ -27,7 +28,7 @@ def database_path() -> Path:
 
 
 def validate_database(connection: sqlite3.Connection, *, full: bool = False) -> dict:
-    """运行时校验结构；发布工具额外校验内容及完整性。"""
+    """发布及首次读取每个文件版本时检查内容及完整性。"""
     if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
         raise ValueError("不支持的知识库结构版本")
     for table, expected in TABLE_COLUMNS.items():
@@ -76,6 +77,34 @@ def publication_token(connection: sqlite3.Connection) -> str:
     return hashlib.sha256(json.dumps(tables, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+# 发布库单文件原子替换。只保留最近一次校验的元数据，不共享连接。
+_release_lock = Lock()
+_last_release = None
+
+
+def _generation(path: Path):
+    stat = path.stat()
+    if any(Path(str(path) + suffix).exists() for suffix in ("-wal", "-journal")):
+        return None
+    return (path, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def _verified_release(connection, path, before):
+    global _last_release
+    with _release_lock:
+        # 先读以固定 SQLite 快照。若打开期间发生切换，当前连接独立校验且不缓存。
+        connection.execute("SELECT 1 FROM kb_release").fetchone()
+        stable = before is not None and before == _generation(path)
+        if stable and _last_release and _last_release[0] == before:
+            return _last_release[1].copy()
+        release = validate_database(connection, full=True)
+        release["release_label"] = release["release_id"]
+        release["release_id"] = publication_token(connection)
+        if stable:
+            _last_release = before, release.copy()
+        return release
+
+
 @contextmanager
 def open_database(path: Path | None = None):
     path = path or database_path()
@@ -83,14 +112,13 @@ def open_database(path: Path | None = None):
     try:
         if not path.exists():
             raise KnowledgeError("knowledge_unavailable", "词条库尚未配置。")
-        connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        path = path.resolve()
+        before = _generation(path)
+        connection = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA query_only = ON")
         connection.execute("BEGIN")
-        release = validate_database(connection, full=True)
-        release["release_label"] = release["release_id"]
-        release["release_id"] = publication_token(connection)
-        yield connection, release
+        yield connection, _verified_release(connection, path, before)
     except KnowledgeError:
         raise
     except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
@@ -168,6 +196,8 @@ def search_terms(query: str, limit: int, requested_release: str | None = None) -
                 rank = 1
             elif any(normalized in name for name in names):
                 rank = 2
+            elif normalized in normalize_alias(term["category"]):
+                rank = 3
             else:
                 continue
             ranked.append((rank, term["term_id"], term))

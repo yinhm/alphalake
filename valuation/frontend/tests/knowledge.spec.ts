@@ -34,7 +34,8 @@ function detail(termId: string, release = 'fixture-r1'): KnowledgeDetail | null 
       : termId === 'wacc'
       ? '仅为浏览器测试文本。公式 $x^2$。\n\n## 基本解释\n\n[关联定义](/knowledge/capital-a)\n\n[危险链接](javascript:alert(1))\n\n<script>window.knowledgeInjected=true</script>\n\n![远程图片](https://example.invalid/tracker.png)\n\n## 自己试一试\n\n测试问题。\n\n## 答案与解析\n\n先区分输入和结果。\n\n## 继续阅读\n\n课程结尾。'
       : '这是合成的关联词条正文。', content_hash: `fixture-${termId}` },
-    bindings: termId === 'wacc' ? [{ binding_id: 'wacc.current', term_id: termId, page_key: 'fixture', field_path: 'cost_of_capital.wacc', context_key: 'fixture', usage_md: '读取合成估值结果中的原值。', limitations_md: '仅为测试。', reviewed_engine_ref: 'fixture' }] : [],
+    bindings: termId === 'wacc' ? [{ binding_id: 'wacc.current', term_id: termId, page_key: 'fixture', field_path: 'cost_of_capital.wacc', context_key: 'fixture', usage_md: '读取合成估值结果中的原值。', limitations_md: '仅为测试。', reviewed_engine_ref: 'fixture' },
+      { binding_id: 'industry.wacc', term_id: termId, page_key: 'fixture', field_path: 'inputs.industry_data.wacc', context_key: 'fixture', usage_md: '行业加权平均资本成本', limitations_md: '', reviewed_engine_ref: 'fixture' }] : [],
     relations: termId === 'wacc' ? [{ term_id: 'capital-b', title_zh: '测试资本乙', title_en: 'Capital B', relation_type: '下一课' }]
       : termId === 'foundations-finance-01' ? [{ term_id: 'foundations-finance-02', title_zh: '测试金融基础第2讲', title_en: '', relation_type: '下一课' }] : [],
     sources: [{ source_id: 'fixture-source', title: '合成来源', author: '测试', url: 'https://example.org/reference', published_at: null, verified_at: '2026-01-01', section_anchor: 'definition', locator: '测试章节' }],
@@ -417,4 +418,16 @@ test('a newly published release refreshes the open article and selection summari
   await selectText(page.locator('[data-term-id="wacc"][data-binding-id="wacc.current"]'), 1, 4);
   await expect(preview(page)).toContainText('新版合成简释。');
   await expect(preview(page)).not.toContainText('用于验证交互的资本成本简释。');
+});
+
+test('industry help reads only the industry response, unbound help starts neutral', async ({ page }) => {
+  await openHarness(page);
+  await page.locator('[data-binding-id="industry.wacc"] button').press('Enter');
+  await expect(panel(page).locator('.knowledge-current')).toContainText('7.30%');
+  await expect(panel(page).locator('.knowledge-current')).not.toContainText('10.00%');
+  await page.locator('[data-testid="explicit-label"] button').press('Enter');
+  await expect(panel(page).getByText('对照估值字段', { exact: false })).toBeVisible();
+  await expect(panel(page).locator('.knowledge-current')).toHaveCount(0);
+  await panel(page).locator('.knowledge-binding-choice select').selectOption('wacc.current');
+  await expect(panel(page).locator('.knowledge-current')).toContainText('10.00%');
 });

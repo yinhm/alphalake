@@ -32,7 +32,7 @@ export function KnowledgeArticle({ termId, bindingId, onTerm, presentation = fal
   if (!result || result.termId !== termId || (result.detail && release && result.detail.release_id !== release)) return <p className="knowledge-muted" role="status">正在读取词条…</p>;
   if (!result.detail) return <div role="status"><p>{result.error}</p><button type="button" className="knowledge-link" onClick={() => { setResult(null); setAttempt(value => value + 1); void knowledge.refreshIndex(); }}>重试</button></div>;
   const { term, bindings, relations, sources, release_id, release_label } = result.detail;
-  const binding = bindings.find(item => item.binding_id === (bindingId ?? (chosenBinding?.termId === termId ? chosenBinding.id : bindings[0]?.binding_id))) ?? null;
+  const binding = bindings.find(item => item.binding_id === (bindingId ?? (chosenBinding?.termId === termId ? chosenBinding.id : undefined))) ?? null;
   const knownBinding = binding && Object.hasOwn(KNOWLEDGE_BINDINGS, binding.binding_id)
     ? KNOWLEDGE_BINDINGS[binding.binding_id as keyof typeof KNOWLEDGE_BINDINGS] : null;
   const live = binding && knownBinding?.termId === term.term_id && knownBinding.fieldPath === binding.field_path
@@ -47,8 +47,13 @@ export function KnowledgeArticle({ termId, bindingId, onTerm, presentation = fal
     <p className="knowledge-summary">{term.summary}</p>
     {term.kind === '课程讲义' && <p className="knowledge-course"><Link to={`/knowledge/${term.term_id}${presentation ? '' : '?view=slides'}`}>{presentation ? '连续阅读讲义' : '打开中文HTML幻灯片'}</Link></p>}
     <section aria-label="通用定义与方法"><MarkdownBlock key={`${term.term_id}-${release_id}`} onTerm={onTerm} presentation={presentation}>{term.body_md}</MarkdownBlock></section>
+    {!bindingId && bindings.length > 0 && <label className="knowledge-binding-choice">对照估值字段
+      <select value={binding?.binding_id ?? ''} onChange={event => setChosenBinding({ termId, id: event.target.value })}>
+        <option value="">仅阅读通用解释</option>
+        {bindings.map(item => <option key={item.binding_id} value={item.binding_id}>{item.usage_md.split('\n')[0]}</option>)}
+      </select>
+    </label>}
     {binding && <section className="knowledge-usage"><h3>在估值页面中的使用</h3>
-      {!bindingId && bindings.length > 1 && <label className="knowledge-binding-choice">关联页面字段<select value={binding.binding_id} onChange={event => setChosenBinding({ termId, id: event.target.value })}>{bindings.map(item => <option key={item.binding_id} value={item.binding_id}>{item.usage_md.split('\n')[0]}</option>)}</select></label>}
       <MarkdownBlock onTerm={onTerm}>{binding.usage_md}</MarkdownBlock>
       {binding.limitations_md && <><h4>适用条件与限制</h4><MarkdownBlock onTerm={onTerm}>{binding.limitations_md}</MarkdownBlock></>}
       {binding.reviewed_engine_ref && <p className="knowledge-muted">对应实现版本：{binding.reviewed_engine_ref}</p>}
@@ -59,7 +64,7 @@ export function KnowledgeArticle({ termId, bindingId, onTerm, presentation = fal
           <p className="knowledge-muted">信息截止：{valuation.inputs.prepared_ttm?.information_as_of || '未提供'}；报告币种：{valuation.inputs.reporting_currency || '未提供'}</p>
           <details><summary>本次输入、计算分支与来源</summary>
             <p>以下均为当前响应原值；相关值不一定都由本次分支使用，请结合所列分支阅读。覆盖输入为空不表示实际计算使用零，来源记录不认证假设的经济合理性。</p>
-            <dl className="knowledge-context-values">{context.components.map(value => <div key={value.path}><dt>{value.label}</dt><dd>{value.value}</dd></div>)}{context.branches.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+            {context.components.length > 0 && <dl className="knowledge-context-values">{context.components.map(value => <div key={value.path}><dt>{value.label}</dt><dd>{value.value}</dd></div>)}{context.branches.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
             <p>行业参考：{valuation.inputs.industry_data?.industry_name || '未提供'}；地域：{valuation.inputs.industry_data?.region || '未提供'}</p>
             <p>参考快照：{valuation.reference_snapshot?.id || '未提供'}；参考信息截止：{valuation.reference_snapshot?.information_as_of || '未提供'}</p>
             <p>估值会话：{valuation.id || '未提供'}</p>

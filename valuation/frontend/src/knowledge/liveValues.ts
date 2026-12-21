@@ -11,6 +11,15 @@ type Field = {
 // Editorial bindings can only select these response fields. Never evaluate a
 // database-supplied expression or derive another financial result in the UI.
 const fields = {
+  'inputs.industry_data.beta_u': { label: '行业无杠杆 Beta', read: d => d.inputs.industry_data?.beta_u, format: 'multiple' },
+  'inputs.industry_data.beta_u_corrected_for_cash': { label: '行业剔除现金后无杠杆 Beta', read: d => d.inputs.industry_data?.beta_u_corrected_for_cash, format: 'multiple' },
+  'inputs.industry_data.industry_d_e_ratio': { label: '行业债务权益比', read: d => d.inputs.industry_data?.industry_d_e_ratio, format: 'percent' },
+  'inputs.industry_data.industry_effective_tax_rate': { label: '行业有效税率', read: d => d.inputs.industry_data?.industry_effective_tax_rate, format: 'percent' },
+  'inputs.industry_data.cost_of_equity': { label: '行业股权成本', read: d => d.inputs.industry_data?.cost_of_equity, format: 'percent' },
+  'inputs.industry_data.cost_of_debt_pretax': { label: '行业税前债务成本', read: d => d.inputs.industry_data?.cost_of_debt_pretax, format: 'percent' },
+  'inputs.industry_data.wacc': { label: '行业加权平均资本成本', read: d => d.inputs.industry_data?.wacc, format: 'percent' },
+  'inputs.industry_data.roic': { label: '行业投入资本回报率', read: d => d.inputs.industry_data?.roic, format: 'percent' },
+  'dcf.terminal_fcff': { label: '终值期 FCFF', read: d => d.dcf?.terminal_fcff, format: 'money' },
   'cost_of_capital.wacc': { label: '本次初始 WACC', read: d => d.cost_of_capital?.wacc, format: 'percent' },
   'cost_of_capital.beta_u': { label: '本次无杠杆 Beta', read: d => d.cost_of_capital?.beta_u, format: 'multiple' },
   'cost_of_capital.beta_l': { label: '本次有杠杆 Beta', read: d => d.cost_of_capital?.beta_l, format: 'multiple' },
@@ -65,6 +74,18 @@ const fields = {
 // application contract, not glossary content; the SQLite release supplies the
 // reviewed explanation and may select only the allowed response fields above.
 export const KNOWLEDGE_BINDINGS = {
+  'industry.beta-u': { termId: 'beta', fieldPath: 'inputs.industry_data.beta_u' },
+  'industry.beta-u-corrected-for-cash': { termId: 'beta', fieldPath: 'inputs.industry_data.beta_u_corrected_for_cash' },
+  'industry.industry-d-e-ratio': { termId: 'capital-structure', fieldPath: 'inputs.industry_data.industry_d_e_ratio' },
+  'industry.industry-effective-tax-rate': { termId: 'effective-tax-rate', fieldPath: 'inputs.industry_data.industry_effective_tax_rate' },
+  'industry.cost-of-equity': { termId: 'cost-of-equity', fieldPath: 'inputs.industry_data.cost_of_equity' },
+  'industry.cost-of-debt-pretax': { termId: 'cost-of-debt', fieldPath: 'inputs.industry_data.cost_of_debt_pretax' },
+  'industry.wacc': { termId: 'wacc', fieldPath: 'inputs.industry_data.wacc' },
+  'industry.roic': { termId: 'roic', fieldPath: 'inputs.industry_data.roic' },
+  'fcff.base': { termId: 'fcff', fieldPath: 'cashflow.fcff' },
+  'fcff.terminal': { termId: 'fcff', fieldPath: 'dcf.terminal_fcff' },
+  'roic.base': { termId: 'roic', fieldPath: 'cashflow.roic' },
+  'stable-growth.resolved': { termId: 'stable-growth', fieldPath: 'dcf.forecast_parameters.growth_perpetuity_rate.value' },
   'wacc.current': { termId: 'wacc', fieldPath: 'cost_of_capital.wacc' },
   'wacc.stable-override': { termId: 'wacc', fieldPath: 'inputs.valuation_assumptions.cost_of_capital_stable_override' },
   'beta.levered': { termId: 'beta', fieldPath: 'cost_of_capital.beta_l' },
@@ -122,6 +143,13 @@ export function resolveLiveValue(valuation: ValuationResponse | null, fieldPath:
 export function resolveLiveContext(valuation: ValuationResponse | null, fieldPath: string) {
   if (!valuation || !Object.hasOwn(fields, fieldPath)) return null;
   const relative = fieldPath.replace(/^inputs\./, '');
+  if (relative.startsWith('industry_data.')) {
+    return {
+      nature: '行业参考值',
+      source: valuation.source_metadata?.[relative] ?? valuation.source_metadata?.industry_data ?? '请核对下方行业、地域和参考快照。该参考值不一定参与本次计算。',
+      components: [], branches: [],
+    };
+  }
   const exact = valuation.source_metadata?.[relative];
   const resolved = relative.startsWith('valuation_assumptions.')
     ? valuation.dcf?.forecast_parameters?.[relative.slice('valuation_assumptions.'.length)] : null;
