@@ -303,3 +303,16 @@ def test_explicit_cash_path_retains_drawdown_releases_and_unknown_split():
     rows[0]['research_expense_million_cny'] = 6
     with pytest.raises(ValueError, match='研发'):
         audit.capital_requirements(model)
+
+
+def test_audit_unpublished_story_without_switching_default(monkeypatch):
+    live = {'current': 'live'}
+    batches = {'live': {'story_base': 'original'}, 'candidate': {}, 'legacy': {'build_version': 'other'}}
+    monkeypatch.setattr(audit, 'registry', lambda: live)
+    monkeypatch.setattr(audit, 'load_dataset', lambda k: (
+        {'dataset': {'build_version': 'story-screen-v1', **batches[k]}}, None, None))
+    assert audit.story_base('candidate') == 'candidate'
+    assert audit.story_base() == 'original'
+    with pytest.raises(ValueError):
+        audit.story_base('legacy')
+    assert live == {'current': 'live'}

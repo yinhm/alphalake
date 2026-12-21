@@ -312,6 +312,7 @@ GET /api/valuation-results/{dataset_id}?q=&admission=&industry=&flag=&comparison
 同基期时把消费表的百万股还原为股，与公司行动股本记录核对。财报以股、公司行动以万股编码，分别按 float32 的半个末位步长换为股，再计入公司行动取整半股的误差。超界提示冲突，界内仅表示精度可解释。两者同属 TDX，不能据此认证股类或事件完整性。`reconcile` 列出需衔接的事项，`manual_confirmation_required` 仍须人工核对。分类可重叠，按公司和事件分开统计。原故事状态、参考和人工比较凭证仍按上文独立审核，不能用本收据生成凭证。
 
 在[隔离服务](../guides/fundamental-memory-20260919.md)中串行执行，使用新收据目录。仅核对原条件时最后一行省略 `--events` 即可，前两行也无需执行。
+候选验收时，先用 `tools.valuation_results stories` 登记基础索引。以下两次 `tools.story_maintenance` 调用均加 `--dataset <基础索引ID>`，可在默认批次不变时验收新故事及融资分级。工具仍重建并核对同版研究和快照，拒绝过期候选。
 
 ```bash
 export PYTHONPATH=valuation/backend

@@ -369,14 +369,21 @@ def review_tasks(row, record):
     return tasks or ['manual_confirmation']
 
 
-def audit(events_path=None, financing=False, candidate=False):
+def story_base(dataset=None):
+    selected = dataset if dataset is not None else registry()['current']
+    meta = load_dataset(selected)[0]['dataset']
+    checked(meta['build_version'] == 'story-screen-v1', '需使用故事版选股')
+    return meta.get('story_base', selected)
+
+
+def audit(events_path=None, financing=False, candidate=False, dataset=None):
     from api.main import app
     from fastapi.testclient import TestClient
 
     db = workspace_path('valuation.sqlite')
     checked(get_db_path().resolve() == db.resolve(), '原生数据库路径不同')
     active = registry()['current']
-    source = load_dataset(active)[0]['dataset'].get('story_base', active)
+    source = story_base(dataset)
     screen, _, signature = load_dataset(source)
     rebuilt, current = projection()
     meta = screen['dataset']
@@ -526,6 +533,7 @@ def renew_row(row, record, latest, calculation):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--dataset', help='已登记的故事批次，可在切换前验收候选')
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--windows', action='store_true', help='输出当前选股股本日和报价日')
     group.add_argument('--events', type=Path, help='只读资本事件核对 JSONL')
@@ -537,11 +545,10 @@ if __name__ == '__main__':
     if args.windows and args.financing:
         parser.error('股本窗口与融资复验须分开执行')
     if args.windows:
-        data = load_dataset(registry()['current'])[0]
-        checked(data['dataset']['build_version'] == 'story-screen-v1', '需使用故事版选股')
+        data = load_dataset(story_base(args.dataset))[0]
         print(json.dumps(windows(data['rows'])))
     else:
-        result = audit(args.events, args.financing, args.candidate)
+        result = audit(args.events, args.financing, args.candidate, args.dataset)
         root = workspace_path('derived', 'story-maintenance')
         root.mkdir(parents=True, exist_ok=True)
         target = Path(tempfile.mkdtemp(dir=root, prefix='run-')) / 'audit.json'
