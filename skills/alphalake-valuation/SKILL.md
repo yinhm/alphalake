@@ -24,6 +24,7 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 | 用户意图 | 工作范围 | 按需读取 |
 | --- | --- | --- |
 | 首次研究／完整估值 | 先写经营正文，再完成七步。按所处阶段读右栏，勿一次铺开全部模板 | [研究与论点](references/research-and-thesis.md)、[经营研判](references/operating-analysis.md)、[假设论证](references/assumptions.md)、[交付与解释](references/delivery-and-explanation.md)、[图表](references/charts.md) |
+| 竞争优势、护城河与持续期 | 分清客户价值、竞争者复制难度、公司留存收益和新增投资回报。单项研究不强制估值 | [竞争优势](references/competitive-advantage.md)、[产业证据](references/industry.md) |
 | 认识公司／研判经营或业绩 | 解释生意、最新业绩驱动、竞争、现金及资本配置，给近端前景和反证；未要求估值时不强行计算DCF | [研究与论点](references/research-and-thesis.md)、[经营研判](references/operating-analysis.md) |
 | 解释一个已有结果 | 找到保存的运行，核对原时点及实际输入，回答价值驱动 | [交付与解释](references/delivery-and-explanation.md)；无ID再读[更新与比较](references/updates-and-comparison.md) |
 | 深挖增长／利润率／WACC等单项 | 查该项输入、依据、相关约束和反例；仅获授权时计算条件对照 | [假设论证](references/assumptions.md) |
@@ -59,7 +60,7 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 
 1. **冻结起点**：证券身份、数据与方法版本、财务／信息／价格／股本时点；记录准入与缺项，并核对最新已取得的定期报告／预告是否只进了正文还是已进入计算。按[数据与证据核对](references/research-and-thesis.md#先核对数据与证据)区分有效来源、过时结果与真正缺项。已有结果可作为基线，不能把继承初值当已认可预测。
 2. **理解生意并拆解业绩**：阅读已有年报、最近正式中／季报及重要更新，沿[经营研判](references/operating-analysis.md)选择符合业务的经营指标，核对分部增量、毛利到经营利润、利润到现金及资本负担。按[产业与竞争研究](references/industry.md)核实一项下游采用或替代方案，拆解公司实际留住的毛利，复核管理层计划进度。证据不足时收窄结论。
-3. **给经营判断与可证伪论点**：明确当前增长的主要来源、盈利变化的质量、竞争轨迹和资本约束，再围绕增长、利润率、再投资写支持、最强反例及观察事件。区分已确认、倾向性判断和仍无法判断的部分；指出何种证据会让自己改变看法，不能只说“存在风险”。
+3. **给经营判断与可证伪论点**：把[竞争优势与持续期](references/competitive-advantage.md)放在故事中心。分清守住存量和赢得新增业务的证据，把维持优势的代价、最强反例和下次重选事件接到增长、利润率与再投资。区分已确认、倾向性判断和仍无法判断的部分；指出何种证据会让自己改变看法，不能只说“存在风险”。
 4. **形成成套假设**：先按[经营上行与持续期](references/assumptions.md#经营上行与持续期)审查主条件遗漏的有利证据，与下行风险分别判断。先记录研究条件及采用依据，再计算；用[证据到参数的对应表](references/assumptions.md#从主张落到实际年度输入)写明为什么是这条路径及持续期、替代路径为何不同。联动收入、利润、研发／税务、资本、融资及终值。已看过旧值如实说明，不声称盲选；不得把规则候选称为合理参数自动选择器。
 5. **计算并核验**：调用下表既有入口，保存完整请求／响应、运行ID与证据。按[执行与读取](references/delivery-and-explanation.md#执行与读取)核对真实输出位置、状态、拒绝及经济审阅；不在报告或Skill中重写估值公式。数值异常先追踪输入，不因结果难看反向改故事。
 6. **把经营研判与估值合成报告**：首页并列经营判断和主条件每股值；正文先把业务及业绩讲透，再说明其如何进入现金流、终值和股权桥。模型表、图及自动拼装报告只是材料，须由研究者完成独立可读的综合正文。通常选4—8幅关键图，优先解释实际经营，再展示预测；数据不足用表或说明原因，不凑图。复用`tools.research_charts`及既有发布入口，按所选稿型、[交付规范](references/delivery-and-explanation.md)和[图表契约](references/charts.md)交付。
@@ -79,6 +80,7 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 | 标准经营依据与经济审阅 | `tools.review_operating_evidence`、`tools.review_native_policy`；来源金额元与估值百万元分开。[经营事实](../../docs/guides/company-valuation-entry.md#从标准库取得经营事实依据) |
 | 研究图表 | `tools.research_charts --input … --output …`，仅绘制已核对数据和现有引擎输出，写新研究目录；不改事实、参数或页面。[图表输入与交付](references/charts.md) |
 | 经营证据与预测约束 | `tools.review_operating_constraints`；保留公司分母，核对单位／期间、分部增长贡献及显式条件；区分历史归因、条件关系和未建立，半年结构不套入TTM。[约束契约](../../docs/valuation/narrative-valuation-plan.md#经营证据到预测约束) |
+| 竞争优势与资本回报 | `tools.story_contrast 报告ID --returns --base main`，核对[年度整体回报与稳态新增回报](references/competitive-advantage.md#复核模型实际保留的优势)。 |
 | 同稿经营与风险对照 | `tools.story_contrast 报告ID 对照前缀 --base main`，核对[经营判断与每股差额](references/delivery-and-explanation.md#经营判断与每股差额)，区分已测试和遗漏的风险。 |
 | 运行发现／旧政策运行比较 | `tools.list_valuation_runs`、`tools.compare_valuations`；故事与具名交付ID另有命名空间。[更新与比较](references/updates-and-comparison.md) |
 | 已有跨公司／周期／资本效率条件 | 只在问题涉及时读取[统一情景](../../docs/valuation/native-uniform-scenarios.md)、[周期框架](../../docs/valuation/cyclical-valuation.md)、[资本效率](../../docs/valuation/capital-efficiency.md)，复用现有工具，保留全部拒绝与条件 |

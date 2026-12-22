@@ -1,4 +1,4 @@
-"""只读对照同份单股报告的两套已登记年度条件，不重算估值或推定价差。"""
+"""只读核对单股研究的资本回报或对照两套已登记条件，不重算估值。"""
 import argparse
 from datetime import datetime
 import json
@@ -18,7 +18,46 @@ def scenario(report, prefix):
     checked(datetime.fromisoformat(ttm['information_as_of']) <= report.information_as_of
             and ttm['money_unit'] == 'million_reporting_currency' and ttm['currency'] == 'CNY'
             and review['unit'] == 'million_CNY', '资料截止或金额单位不一致')
-    return result, {entry.id: entry.sha256 for _, entry in files}
+    return result, review, {entry.id: entry.sha256 for _, entry in files}
+
+
+def return_path(result, review):
+    """用相邻累计折现因子还原实际年度折现率，不把整体回报当作新增项目回报。"""
+    dcf = result['dcf']
+    years = []
+    previous = 1.0
+    for row, factor, roic in zip(review['forecast'], dcf['discount_factors'],
+                                 dcf['implied_roic_projections'], strict=True):
+        checked(number(factor) is not None and factor > 0, '累计折现因子须为正')
+        rate = previous / factor - 1
+        previous = factor
+        checked(number(roic) == row['implied_book_roic'], '年度账面回报与复核不符')
+        bridge = row['incremental_return_bridge']
+        years.append(dict(year=row['year'], effective_discount_rate=rate, book_roic=roic,
+                          book_spread=None if roic is None else roic - rate,
+                          incremental_status=bridge['status'], funded_year=bridge['funded_year'],
+                          incremental_nopat_per_reinvestment=number(bridge['incremental_nopat_per_reinvestment'])
+                          if bridge['status'] == 'computed' else None))
+    terminal = review['terminal']
+    book = number(dcf['implied_roic_terminal'])
+    marginal = number(dcf['terminal_roic'])
+    wacc = number(dcf['terminal_wacc'])
+    checked(book == terminal['implied_book_roic'] and marginal == terminal['assumed_marginal_roic']
+            and marginal is not None and wacc is not None, '终值资本回报与复核不符')
+    return dict(years=years, terminal=dict(book_roic=book, marginal_roic=marginal, wacc=wacc,
+                book_spread=None if book is None else book - wacc, marginal_spread=marginal - wacc),
+                transition=review['economic_checks']['terminal_transition'],
+                boundary='比率为小数，金额百万元。账面回报差为条件结果，不能据此认定优势年限。'
+                         '增量比率按资金对应期列示，非项目IRR。')
+
+
+def returns(report_id, prefix):
+    report = read_report(report_id)
+    checked(len(report.tickers) == 1 and report.financial_period and report.information_as_of,
+            '需单股报告及完整时点')
+    result, review, hashes = scenario(report, prefix)
+    return dict(report=report_id, ticker=report.tickers[0], period=report.financial_period.isoformat(),
+                base=prefix, sha256=hashes, limitations=report.limitations, **return_path(result, review))
 
 
 def metrics(result):
@@ -39,8 +78,8 @@ def contrast(report_id, base, other):
     report = read_report(report_id)
     checked(base != other and len(report.tickers) == 1 and report.financial_period and report.information_as_of,
             '需单股报告、完整时点和两个不同的条件前缀')
-    a, ah = scenario(report, base)
-    b, bh = scenario(report, other)
+    a, _, ah = scenario(report, base)
+    b, _, bh = scenario(report, other)
     checked(a['reference_snapshot'] == b['reference_snapshot'] and a['reference_snapshot']['id'],
             '参考版本不一致或缺失')
     diff = list(changes(a['inputs'], b['inputs']))
@@ -62,10 +101,13 @@ def contrast(report_id, base, other):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('report_id')
-    parser.add_argument('other', help='对照附件前缀')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('other', nargs='?', help='对照附件前缀')
+    mode.add_argument('--returns', action='store_true', help='只核对基准的年度及稳态资本回报')
     parser.add_argument('--base', default='main', help='基准附件前缀')
     args = parser.parse_args()
     try:
-        print(json.dumps(contrast(args.report_id, args.base, args.other), ensure_ascii=False, allow_nan=False))
+        output = returns(args.report_id, args.base) if args.returns else contrast(args.report_id, args.base, args.other)
+        print(json.dumps(output, ensure_ascii=False, allow_nan=False))
     except (ValueError, KeyError, TypeError, IndexError) as exc:
         parser.error(str(exc))
