@@ -2,6 +2,8 @@
 
 本Skill的程序调用与数据边界来自AlphaLake；公司研究、论点跟踪、假设说明和完整交付流程参考并改写自[Anthropic financial-services](https://github.com/anthropics/financial-services)。感谢Anthropic及原贡献者。
 
+经营摘要另对照 [OpenAI 首次覆盖工作流](https://github.com/openai/plugins/blob/main/plugins/public-equity-investing/skills/initiating-coverage/SKILL.md)的投资分歧与证伪要求，以及 [WorkBuddy 社区实测](https://cloud.tencent.com/developer/tutorial/practice/1190)展示的摘要组织。后者仅见持仓周策略局部样张。保留本地原文取证、公司条件和报告发布规则，不推断市场共识或移植交易建议。
+
 固定参考提交：`574ed3624aebd0418c7e96cd101262f30210ab26`；核对日期：2026-10-21，未宣称这是上游最新提交。此目录是**中文适配及重组版本**，不是上游原件：入口、references及报告模板均由AlphaLake改写，未复制上游计算器或模板实现。相关改写沿[Apache-2.0](LICENSE.txt)许可保留；许可证与该提交根LICENSE逐字节一致，SHA-256为`cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`。该提交文件树无NOTICE文件。
 
 既有图文交付参考同提交的[公司研究细则](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/initiating-coverage/references/task1-company-research.md)及[制图细则](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/initiating-coverage/references/task4-chart-generation.md)：借鉴业务／客户／竞争／治理的覆盖和先有研究、财务、估值再制图的依赖；改为中文网页研究、通常4—8幅关键图，不继承6,000—8,000词、管理层履历配额、25—35图或分五次请求的强制流程。现金与估值图直接消费AlphaLake已保存输出；`tools.research_charts`是既有本地展示工具，不是上游代码或第二套估值模型。

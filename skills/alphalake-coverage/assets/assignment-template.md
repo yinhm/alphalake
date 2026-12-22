@@ -10,6 +10,7 @@
 - 既有公司研究：`{previous_report_and_condition_paths_or_none}`；明确继承、修订或失效，不能自动退回原生默认。
 - 实际来源目录及资料包：`{canonical_source_paths}`；较新中报／季报／预告按其实际期间进入经营判断，未重建财务不冒称新TTM。
 - 唯一写目录：`{company_or_queue_work_directory}`；来源PDF只引用原归档。共享范围、进度、登记和选股指针由父Agent写。
+- 对照单公司 Skill 的[经营增量核验](../../alphalake-valuation/references/operating-analysis.md#把经营分歧落到可以核对的增量)，交回一项能区分不同解释的原文位置、差额和预测影响。只读到摘要时标出限制。
 - 增长判断：按单公司 Skill 核对经营日历。交代可比窗口、主要业务对首年增量的贡献、持续期、投入及反证。附前版已考虑的事实和本次改判依据，单季异常不能单独重置多年路径。
 
 - 经营正文：首次覆盖按[生意解读](../../alphalake-valuation/references/business.md)交回可直接刊出的公司开篇和经营正文，按财报和可核实的研究资料陈述业务、利润来源与反证，附来源定位。禁用设问、虚构场景和未经证实的客户动机。按[产业研究](../../alphalake-valuation/references/industry.md)保留具体产品和客户证据、获利环节与可比边界，季度更新核对原计划与实际结果。仅有预测理由或原文摘录时标记为待补研究。
