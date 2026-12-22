@@ -70,7 +70,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.research_reports validate
 
 ## 完整公司研究与图表
 
-首次覆盖先用[客户选择和利润来源](../../skills/alphalake-valuation/references/business.md)解释生意，再连接竞争、财务质量、资本配置与每股条件值。批量交付时逐家检查登记正文是否保留作者的经营分析，单独的估值修订不计作新完成的首次覆盖。深度、证据和报告结构沿[估值Skill](../../skills/alphalake-valuation/SKILL.md)，模板和[制图契约](../../skills/alphalake-valuation/references/charts.md)按需读取；简短结果解释不强制重做完整研究。
+首次覆盖先用[公开证据和利润来源](../../skills/alphalake-valuation/references/business.md)解释生意，再连接竞争、财务质量、资本配置与每股条件值。批量交付时逐家检查登记正文是否保留作者的经营分析，单独的估值修订不计作新完成的首次覆盖。深度、证据和报告结构沿[估值Skill](../../skills/alphalake-valuation/SKILL.md)，模板和[制图契约](../../skills/alphalake-valuation/references/charts.md)按需读取；简短结果解释不强制重做完整研究。
 
 首页同时说明关键经营分歧、最强反证及改变判断的观察；假设表连接证据、期间、年度路径及实际消费字段。解释旧条件、提出新研究条件与更新重估分别标明；较新中报／预告列明是否改变实际输入，取得新资料或登记新报告不等于已重估。研究执行及报告深度见[研究核对](../../skills/alphalake-valuation/references/research-and-thesis.md#先核对数据与证据)与[证据到参数](../../skills/alphalake-valuation/references/assumptions.md#从主张落到实际年度输入)，不增加财务准入或报告登记字段。
 
