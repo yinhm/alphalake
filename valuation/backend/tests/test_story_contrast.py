@@ -23,6 +23,7 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
     cases = {'a': model(.08, 12), 'b': model(.09, 10)}
     monkeypatch.setattr(sc, 'scenario', lambda report, key: (cases[key], {}, {}))
     out = sc.contrast('report', 'a', 'b')
+    assert out['investment_path']['base'][0]['net_research'] is None
     assert out['delta']['value_per_share'] == -2
     assert out['delta']['terminal_roic'] == pytest.approx(.01)
     assert out['inputs_changed'][0]['path'] == '/valuation_assumptions/rate'
@@ -106,3 +107,16 @@ def test_history_preserves_calendar_gaps_and_comparison_basis(monkeypatch):
     raw[0]['fiscal_year'] = 2022
     with pytest.raises(ValueError, match='重复财年'):
         sc.history('A', 'main', [])
+
+
+def test_investment_path_keeps_release_and_research_inside_total():
+    result = dict(inputs=dict(valuation_assumptions=dict(research_tax=dict(expenses=[5, 4]))),
+                  dcf=dict(revenue_projections=[90, 110], reinvestment_projections=[8, -2],
+                           fcff_projections=[-3, 7], research_amortization_projections=[2, 5]))
+    first, last = sc.investment_path(result)
+    assert first['net_other'] == 5
+    assert last == dict(year=2, revenue=110, invested=8, released=2, net=6, fcff=4,
+                        research_expense=9, net_research=2, net_other=4)
+    result['dcf']['research_amortization_projections'].pop()
+    with pytest.raises(ValueError, match='研发路径长度'):
+        sc.investment_path(result)

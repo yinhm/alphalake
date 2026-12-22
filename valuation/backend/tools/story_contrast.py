@@ -160,6 +160,33 @@ def check_peer(left, right):
     checked(basis(left) == basis(right), '同业财务来源、期间或调整口径不一致')
 
 
+def investment_path(result):
+    """按实际预测年累计，对照收入放缓时仍保留的投入和现金。"""
+    dcf = result['dcf']
+    policy = result['inputs']['valuation_assumptions'].get('research_tax')
+    amounts = dict(invested=0, released=0, net=0, fcff=0, research_expense=None,
+                   net_research=None, net_other=None)
+    if policy is not None:
+        expenses, amortization = policy['expenses'], dcf['research_amortization_projections']
+        checked(len(expenses) == len(amortization) == len(dcf['fcff_projections']), '研发路径长度不符')
+        amounts.update(research_expense=0, net_research=0)
+    path = []
+    for i, (sales, net, cash) in enumerate(zip(dcf['revenue_projections'], dcf['reinvestment_projections'],
+                                                dcf['fcff_projections'], strict=True)):
+        net, cash = number(net), number(cash)
+        amounts['invested'] += max(net, 0)
+        amounts['released'] += max(-net, 0)
+        amounts['net'] += net
+        amounts['fcff'] += cash
+        if policy is not None:
+            expense = number(expenses[i])
+            amounts['research_expense'] += expense
+            amounts['net_research'] += expense - number(amortization[i])
+            amounts['net_other'] = amounts['net'] - amounts['net_research']
+        path.append(dict(year=i+1, revenue=number(sales), **amounts))
+    return path
+
+
 def metrics(result):
     dcf = result['dcf']
     checked(math.isclose(dcf['pv_cash_flows_sum'] + dcf['pv_terminal_value'],
@@ -195,6 +222,8 @@ def contrast(report_id, base, other):
                 limitations=report.limitations, sha256={**ah, **bh}, base=base, other=other,
                 units='百万元人民币，增长与回报率为小数，每股值为元',
                 boundary='对照减基准。仅比较保存结果，含联动，未核定单因素、报价可比性或预测有效性。',
+                investment_path=dict(base=investment_path(a), other=investment_path(b),
+                                     basis='收入为当年，其余为从首年累计的未折现金额。净投入含净研发，其他为残差。'),
                 inputs_changed=diff, base_values=left, other_values=right, delta=delta)
 
 
