@@ -42,3 +42,7 @@
 Anthropic流程不是达摩达兰方法证明。估值定义、适用条件和原始出处沿AlphaLake[方法契约](../../docs/valuation/methodology-contract.md)与[引擎台账](../../docs/valuation/engine-change-ledger.md)；公司事实沿既有数据源，研究判断单列。未引入外部数据订阅、额外Skill依赖、新估值引擎或默认选择器。
 
 主Skill继续使用原生计算；独立、只复用数据的建模交叉校验仍由[alphalake-dcf](../alphalake-dcf/SKILL.md)承担。改写不解除引擎冻结、不授权同步／发布，也不把行业代理、管理层计划或研究情景认证为事实或合理价格。
+
+## 公司研究的公开流程对照
+
+[OpenAI Public Equity Investing](https://openai.com/business/plugins/public-equity-investing/)强调影响判断的分歧、证伪证据和未知项。[中信建投在 WorkBuddy 的公开案例](https://www.group.citic/html/2026/News_1009/3351.html)展示了业务构成和同业盈利对照。这些公开说明只用于比较任务设计，不能据此推断普通聊天的内部提示、WorkBuddy 的通用流程或各产品的实际报告质量。AlphaLake 用本地资料和获准来源完成[生意解读](references/business.md)，未引入外部插件依赖、评级或自动参数选择。

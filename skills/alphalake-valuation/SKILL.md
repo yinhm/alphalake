@@ -13,11 +13,15 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 
 本Skill由AlphaLake改写，研究流程借鉴Anthropic financial-services；来源、版本与取舍见[来源记录](UPSTREAM.md)，许可证见[LICENSE.txt](LICENSE.txt)。不要求另装这些上游Skill或订阅外部终端。
 
+## 首次覆盖先交代这笔生意
+
+先读[从客户的选择读懂公司](references/business.md)。初访读者应能沿着一次购买，理解客户为什么选它、谁拿走利润、扩张会占用什么，以及哪条证据最可能推翻判断。先把这段写成可直接刊出的正文，再查模型和交付细则。已看过旧值如实说明。首页给结论和条件值，运行信息留到文末。季度更新只重写发生变化的环节。
+
 ## 选择工作方式
 
 | 用户意图 | 工作范围 | 按需读取 |
 | --- | --- | --- |
-| 首次研究／完整估值 | 连续完成七步；先形成独立经营判断，再交付每股条件值、重要图表及计算依据 | [研究与论点](references/research-and-thesis.md)、[经营研判](references/operating-analysis.md)、[假设论证](references/assumptions.md)、[交付与解释](references/delivery-and-explanation.md)、[图表](references/charts.md) |
+| 首次研究／完整估值 | 先写经营正文，再完成七步。按所处阶段读右栏，勿一次铺开全部模板 | [研究与论点](references/research-and-thesis.md)、[经营研判](references/operating-analysis.md)、[假设论证](references/assumptions.md)、[交付与解释](references/delivery-and-explanation.md)、[图表](references/charts.md) |
 | 认识公司／研判经营或业绩 | 解释生意、最新业绩驱动、竞争、现金及资本配置，给近端前景和反证；未要求估值时不强行计算DCF | [研究与论点](references/research-and-thesis.md)、[经营研判](references/operating-analysis.md) |
 | 解释一个已有结果 | 找到保存的运行，核对原时点及实际输入，回答价值驱动 | [交付与解释](references/delivery-and-explanation.md)；无ID再读[更新与比较](references/updates-and-comparison.md) |
 | 深挖增长／利润率／WACC等单项 | 查该项输入、依据、相关约束和反例；仅获授权时计算条件对照 | [假设论证](references/assumptions.md) |
