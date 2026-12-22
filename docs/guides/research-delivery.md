@@ -25,7 +25,7 @@ workspace/research/<id>/
 
 `quarterly_review`专用于市场或具名组合的季度业绩综述，中文为“季度业绩回顾”，与公司初始覆盖、论点及一般研究专题分开。在`/research?kind=quarterly_review`筛选，详情仍使用`/research/<id>`。内容沿[季度回顾Skill](../../skills/alphalake-quarterly-review/SKILL.md)，只用已有TDX标准财务及本地资料，说明证券分母、同期可比覆盖及分类版本；无估值时`share_date=null`、`run_ids=[]`，市场综述不把数千只证券塞入`tickers`，完整范围作为登记附件。原稿没有公开定义或本地不具备的预期、主题及行情模块单列缺项，不新增数据渠道凑版式。
 
-完整公司研究须由作者完成[经营研判与内容复核](../../skills/alphalake-valuation/references/operating-analysis.md#交付前的读者验收)：业务如何赚钱、最新业绩的驱动及持续性、竞争、现金和资本负担，以及自己的判断与反证。模型表、图和计算前笔记自动拼装不等于这一工作已经完成；资料／模型笔记未形成完整分析时按现有`partial`及limitations登记。旧报告不自动改状态或内容；补充经营研究另建ID、关联前版，可复用原计算并明确未重估，不因改写正文制造新估值日。本要求不增加接口字段、模型准入或自动内容评分。
+完整公司研究须由作者完成[经营研判与内容复核](../../skills/alphalake-valuation/references/operating-analysis.md#交付前的读者验收)：业务如何赚钱、最新业绩的驱动及持续性、竞争、现金和资本负担，以及自己的判断与反证。按[原图核读](../../skills/alphalake-valuation/references/research-and-thesis.md#核读图表和附注)及[经营实例](../../skills/alphalake-valuation/references/operating-analysis.md#从原始证据修订判断)核对关键判断的统计范围、反证和估值影响。模型表、图和计算前笔记自动拼装不等于这一工作已经完成；资料／模型笔记未形成完整分析时按现有`partial`及limitations登记。旧报告不自动改状态或内容；补充经营研究另建ID、关联前版，可复用原计算并明确未重估，不因改写正文制造新估值日。本要求不增加接口字段、模型准入或自动内容评分。
 
 `published_at`由发布工具记录真实登记时点；`research_date`保留原研究日期，未知为空。财务期`financial_period`、带时区`information_as_of`及股本日`share_date`分别记录，不能借文件时间或登记时间补造。`tickers`、`run_ids`、`limitations`、`previous_id`按实际给定。
 
