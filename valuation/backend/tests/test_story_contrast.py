@@ -62,3 +62,47 @@ def test_return_path_separates_book_and_marginal_returns():
     dcf['discount_factors'][1] = 0
     with pytest.raises(ValueError, match='折现因子'):
         sc.return_path(result, review)
+
+
+def test_history_preserves_calendar_gaps_and_comparison_basis(monkeypatch):
+    from copy import deepcopy
+
+    raw = [dict(fiscal_year=y, revenues=100, ebit=profit, earnings_before_tax=None,
+                total_tax_expense=0) for y, profit in [(2025, 10), (2023, 0), (2022, 12), (2021, -1)]]
+    inputs = dict(raw_financials=raw, period_date_10k='2025-12-31',
+                  prepared_ttm=dict(financials=dict(revenues=100, ebit=15), period_end='2026-09-30', information_as_of='2026-11-01T00:00:00Z',
+                                    provenance={'source_database_sha256': 'test'}),
+                  adjustment_inputs=dict(has_operating_leases=False, has_r_and_d=True, amortization_period_n=5))
+    cash = dict(historical_margin_by_year=[None]*4, historical_s_c_by_year=[1]*4,
+                historical_roic_by_year=[None]*4)
+    rows = [dict(year=r['fiscal_year'], research_adjusted_margin=None, research_adjusted_sales_to_capital=1,
+                 unavailable_research_cohort_years=[], missing_balance_inputs=[]) for r in raw]
+    review = dict(margin_bridge=dict(model_input_margin=.15),
+                  capital=dict(historical_adjusted_roic=[None]*4), sustainability_evidence=dict(annual_rows=rows),
+                  forecast=[dict(year=1, revenue_million_cny=100, expense_basis_ebit_million_cny=0)])
+    peer = deepcopy(inputs)
+    peer['raw_financials'][0]['ebit'] = 5
+
+    def load(key, prefix):
+        report = SimpleNamespace(tickers=[key], financial_period=date(2026, 9, 30), limitations=[])
+        return report, dict(inputs=inputs if key == 'A' else peer, cashflow=cash), review, {}
+
+    monkeypatch.setattr(sc, 'loaded', load)
+    out = sc.history('A', 'main', ['B'])
+    assert out['ttm_ebit_margin'] == .15
+    assert out['annual'][2024] is None and out['annual'][2023]['ebit_margin'] == 0
+    assert out['annual'][2023]['missing_ebt'] and not out['annual'][2023]['missing_tax']
+    assert out['forecast_tests'][0] == dict(year=1, status='diagnostic', expense_margin=0,
+                                            observed=4, reached=3, longest=2)
+    assert out['peers'][0]['ebit_margin_gaps'][2025] == pytest.approx(.05)
+    assert out['peers'][0]['ebit_margin_gaps'][2024] is None
+    with pytest.raises(ValueError, match='重复'):
+        sc.history('A', 'main', ['A'])
+    peer['prepared_ttm']['provenance']['source_database_sha256'] = 'different'
+    with pytest.raises(ValueError, match='财务来源'):
+        sc.history('A', 'main', ['B'])
+    inputs['adjustment_inputs']['has_operating_leases'] = True
+    assert sc.history('A', 'main', [])['forecast_tests'][0]['status'] == 'lease_scope_requires_review'
+    raw[0]['fiscal_year'] = 2022
+    with pytest.raises(ValueError, match='重复财年'):
+        sc.history('A', 'main', [])

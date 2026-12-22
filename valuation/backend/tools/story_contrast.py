@@ -1,6 +1,6 @@
 """只读核对单股研究的资本回报或对照两套已登记条件，不重算估值。"""
 import argparse
-from datetime import datetime
+from datetime import date, datetime
 import json
 import math
 
@@ -51,13 +51,113 @@ def return_path(result, review):
                          '增量比率按资金对应期列示，非项目IRR。')
 
 
-def returns(report_id, prefix):
+def loaded(report_id, prefix):
     report = read_report(report_id)
     checked(len(report.tickers) == 1 and report.financial_period and report.information_as_of,
             '需单股报告及完整时点')
     result, review, hashes = scenario(report, prefix)
+    return report, result, review, hashes
+
+
+def returns(report_id, prefix):
+    report, result, review, hashes = loaded(report_id, prefix)
     return dict(report=report_id, ticker=report.tickers[0], period=report.financial_period.isoformat(),
                 base=prefix, sha256=hashes, limitations=report.limitations, **return_path(result, review))
+
+
+def persistence(values, threshold):
+    """缺年中断连续记录，未知与实际低于门槛分开。"""
+    run = longest = reached = 0
+    for value in values:
+        hit = value is not None and value >= threshold
+        reached += hit
+        run = run + 1 if hit else 0
+        longest = max(longest, run)
+    return dict(observed=sum(v is not None for v in values), reached=reached, longest=longest)
+
+
+def annual_history(result, review, end):
+    inputs, cash = result['inputs'], result['cashflow']
+    rows = inputs['raw_financials']
+    roics = cash['historical_roic_by_year']
+    checked(roics == review['capital']['historical_adjusted_roic'], '历史回报与复核不符')
+    checked(len({r['fiscal_year'] for r in rows}) == len(rows), '重复财年')
+    checked(len(roics) == min(10, len(rows)), '历史回报与年度行数不匹配')
+    history = {}
+    for raw, audit, margin, turnover, roic in zip(
+            rows[:10], review['sustainability_evidence']['annual_rows'],
+            cash['historical_margin_by_year'], cash['historical_s_c_by_year'], roics, strict=True):
+        year = raw['fiscal_year']
+        checked(year <= end and year == audit['year'] and margin == audit['research_adjusted_margin']
+                and turnover == audit['research_adjusted_sales_to_capital'], '财年或调整口径与复核不符')
+        sales = number(raw['revenues'])
+        ebit = number(raw['ebit'])
+        history[year] = dict(revenue_million_cny=sales, ebit_margin=ebit/sales if sales and sales > 0 and ebit is not None else None,
+                             adjusted_margin=number(margin), sales_to_closing_capital=number(turnover),
+                             adjusted_roic=number(roic), missing_ebt=raw['earnings_before_tax'] is None,
+                             missing_tax=raw['total_tax_expense'] is None,
+                             missing_research=audit['unavailable_research_cohort_years'],
+                             missing_balance=audit['missing_balance_inputs'])
+    return {y: history.get(y) for y in range(end-4, end+1)}
+
+
+def history(report_id, prefix, peers):
+    report, result, review, hashes = loaded(report_id, prefix)
+    inputs = result['inputs']
+    last = date.fromisoformat(inputs['period_date_10k'][:10])
+    checked(last <= report.financial_period, '年度窗口晚于报告期')
+    end = last.year
+    annual = annual_history(result, review, end)
+    output = dict(report=report_id, ticker=report.tickers[0], period=report.financial_period.isoformat(),
+                  base=prefix, sha256=hashes, limitations=report.limitations, annual=annual,
+                  forecast_tests=[], peers=[], boundary='最近五个财年。比率为小数，差为目标减同业。'
+                  '历史模型口径，非市场份额或竞争优势年限。期末资本倍率不代替税后回报。')
+    ttm = inputs['prepared_ttm']['financials']
+    sales, ebit = number(ttm['revenues']), number(ttm['ebit'])
+    current = ebit / sales if sales and sales > 0 and ebit is not None else None
+    if current is not None:
+        checked(current == review['margin_bridge']['model_input_margin'], '滚动利润率与复核不符')
+    output['ttm_ebit_margin'] = current
+    historical = [r['ebit_margin'] if r else None for r in annual.values()]
+    for row in review['forecast']:
+        sales = number(row['revenue_million_cny'])
+        ebit = number(row.get('expense_basis_ebit_million_cny'))
+        test = dict(year=row['year'])
+        if inputs['adjustment_inputs']['has_operating_leases']:
+            test['status'] = 'lease_scope_requires_review'
+        elif not sales or sales < 0 or ebit is None:
+            test['status'] = 'missing_comparable_margin'
+        else:
+            target = ebit / sales
+            test.update(status='diagnostic', expense_margin=target, **persistence(historical, target))
+        output['forecast_tests'].append(test)
+    seen = set(report.tickers)
+    for identifier in peers:
+        peer, other, audit, source = loaded(identifier, prefix)
+        ticker = peer.tickers[0]
+        checked(ticker not in seen, '同业不能重复或包含研究对象')
+        seen.add(ticker)
+        check_peer(inputs, other['inputs'])
+        rows = annual_history(other, audit, end)
+        gaps = dict.fromkeys(annual)
+        for year, row in annual.items():
+            pair = rows[year]
+            if row and pair and None not in (row['ebit_margin'], pair['ebit_margin']):
+                gaps[year] = row['ebit_margin'] - pair['ebit_margin']
+        output['peers'].append(dict(report=identifier, ticker=ticker, sha256=source, annual=rows,
+                                    limitations=peer.limitations, ebit_margin_gaps=gaps))
+    return output
+
+
+def check_peer(left, right):
+    def basis(inputs):
+        ttm, adj = inputs['prepared_ttm'], inputs['adjustment_inputs']
+        source = ttm['provenance']['source_database_sha256']
+        checked(source, '缺少同版财务来源')
+        return (source, ttm['period_end'], datetime.fromisoformat(ttm['information_as_of']),
+                inputs['period_date_10k'], adj['has_r_and_d'], adj['amortization_period_n'],
+                adj['has_operating_leases'])
+    checked(basis(left) == basis(right), '同业财务来源、期间或调整口径不一致')
 
 
 def metrics(result):
@@ -104,10 +204,19 @@ if __name__ == '__main__':
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('other', nargs='?', help='对照附件前缀')
     mode.add_argument('--returns', action='store_true', help='只核对基准的年度及稳态资本回报')
+    mode.add_argument('--history', action='store_true', help='近五个完整财年的盈利、资本及预测要求核对')
+    parser.add_argument('--peer', action='append', default=[], help='同业单股报告ID，仅历史核对，可重复')
     parser.add_argument('--base', default='main', help='基准附件前缀')
     args = parser.parse_args()
     try:
-        output = returns(args.report_id, args.base) if args.returns else contrast(args.report_id, args.base, args.other)
+        if args.peer and not args.history:
+            parser.error('--peer 仅与 --history 一起使用')
+        if args.history:
+            output = history(args.report_id, args.base, args.peer)
+        elif args.returns:
+            output = returns(args.report_id, args.base)
+        else:
+            output = contrast(args.report_id, args.base, args.other)
         print(json.dumps(output, ensure_ascii=False, allow_nan=False))
     except (ValueError, KeyError, TypeError, IndexError) as exc:
         parser.error(str(exc))
