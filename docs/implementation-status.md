@@ -4,7 +4,7 @@
 
 **数据接入与计算链已接通，经济假设仍是主要缺口。** 模型可计算、研究条件已交付、公司依据充分和预测准确分别判断。官方参考、公式复算或贴近股价都不能认证估值准确。
 
-公司研究Skill按[首次覆盖](../skills/alphalake-valuation/assets/report-template.md)和[季度更新](../skills/alphalake-valuation/assets/quarterly-update.md)分别交付。首次沿[产业研究](../skills/alphalake-valuation/references/industry.md)核实客户采用、竞争替代和获利环节，更新核对管理层计划、实际结果和价值变化。按[经营研判](../skills/alphalake-valuation/references/operating-analysis.md)和[成稿复核](../skills/alphalake-valuation/references/editorial-review.md)检查可比数据、反例、现金流及每股桥。分层抽样复核利润率隐含条件和最新经营反证。[同稿条件对照](../skills/alphalake-valuation/references/delivery-and-explanation.md#经营判断与每股差额)只读核对已登记年度情景的实际输入、现金流、终值和每股差额，不反推市场预期。[选股页](valuation/valuation-results-page-spec.md)区分三期原文研究、已计算、本期故事主值及可比较价差，保留未计算公司的研究链接。沿已登记模型核对预测期投入与累计现金低点，机械复核不代表逐家完成研究或已验证预测准确性。
+公司研究Skill按[首次覆盖](../skills/alphalake-valuation/assets/report-template.md)和[季度更新](../skills/alphalake-valuation/assets/quarterly-update.md)分别交付。首次沿[产业研究](../skills/alphalake-valuation/references/industry.md)核实客户采用、竞争替代和获利环节，更新核对管理层计划、实际结果和价值变化。按[经营研判](../skills/alphalake-valuation/references/operating-analysis.md)和[成稿复核](../skills/alphalake-valuation/references/editorial-review.md)检查可比数据、反例、现金流及每股桥。分层抽样复核利润率隐含条件和最新经营反证。[经营上行审查](../skills/alphalake-valuation/references/assumptions.md#经营上行与持续期)区分已计入的改善、一次性影响和长期优势。[同稿条件对照](../skills/alphalake-valuation/references/delivery-and-explanation.md#经营判断与每股差额)只读核对已登记年度情景的实际输入、现金流、终值和每股差额，不反推市场预期。[选股页](valuation/valuation-results-page-spec.md)区分三期原文研究、已计算、本期故事主值及可比较价差，保留未计算公司的研究链接。沿已登记模型核对预测期投入与累计现金低点，机械复核不代表逐家完成研究或已验证预测准确性。
 
 多家公司逐家研究由独立的[批次研究Skill](../skills/alphalake-coverage/SKILL.md)编排，委派多个子Agent使用单公司Skill，冻结范围并协调重型计算、断点续作和汇总交付；研究可并行，重型数据／计算仍串行隔离。查询进度或比较已有结果只读。执行中按公司记录阶段，在约定交付点汇总，取消后须明确指定批次才能恢复。不自动更新选股默认或重估已交报告。
 
