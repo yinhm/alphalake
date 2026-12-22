@@ -21,23 +21,72 @@ def scenario(report, prefix):
     return result, review, {entry.id: entry.sha256 for _, entry in files}
 
 
+def capital_test(capital, sales, nopat, roic, rate, prior):
+    """按利润率、周转、资本成本的顺序核对整体回报差，不作竞争归因。"""
+    checked((capital is not None and capital > 0) == (roic is not None), '期初资本与回报可用性不符')
+    margin = nopat / sales if sales is not None and sales > 0 else None
+    turnover = profit = change = None
+    if roic is not None:
+        checked(math.isclose(nopat / capital, roic, abs_tol=1e-10), '期初资本与账面回报不符')
+        profit = nopat - rate * capital
+        if margin is not None:
+            turnover = sales / capital
+            if prior and prior['turnover'] is not None:
+                change = dict(margin=(margin - prior['nopat_margin']) * prior['turnover'],
+                              turnover=margin * (turnover - prior['turnover']),
+                              discount_rate=prior['effective_discount_rate'] - rate)
+                checked(math.isclose(sum(change.values()), roic - rate - prior['book_spread'],
+                                     abs_tol=1e-10), '回报差变动未衔接')
+    return dict(opening_capital=capital, revenue=sales, nopat_margin=margin, turnover=turnover,
+                economic_profit=profit, spread_change=change)
+
+
 def return_path(result, review):
     """用相邻累计折现因子还原实际年度折现率，不把整体回报当作新增项目回报。"""
     dcf = result['dcf']
+    raw, adj = result['ltm_financials'], result['adjusted']
+    parts = [number(raw[k]) for k in ('consolidated_book_equity', 'bv_debt', 'cash_and_marketable_securities')]
+    equity, debt, cash = parts
+    research, leases = number(adj['value_of_research_asset']), number(adj['pv_of_operating_leases'])
+    capital = None if None in (*parts, research, leases) else equity + debt - cash + research + leases
+    policy = result['inputs']['valuation_assumptions']['research_tax']
+    count = len(review['forecast'])
+    checked(len(dcf['ebit_projections']) == len(dcf['cash_tax_projections']) == count,
+            '利润或税额路径长度不符')
+    if policy is not None:
+        checked(len(policy['expenses']) == len(dcf['research_amortization_projections']) == count,
+                '研发路径长度不符')
     years = []
     previous = 1.0
-    for row, factor, roic in zip(review['forecast'], dcf['discount_factors'],
-                                 dcf['implied_roic_projections'], strict=True):
+    for row, factor, roic, sales, nopat, net in zip(
+            review['forecast'], dcf['discount_factors'], dcf['implied_roic_projections'],
+            dcf['revenue_projections'], dcf['nopat_projections'], dcf['reinvestment_projections'], strict=True):
         checked(number(factor) is not None and factor > 0, '累计折现因子须为正')
         rate = previous / factor - 1
         previous = factor
         checked(number(roic) == row['implied_book_roic'], '年度账面回报与复核不符')
         bridge = row['incremental_return_bridge']
+        margin_parts = None
+        if sales is not None and sales > 0:
+            ebit = number(dcf['ebit_projections'][len(years)])
+            tax = number(dcf['cash_tax_projections'][len(years)])
+            checked(math.isclose(ebit - tax, nopat, abs_tol=1e-8), '税后经营利润未衔接')
+            margin_parts = dict(adjusted_ebit=ebit/sales, cash_tax=tax/sales)
+            if policy is not None:
+                i = len(years)
+                net_rd = number(policy['expenses'][i]) - number(dcf['research_amortization_projections'][i])
+                expense = number(row['expense_basis_ebit_million_cny'])
+                checked(math.isclose(net_rd, number(row['research_net_investment_million_cny']), abs_tol=1e-8)
+                        and math.isclose(expense + net_rd, ebit, abs_tol=1e-8), '费用化利润与净研发未衔接')
+                margin_parts.update(expense_ebit=expense/sales, net_research=net_rd/sales)
         years.append(dict(year=row['year'], effective_discount_rate=rate, book_roic=roic,
                           book_spread=None if roic is None else roic - rate,
-                          incremental_status=bridge['status'], funded_year=bridge['funded_year'],
+                          **capital_test(capital, number(sales), number(nopat), roic, rate, years[-1] if years else None),
+                          margin_parts=margin_parts, incremental_status=bridge['status'], funded_year=bridge['funded_year'],
                           incremental_nopat_per_reinvestment=number(bridge['incremental_nopat_per_reinvestment'])
                           if bridge['status'] == 'computed' else None))
+        if capital is not None:
+            capital += number(net)
     terminal = review['terminal']
     book = number(dcf['implied_roic_terminal'])
     marginal = number(dcf['terminal_roic'])
@@ -45,9 +94,11 @@ def return_path(result, review):
     checked(book == terminal['implied_book_roic'] and marginal == terminal['assumed_marginal_roic']
             and marginal is not None and wacc is not None, '终值资本回报与复核不符')
     return dict(years=years, terminal=dict(book_roic=book, marginal_roic=marginal, wacc=wacc,
-                book_spread=None if book is None else book - wacc, marginal_spread=marginal - wacc),
+                book_spread=None if book is None else book - wacc, marginal_spread=marginal - wacc,
+                **capital_test(capital, number(dcf['terminal_revenue']), number(dcf['terminal_nopat']),
+                               book, wacc, years[-1])),
                 transition=review['economic_checks']['terminal_transition'],
-                boundary='比率为小数，金额百万元。账面回报差为条件结果，不能据此认定优势年限。'
+                boundary='比率为小数，金额百万元。周转为倍数。回报差变动按利润率、周转、折现率顺序分解，非因果或优势年限。'
                          '增量比率按资金对应期列示，非项目IRR。')
 
 

@@ -41,22 +41,44 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
 
 def test_return_path_separates_book_and_marginal_returns():
     dcf = dict(discount_factors=[1/1.1, 1/1.1/1.08], implied_roic_projections=[None, .14],
-               implied_roic_terminal=.12, terminal_roic=.08, terminal_wacc=.08)
+               research_amortization_projections=[1, 1], ebit_projections=[-2, 2], cash_tax_projections=[0, .6],
+               revenue_projections=[10, 20], nopat_projections=[-2, 1.4], reinvestment_projections=[10, 5],
+               terminal_revenue=18, terminal_nopat=1.8, implied_roic_terminal=.12, terminal_roic=.08, terminal_wacc=.08)
     rows = [dict(year=i, implied_book_roic=value,
                  incremental_return_bridge=dict(status='not_inferred_from_explicit_budget', funded_year=None))
             for i, value in enumerate([None, .14], 1)]
+    rows[0].update(research_net_investment_million_cny=0, expense_basis_ebit_million_cny=-2)
+    rows[1].update(research_net_investment_million_cny=.5, expense_basis_ebit_million_cny=1.5)
     review = dict(forecast=rows, terminal=dict(implied_book_roic=.12, assumed_marginal_roic=.08),
                   economic_checks=dict(terminal_transition={}))
-    result = dict(dcf=dcf)
+    result = dict(dcf=dcf, inputs=dict(valuation_assumptions=dict(research_tax=dict(expenses=[1, 1.5]))),
+                  ltm_financials=dict(consolidated_book_equity=3, bv_debt=1,
+                  cash_and_marketable_securities=6), adjusted=dict(value_of_research_asset=2,
+                                                                  pv_of_operating_leases=0))
     path = sc.return_path(result, review)
     assert path['years'][0]['book_spread'] is None
     assert path['years'][1]['book_spread'] == pytest.approx(.06)
     assert path['years'][1]['incremental_nopat_per_reinvestment'] is None
     assert path['terminal']['book_spread'] == pytest.approx(.04)
     assert path['terminal']['marginal_spread'] == 0
+    assert path['years'][0]['economic_profit'] is None and path['years'][1]['spread_change'] is None
+    assert path['years'][1]['margin_parts'] == pytest.approx(dict(
+        adjusted_ebit=.1, expense_ebit=.075, net_research=.025, cash_tax=.03))
+    assert path['years'][1]['economic_profit'] == pytest.approx(.6)
+    assert path['terminal']['spread_change'] == pytest.approx(dict(margin=.06, turnover=-.08, discount_rate=0))
+    assert path['terminal']['opening_capital'] == 15
+    dcf['reinvestment_projections'][1] = -5
+    with pytest.raises(ValueError, match='期初资本'):
+        sc.return_path(result, review)
+    dcf['reinvestment_projections'][1] = 5
     rows[0]['incremental_return_bridge'].update(status='computed', funded_year=2,
                                                incremental_nopat_per_reinvestment=0)
     assert sc.return_path(result, review)['years'][0]['incremental_nopat_per_reinvestment'] == 0
+    rows[1].update(research_net_investment_million_cny=1, expense_basis_ebit_million_cny=1)
+    with pytest.raises(ValueError, match='净研发'):
+        sc.return_path(result, review)
+    result['inputs']['valuation_assumptions']['research_tax'] = None
+    assert 'net_research' not in sc.return_path(result, review)['years'][1]['margin_parts']
     dcf['terminal_roic'] = .12
     with pytest.raises(ValueError, match='终值资本回报'):
         sc.return_path(result, review)
