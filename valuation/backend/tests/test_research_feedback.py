@@ -152,3 +152,39 @@ def test_progress_two_quarters(tmp_path, monkeypatch):
     assert json.loads((tmp_path/'final').read_text())['error_pp']==pytest.approx(-2)
     with pytest.raises(ValueError):
         f.progress('r',f.date(2026,12,31),tmp_path/'invalid')
+
+
+def test_screen_tracks_exact_report_without_invalidating_unrelated_reviews(monkeypatch):
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    rows = [dict(ticker=t, name=t, report_id=t, url='/research/'+t, mode='story', run_id=t,
+                 financial_period='2026-09-30', research={'published_at':'2026-12-21T00:00:00Z'})
+            for t in ('a', 'b')]
+    data = dict(rows=rows, dataset=dict(build_version='story-screen-v1'))
+    monkeypatch.setattr(f, 'load_dataset', lambda i: (data, None, i))
+    reports = {t:SimpleNamespace(tickers=[t], status='complete', financial_period='2026-09-30',
+               published_at=datetime.fromisoformat('2026-12-21T00:00:00Z'), run_ids=[t]) for t in ('a','b')}
+    monkeypatch.setattr(f, 'read_report', reports.__getitem__)
+    monkeypatch.setattr(f, 'company_watch', lambda r: [{'period':'2026-12-31'}])
+    _, old = f.screen_rows('first')
+    rows[1].update(report_id='new', url='/research/new', mode='pending', run_id=None)
+    reports['new'] = SimpleNamespace(**{**vars(reports['b']), 'run_ids':[]})
+    signature, new = f.screen_rows('second')
+    assert signature == 'second' and len(new) == 2
+    assert [new[k]['ticker'] for k in old.keys() & new.keys()] == ['a']
+    for change in ({'ticker':'a'}, {'url':'/research/b'}, {'run_id':'b'},
+                   {'mode':'diagnostic'}, {'financial_period':'2026-06-30'}):
+        original = rows[1]
+        rows[1] = original | change
+        with pytest.raises(ValueError, match='选股'):
+            f.screen_rows('second')
+        rows[1] = original
+    from tools.valuation_results import digest_value
+
+    rows[0]['renewal'] = dict(previous_run='a')
+    rows[0]['run_id'] = digest_value(['a', rows[0]['renewal']])
+    assert f.screen_rows('financing')[1] == new
+    rows[0]['renewal']['previous_run'] = 'b'
+    with pytest.raises(ValueError, match='融资'):
+        f.screen_rows('financing')

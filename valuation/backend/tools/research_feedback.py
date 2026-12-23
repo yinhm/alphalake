@@ -12,6 +12,7 @@ from data_sources.paths import workspace_path
 from data_sources.research_reports import read_report, verified_file
 from data_sources.stock.metrics import quarter
 from data_sources.stock.pages import METRICS as STOCK_METRICS, point_state, snapshot
+from data_sources.valuation_results import load_dataset
 
 FIELDS = ('revenue', 'operating_profit', 'operating_cash_flow', 'capital_expenditure_cash')
 METRICS = ('growth', 'margin', 'cash', 'capex')
@@ -376,11 +377,53 @@ def watch_rows(report, expected=None):
     return item, pending
 
 
-def watch(report_id, output, reviews):
+def screen_rows(dataset):
+    """按选股索引逐家公司取原件，其他公司的换稿不应使本公司的复核失效。"""
+    from tools.valuation_results import digest_value
+
+    data, _, signature = load_dataset(dataset)
+    if data['dataset']['build_version'] != 'story-screen-v1':
+        raise ValueError('仅支持已登记的公司故事批次')
+    pending, seen = {}, set()
+    for row in data['rows']:
+        ticker, identifier = row['ticker'], row.get('report_id')
+        if ticker in seen or not identifier or row.get('url') != '/research/' + identifier:
+            raise ValueError(ticker + ' 选股证券重复或缺报告链接')
+        seen.add(ticker)
+        report = read_report(identifier)
+        mode, run = row.get('mode'), row.get('run_id')
+        renewal = row.get('renewal')
+        if renewal is not None:
+            if mode != 'story' or run != digest_value([ticker, renewal]):
+                raise ValueError(ticker + ' 选股融资复核版本不符')
+            run = renewal['previous_run']
+        if (report.tickers != [ticker] or report.status == 'archived'
+                or str(report.financial_period) != row['financial_period']
+                or report.published_at != datetime.fromisoformat(row['research']['published_at'])
+                or not (mode == 'pending' and not run and not report.run_ids
+                        or mode in ('story', 'diagnostic') and run and run in report.run_ids)):
+            raise ValueError(ticker + ' 选股与登记报告版本或运行不符')
+        for claim in company_watch(report):
+            key = digest(json.dumps([ticker, identifier, run, claim], sort_keys=True).encode())[:16]
+            if key in pending:
+                raise ValueError('重复跟踪项')
+            pending[key] = dict(ticker=ticker, name=row['name'], source=identifier,
+                                claim=claim, target=target(claim['period']))
+    if not pending:
+        raise ValueError('空清单')
+    return signature, pending
+
+
+def watch(report_id, output, reviews, screen=False):
     from tools.data_health import guidance
 
-    report = read_report(report_id)
-    item, pending = watch_rows(report)
+    if screen:
+        signature, pending = screen_rows(report_id)
+        source = dict(dataset=report_id, dataset_sha256=signature,
+                      watch_sha256=digest(json.dumps(pending, sort_keys=True).encode()))
+    else:
+        item, pending = watch_rows(read_report(report_id))
+        source = dict(source=report_id, watch_sha256=item.sha256)
     if not isinstance(reviews, dict):
         raise ValueError('复核须按登记键提交')
     periods = {row['target'] for row in pending.values()}
@@ -406,7 +449,7 @@ def watch(report_id, output, reviews):
                                status=adjudicate(version, review), review=review)
     if set(reviews)-set(result):
         raise ValueError('未知复核项')
-    print(save(output, dict(source=report.id, watch_sha256=item.sha256, release=release['release_id'],
+    print(save(output, dict(**source, release=release['release_id'],
                             as_of=release['information_as_of'], checked_at=datetime.now(timezone.utc).isoformat(),
                             guidance={p: {k: x[k] for k in ('latest','stale','scope')} for p,x in notices.items()},
                             rows=result)))
@@ -427,6 +470,7 @@ def main():
         for arg in args:
             cmd.add_argument(arg, type={'period': date.fromisoformat, 'root': Path, 'output': Path}.get(arg, str))
         if name == 'watch':
+            cmd.add_argument('--screen', action='store_true', help='首个参数改传已登记的选股批次 ID，按逐股报告取观察项')
             cmd.add_argument('--reviews', type=lambda p: json.loads(Path(p).read_bytes()), default={})
     kwargs = vars(cli.parse_args())
     kwargs.pop('func')(**kwargs)

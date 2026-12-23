@@ -62,7 +62,7 @@
 证券,名称,指标,观察期,来源,验证条件,处理,本次链接
 ```
 
-`coverage status` 核对单股和整批清单是否一致，不判断经营结论。后续收到披露复核任务才执行 `./alphalake research feedback watch "$BATCH_REPORT_ID" "$OUTPUT"`，传综述登记 ID，输出到 derived 新文件。正式披露后按原检验条件逐项复核，预告和材料缺失不能自动判定。
+`coverage status` 核对单股和整批清单是否一致，不判断经营结论。后续收到披露复核任务才执行 `./alphalake research feedback watch "$BATCH_REPORT_ID" "$OUTPUT"`，传综述登记 ID，输出到 derived 新文件。跟踪已更新个股的选股组合用 `./alphalake research feedback watch "$DATASET" "$OUTPUT" --screen`，锁定登记批次，按其每家实际报告取观察项。原综述继续绑定原批次。正式披露后按原检验条件逐项复核，预告和材料缺失不能自动判定。
 
 ## 交接与恢复
 

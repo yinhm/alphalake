@@ -20,6 +20,14 @@ mkdir -p "$F"
 ./alphalake research feedback watch "$BATCH_REPORT_ID" "$F/reviewed.json" --reviews "$F/reviews.json"
 ```
 
+跟踪当前选股组合时，从 `./alphalake delivery health` 取 `screen.id` 作为 `DATASET`，显式指定已登记的故事批次。个股换稿后的 Screen 和原综述可分别复核。
+
+```bash
+./alphalake research feedback watch "$DATASET" "$F/screen.json" --screen
+```
+
+选股模式逐行核对个股证券、链接、基期、登记时间和运行，直接取该版本的 `watch`。诊断和有据未计算也纳入。重复证券、版本不符或缺附件均拒绝整次输出。输出保留批次与清单摘要。键按证券、报告、运行及观察内容生成，其他公司换稿不改变本行键。沿用复核前按新键集筛选，另存被替代记录。旧综述仍使用其原始清单和原复核键，二者不混用。
+
 批次登记附件 `watch` 为 UTF-8 CSV，列为证券、名称、指标、观察期、来源、验证条件、处理、本次链接。链接指向登记个股，附件 `watch` 为逐项 JSON 数组，依次核对 metric、period、source、test、consequence。新稿观察期用 YYYY-MM-DD 季末日期，在指标和验证条件中写清实际窗口及分母。既有年报、年末、第四季度、三季末滚动年及同比标签按原定义解析，未知写法显式拒绝。见[单股示例](../../skills/alphalake-valuation/references/runtime.md#下期观察项)。
 
 整批交付时，`./alphalake coverage status "$BATCH"` 先核对每家观察项非空、字段有效且不重复，再查综述登记完整、每项与本轮公司报告逐字相符。包括诊断和未计算研究，范围外除外。串股、误引旧版、重项或漏项均不通过。披露跟踪可以只检查已登记的部分观察项，不能替代整批验收。
