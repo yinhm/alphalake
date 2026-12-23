@@ -286,3 +286,65 @@ def test_catalog_cache_isolated_between_workspaces(workspace, tmp_path, monkeypa
     folder, body = draft(second, title='第二空间')
     publish(folder, body)
     assert catalog()['reports'][0]['title'] == '第二空间'
+
+
+def test_company_history_separates_rewrites_and_active_screen(workspace, monkeypatch, capsys):
+    from tools import research_reports as cli
+
+    ticker = 'SZSE:300866'
+    for name, day in [('original', '2026-11-01'), ('rewrite', '2026-11-02')]:
+        folder, metadata = draft(workspace, name, run_ids=['one-run'], research_date=day,
+                                 previous_id='original' if name == 'rewrite' else None)
+        metadata['files'][1]['id'] = 'main-request'
+        publish(folder, metadata)
+    # 排在公司前面的综述超过一页，不能截断公司版本；提到证券也不能算作该股报告。
+    for i in range(21):
+        folder, metadata = draft(workspace, f'batch-{i}', research_date='2026-12-01',
+                                 kind='narrative_batch', tickers=[ticker, 'SHSE:688018'])
+        publish(folder, metadata)
+    folder, metadata = draft(workspace, 'other', title=ticker, tickers=['SHSE:688018'])
+    publish(folder, metadata)
+    row = dict(ticker=ticker, report_id='original', run_id='one-run', admission='review', mode='story')
+    monkeypatch.setattr(cli, 'load_dataset', lambda _: ({'rows': [row]}, None, 'hash'))
+    monkeypatch.setattr('sys.argv', ['research_reports', 'history', ticker, '--dataset', 'test'])
+    main()
+    company = json.loads(capsys.readouterr().out)['companies'][ticker]
+    assert company['screen']['report_id'] == 'original' and company['screen']['admission'] == 'review'
+    assert [r['id'] for r in company['reports']] == ['rewrite', 'original']
+    new, old = company['reports']
+    assert new['previous_id'] == old['id'] and new['run_ids'] == old['run_ids']
+    assert new['registered_hashes'] == old['registered_hashes'] and 'main-request' in old['registered_hashes']
+
+
+def test_sources_only_verified_documents_and_isolated_failure(workspace, monkeypatch, capsys):
+    from data_sources.cninfo_documents import document_lock, publish_reference
+    from tools import research_reports as cli
+
+    ticker, other = 'SZSE:300866', 'SHSE:688018'
+    folder, metadata = draft(workspace, 'filing', financial_period='2026-09-30')
+    url = 'https://static.cninfo.com.cn/finalpage/2026-10-28/123.PDF'
+    pdf = workspace / metadata['files'][2]['path']
+    sha = file_digest(pdf)
+    with document_lock(url):
+        publish_reference(url, pdf, sha)
+    doc = dict(title='三季报', path=f'cninfo/objects/{sha[:2]}/{sha}.pdf',
+               sha256=sha, url=url, pages=[2], page_count=3, amounts_cny={'旧稿': 123})
+    (folder / 'evidence.json').write_text(json.dumps(dict(ticker=ticker, documents={'Q3': doc}, result='旧结论')))
+    metadata['files'].append(dict(id='evidence', label='原文', path='research/filing/evidence.json'))
+    publish(folder, metadata)
+    rows = [dict(ticker=t, financial_period='2026-09-30', research={'filing_id': 'filing'}) for t in (ticker, other)]
+    monkeypatch.setattr(cli, 'load_dataset', lambda _: ({'rows': rows}, None, 'hash'))
+    monkeypatch.setattr('sys.argv', ['research_reports', 'sources', ticker, other, '--dataset', 'test'])
+    with pytest.raises(SystemExit) as stop:
+        main()
+    assert stop.value.code == 1
+    result = json.loads(capsys.readouterr().out)
+    assert list(result['errors']) == [other] and list(result['companies']) == [ticker]
+    found = result['companies'][ticker]['documents']['Q3']
+    assert found['path'] == doc['path'] and found['pages'] == [2] and found['fetched_at'] is None
+    assert 'amounts_cny' not in found and '旧结论' not in str(result)
+    with pytest.raises(ValueError, match='基期'):
+        cli.sources(ticker, 'filing', '2026-06-30')
+    (workspace / doc['path']).write_bytes(b'%PDF-tampered')
+    with pytest.raises(ValueError, match='hash'):
+        cli.sources(ticker, 'filing')

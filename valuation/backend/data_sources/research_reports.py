@@ -180,7 +180,7 @@ def catalog(query='', kind=None, offset=0, limit=20):
             reports.append((order, encoded))
     reports.sort(key=lambda row: row[0], reverse=True)
     return dict(contract=CONTRACT, total=len(reports), offset=offset, limit=limit, issues=issues,
-                reports=[json.loads(encoded) for _, encoded in reports[offset:offset + limit]])
+                reports=[json.loads(encoded) for _, encoded in reports[offset:None if limit is None else offset + limit]])
 
 
 def registered_file(report, identifier):

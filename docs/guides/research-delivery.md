@@ -19,6 +19,17 @@ workspace/research/<id>/
 
 目录中出现有效`research.json`才进入列表。写正文／附件、准备元数据、校验后执行发布；HTTP接口只读，没有上传、编辑、重新计算或自动行情刷新。
 
+## 原文定位与版本核对
+
+```bash
+./alphalake research report sources SHSE:688018 SZSE:300866
+./alphalake research report history SHSE:688018 SZSE:300866
+```
+
+两条命令只读，按规范证券 ID 一次查一组。默认取当前 Screen，可加 `--dataset <选股批次ID>`。`sources` 只给出已关联的财报定位，不带前版的预测与估值。单家公司可改用 `--filing-id <原文登记ID>`。核对登记附件、官方 URL、归档路径、哈希与登记页码范围。仍须打开原文查公司、期间、合并范围和实际页码。未关联不代表无披露。首次研究先写经营判断，再查前版。
+
+`history` 按证券精确列出单公司报告和 `screen` 引用，排除组合及季度综述，不替用户选版本。季度更新先定位当时的主张、检验条件与输入。`registered_hashes` 只列已登记的 `main-request` 和 `main-result` 哈希，选定版本后按下文 `validate` 实核附件，再比真实输入和结果。同一运行改写正文不能计作重算。退出非零时读取 `errors` 或 `catalog_issues` 及标准错误，保留可核验公司的结果。
+
 ## 登记格式
 
 固定契约`alphalake-research-v1`。必需`contract/id/title/summary/kind/files`；`report_file`默认`report`。种类为`initial_coverage/thesis/independent_dcf/narrative_batch/research_note/quarterly_review`；状态`complete/partial/archived`只表示研究交付状态，不是参数批准或预测认证。
@@ -58,11 +69,11 @@ workspace/research/<id>/
 从仓库根目录、已配置后端环境执行：
 
 ```bash
-PYTHONPATH=valuation/backend .venv/bin/python -m tools.research_reports publish \
+./alphalake research report publish \
   workspace/research/anker-initial-20261017 \
   --metadata workspace/derived/research-publish/anker-initial.json
 
-PYTHONPATH=valuation/backend .venv/bin/python -m tools.research_reports validate \
+./alphalake research report validate \
   workspace/research/anker-initial-20261017
 ```
 
