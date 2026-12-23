@@ -13,13 +13,15 @@
 `TICKER` 取完整证券 ID，如 `SHSE:688018`。首次研究先做以下两项，避免旧目标价影响经营判断。
 
 ```bash
-./alphalake research report sources "$TICKER"
-./alphalake research evidence "$TICKER"
+./alphalake research report freeze "$TICKER"
+sha256sum "$WORKSPACE/$PACKET_PATH"
 ```
 
-前者按当前 Screen 的原文登记找本地财报，不返回旧研判和估值。可用 `--dataset "$DATASET"` 锁定选股批次，或对单家公司用 `--filing-id "$FILING_ID"` 直接查已知原文登记。两者互斥。逐家看 `companies` 和 `errors`。缺关联只说明此入口没找到可核验的原文，仍检查已提供的材料、现有归档与正式财务。后者按已发布 Stock 取经营变动，先对齐两者期间。
+首条命令按当前 Screen 定位资料，返回 `companies[证券ID].path` 和 `sha256`，把相对路径赋给 `PACKET_PATH`，用实际工作区根目录和第二条命令核对。协调者已提供快照时直接核对该文件，不各自重取。把文件 SHA-256 记为 `packet_sha256`。只给独立作者这份快照和其中的原始文件，不传整份旧登记目录。可用 `--dataset "$DATASET"` 锁定选股批次，或对单家公司用 `--filing-id "$FILING_ID"` 直接查已知原文登记。两者互斥。逐家看 `companies` 和 `errors`。缺关联只说明此入口没找到可核验的原文，仍检查已提供的材料、现有归档与正式财务。按已发布 Stock 的经营变动核对期间。
 
-在 `companies[证券ID].documents` 读取每份报告的 `path`（相对实际 workspace）、标题、网址、哈希和页码。`pages` 只作线索，不能限制阅读范围。核实封面、实际页数和期别，全文定位产品表，再向前找所属章节。下例中 `PDF` 为归档绝对路径，`N` 为 PDF 物理页。表跨页时连看表头和续表，文本错列要回看原页。
+快照的 `operating` 包含 `quarter`、`two_quarters`、`ytd`、`ttm_revenue`（金额为元）和 `operating_calendar`，不带估值。若需单查，可分别用 `./alphalake research report sources "$TICKER"` 和 `./alphalake research evidence "$TICKER"`。缺失或冲突时分清缺档、基期与发布版本，不用旧估值填缺口。
+
+在快照的 `documents` 读取每份报告的 `path`（相对实际 workspace）、标题、网址、哈希和页码。`pages` 只作线索，不能限制阅读范围。核实封面、实际页数和期别，全文定位产品表，再向前找所属章节。下例中 `PDF` 为归档绝对路径，`N` 为 PDF 物理页。表跨页时连看表头和续表，文本错列要回看原页。
 
 ```bash
 pdfinfo "$PDF" | grep '^Pages:'

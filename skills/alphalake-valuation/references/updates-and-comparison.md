@@ -63,6 +63,12 @@
 
 当主值显著变化、经营方向翻转或主值与诊断互换时，发布前复核判断本身。先重放旧请求，固定其余输入，分别比较只改近端与连同中远期更新的结果，检查投入联动、预测期现值和终值现值。比较路径须经济可解释，无法分离则报告联合影响。如差异主要来自远期，列支持远期修订的公司证据。解释不清的替代方案仅作对照，勿登记为取代有效旧稿的新主条件。不要为减小波动而限制修订幅度。
 
+### 替换前的核对
+
+正式改值用 Screen 当前模型报告作基准，先核对本期冻结快照。用 `./alphalake research contrast "$BASE_REPORT" --candidate "$MODEL_DIR" --filing-id "$FILING_ID"` 读取候选的 `main-request.json`、`main-result.json`、`main-review.json` 并重放两版。检查 `binding.packet_sha256` 与写作前保存的快照相同。核对 `inputs_changed` 及 `effective`，区分实际生效参数和未生效字段。把 `delta_per_share` 的预测期、终值及其余调整并列，交代两版股本及融资更新。远期差额需要远期证据，不能用某个季度解释整条十年路径。
+
+正式报告 `previous_id` 指向基准。输入变更时登记 `story-revision` JSON，保存原样 `binding` 和 `grounds`。后者逐一对应输出 `groups` 的组名，每组写 `reason`（`new_evidence` 或 `correction`）、`source`（事件 ID、原文 `文件SHA256#p页号` 或非空底稿指标如 `two_quarters.revenue_growth`）及 `explanation`（新增事实或错误、受影响年份、推导与反证）。不得把已知事实换个版本重复计作新依据。若 `previous_packet_sha256` 为空，人工核对前稿已消化的证据，切勿倒填旧快照。同证据下的不同偏好只作对照。无法重放或无法举证时，不替换原故事。
+
 ## 解释变化的顺序
 
 先比**实际输入**，至少覆盖：

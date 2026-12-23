@@ -22,11 +22,11 @@
 按规范 ID 一次查询一组，避免逐股重扫目录。`DATASET` 为取材用的已有 Screen 批次，和本轮新建的研究批次名分开。使用默认选股结果时可省略 `--dataset`，首次读取后记下实际 ID。
 
 ```bash
-./alphalake research report sources "$T1" "$T2" --dataset "$DATASET"
+./alphalake research report freeze "$T1" "$T2" --dataset "$DATASET"
 ./alphalake research report history "$T1" "$T2" --dataset "$DATASET"
 ```
 
-`sources` 只提供已核验的登记和原文位置。按证券分发 `companies` 及缺项，退出非零仍查 `errors`，不要把未关联说成无财报。规范路径相对 workspace，页码只作起点。作者核对原文的报表范围、页码和业务增量，记录最强反证。发生新披露时另核对最新期间。
+`freeze` 返回各证券事实快照的 `path` 和 `sha256`。逐个核对文件摘要，仅分发该证券快照和其中指向的原件。共享财报、经营日历、单季、跨季合计、累计与 TTM 底稿。作者新核实的事件先补到证据层再统一重冻，禁止把旧结论和预测混入资料包。退出非零仍查 `errors`，不要把未关联说成无财报。规范路径相对 workspace，页码只作起点。作者核对原文的报表范围、页码和业务增量，记录最强反证。发生新披露时另核对最新期间。
 
 `history` 把选股指向与公司各版报告分列。常规重写先收独立经营判断，再交前版。干净首覆对照须等各自完整成稿才可对读，不以初稿替代。季度更新一开始就给前版。核对 `catalog_issues`，对选定版本运行 `./alphalake research report validate "$REPORT_DIR"`。同一运行的正文改写不能计作新估值。只重用经验证且仍适用的输入，不能用最新登记自动覆盖用户指定版本。
 
@@ -44,7 +44,7 @@
 
 - `scope.json` 保存批次名 `batch`、带时区开始时间 `at`、workspace 相对路径 `scope_source` 及其 `scope_sha256`。来源为原始规范证券对象数组。任务数组 `companies` 逐项含 `ticker` 和负责人。队列可重排，不删人。禁止用首组人数、已完成数或旧批次计数代替目标。
 - `progress.json` 按完整 ticker 索引，起点值为字符串 `未交付`。范围外记录 `role=outside` 和具体 `reason`。登记后以对象记录报告 ID `report`、登记文件哈希 `manifest`、`role`、实际运行 ID `run` 和经接口核对的附件数 `api`。未计算不填运行 ID。
-- 每家以六位代码分目录。`draft.md` 和 `decision.json` 保存底稿、`summary`、`basis`、`role`。角色为 `story`、`diagnostic` 或有据未计算的 `pending`。已算公司另留 `replay.json`（`ticker`、`run`、本地及网页复核结果 `local_and_web`、非空情景结果 `rows`）和 `model-review.md`。在正式报告登记同内容附件，附件 ID 为文件名去扩展名。实际验收后留 `browser.json`，含证券 `t`、报告 ID `report`、实测宽度数组 `widths` 和验证的 PNG 数 `images`。
+- 每家以六位代码分目录。`draft.md` 和 `decision.json` 保存底稿、`summary`、`basis`、`role`。正式条件的 `decision.json` 还要保存 `packet_sha256`，与写作前冻结及修订复核所用文件相同。角色为 `story`、`diagnostic` 或有据未计算的 `pending`。已算公司另留 `replay.json`（`ticker`、`run`、本地及网页复核结果 `local_and_web`、非空情景结果 `rows`）和 `model-review.md`。在正式报告登记同内容附件，附件 ID 为文件名去扩展名。实际验收后留 `browser.json`，含证券 `t`、报告 ID `report`、实测宽度数组 `widths` 和验证的 PNG 数 `images`。
 - 全名单验收后登记 `status=complete` 的 `narrative_batch` 综述，附件 `matrix` 为全名单 CSV，至少含“证券”“本次链接”两列，后者为 `/research/<id>`。同时登记下述 `watch` 观察清单。独立 Screen 索引保留全分母与用途，诊断不作主值。核对页面和下载后写 `delivery.json`，含综述 `report` 和 `manifest`、选股 `dataset` 和索引 `dataset_sha256`、实测结果 `web_verified`，以及检查命令输出的 `scope_sha256` 和 `progress_sha256`（分别绑定本批 scope.json、progress.json）。变更后重新验收，禁止仅更新哈希。
 - 命令核对已保存的证据，不能代替内容审定、实际 API、浏览器和观察清单复验。旧登记或证据不齐时报告缺什么，不能根据文件数量补造收据。
 
@@ -133,5 +133,7 @@
 
 
 ## 固定研究池选股
+
+拟替换主值时按单公司技能运行 `./alphalake research contrast "$BASE_REPORT" --candidate "$MODEL_DIR" --filing-id "$FILING_ID"`，提交两版联动影响、事实快照绑定及逐组改判依据。检查 `previous_id`、`story-revision` 与实际 Screen 指向，不能按成稿先后替代。缺新证据且无旧错的分歧只作独立对照。
 
 固定池单股交付中，拟替代当前选股行且已通过修订复核的计算版本注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。已有三期原文研究时关联登记 ID 和哈希。确需以未计算状态替换当前行时按契约注册 `screen-pending`。仅供对照的报告不注册这两项声明。获准联动更新选股时，在交付结束后用独立 1 GiB 服务串行运行 `./alphalake research screen stories`。保留当前默认，用 `./alphalake research maintenance --dataset <基础索引ID>` 输出窗口，再以同一 ID 和实核事件生成融资候选。核对全分母、原运行、诊断、报价和逐行变化，获准切换时才激活已验收的候选 ID，复验 API 和数据健康，失败退回旧 ID。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。
