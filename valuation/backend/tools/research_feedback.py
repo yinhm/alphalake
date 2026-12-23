@@ -10,6 +10,7 @@ from statistics import mean, median
 
 from data_sources.paths import workspace_path
 from data_sources.research_reports import read_report, verified_file
+from data_sources.stock.metrics import quarter
 from data_sources.stock.pages import METRICS as STOCK_METRICS, point_state, snapshot
 
 FIELDS = ('revenue', 'operating_profit', 'operating_cash_flow', 'capital_expenditure_cash')
@@ -229,8 +230,6 @@ def remaining_growth(base, growth, actual, prior):
 
 def progress(report_id, period, output):
     """按原主请求和已披露季度核算剩余要求，季度不完整时保留缺项。"""
-    from data_sources.stock.metrics import quarter
-
     report = read_report(report_id)
     item, path = verified_file(report, 'main-request')
     req = json.loads(path.read_bytes())['inputs']
@@ -282,6 +281,10 @@ def progress(report_id, period, output):
 
 
 def target(label):
+    if len(label) == 10 and label[4] == '-':
+        end = date.fromisoformat(label)
+        if end == quarter(end) and end.isoformat() == label:
+            return label
     year = label.removeprefix('截至')[:4]
     if year.isdigit():
         if label in [year+s for s in ('年全年', '年报', '年末', '年第四季度')]:
@@ -311,32 +314,81 @@ def adjudicate(version, review):
     return review['decision']
 
 
+WATCH_FIELDS = dict(metric='指标', period='观察期', source='来源', test='验证条件', consequence='处理')
+
+
+def company_watch(report):
+    _, evidence = verified_file(report, 'watch')
+    claims = json.loads(evidence.read_bytes())
+    if not isinstance(claims, list) or not claims:
+        raise ValueError(report.id + ' 原始研究不符，观察项须为非空数组')
+    seen = set()
+    for claim in claims:
+        if (not isinstance(claim, dict) or claim.keys() != WATCH_FIELDS.keys()
+                or not all(isinstance(v, str) and v.strip() for v in claim.values())):
+            raise ValueError(report.id + ' 观察项内容不全')
+        target(claim['period'])
+        key = tuple(claim[k] for k in WATCH_FIELDS)
+        if key in seen:
+            raise ValueError(report.id + ' 重复跟踪项')
+        seen.add(key)
+    return claims
+
+
+def watch_rows(report, expected=None):
+    """先核对登记，不读取行情、财务或预告。整批验收另要求逐项覆盖本轮公司。"""
+    item, path = verified_file(report, 'watch')
+    with path.open(encoding='utf-8-sig', newline='') as f:
+        table = csv.DictReader(f)
+        headers = table.fieldnames or []
+        required = {'证券', '名称', '本次链接', *WATCH_FIELDS.values()}
+        if not required.issubset(headers) or len(set(headers)) != len(headers):
+            raise ValueError('观察清单列不完整或重复')
+        rows = list(table)
+    if not rows and expected != {}:
+        raise ValueError('空清单')
+    originals, pending = {}, {}
+    for row in rows:
+        if None in row or not all((row[k] or '').strip() for k in required):
+            raise ValueError('观察清单缺内容或列错位')
+        ticker = row['证券']
+        identifier = row['本次链接'].removeprefix('/research/')
+        if (row['本次链接'] != '/research/' + identifier or (report.tickers and ticker not in report.tickers)
+                or (expected is not None and expected.get(ticker) != identifier)):
+            raise ValueError(ticker + ' 观察清单未关联本轮报告')
+        if ticker not in originals:
+            source = read_report(identifier)
+            if source.tickers != [ticker]:
+                raise ValueError(ticker + ' 原始研究证券不符')
+            originals[ticker] = (identifier, company_watch(source))
+        source_id, claims = originals[ticker]
+        claim = {k: row[label] for k, label in WATCH_FIELDS.items()}
+        key = digest(json.dumps([item.sha256, ticker, claim]).encode())[:16]
+        if key in pending:
+            raise ValueError('重复跟踪项')
+        if source_id != identifier or claim not in claims:
+            raise ValueError(ticker + ' 跟踪清单与原始研究不符')
+        claims.remove(claim)
+        pending[key] = dict(ticker=ticker, name=row['名称'], source=identifier,
+                            claim=claim, target=target(claim['period']))
+    if expected is not None and (originals.keys() != expected.keys() or any(c for _, c in originals.values())):
+        raise ValueError('观察清单遗漏公司或已登记观察项')
+    return item, pending
+
+
 def watch(report_id, output, reviews):
     from tools.data_health import guidance
 
     report = read_report(report_id)
-    item, path = verified_file(report, 'watch')
-    with path.open(encoding='utf-8-sig', newline='') as f:
-        pending = list(csv.DictReader(f))
+    item, pending = watch_rows(report)
     if not isinstance(reviews, dict):
         raise ValueError('复核须按登记键提交')
-    if not pending:
-        raise ValueError('空清单')
-    periods = {target(row['观察期']) for row in pending}
+    periods = {row['target'] for row in pending.values()}
     notices = {p: guidance(p) for p in periods if p.endswith('-12-31')}
     result = {}
     with snapshot() as (conn, release):
-        for row in pending:
-            ticker, period = row['证券'], target(row['观察期'])
-            source = read_report(row['本次链接'].removeprefix('/research/'))
-            _, evidence = verified_file(source, 'watch')
-            claim = dict(zip(('metric', 'period', 'source', 'test', 'consequence'),
-                             [row[k] for k in ('指标', '观察期', '来源', '验证条件', '处理')]))
-            if ticker not in source.tickers or claim not in json.loads(evidence.read_bytes()):
-                raise ValueError('跟踪清单与原始研究不符')
-            key = digest(json.dumps([item.sha256, ticker, claim]).encode())[:16]
-            if key in result:
-                raise ValueError('重复跟踪项')
+        for key, row in pending.items():
+            ticker, period = row['ticker'], row['target']
             year = int(period[:4])
             records = [dict(r) for r in conn.execute("""SELECT report_period,artifact_sha256,
                        available_at,source_record_id FROM stock_financials WHERE ticker=?
@@ -347,7 +399,7 @@ def watch(report_id, output, reviews):
                 version = digest(json.dumps([key, release['metrics_version'], records]).encode())
             notice = notices.get(period, {})
             review = reviews.get(key)
-            result[key] = dict(ticker=ticker, name=row['名称'], source=source.id, claim=claim, target=period,
+            result[key] = dict(**row,
                                notice=notice.get('notices', {}).get(ticker),
                                guidance=notice.get('signatures', {}).get(ticker), version=version,
                                disclosure=records[-1] if version else None,

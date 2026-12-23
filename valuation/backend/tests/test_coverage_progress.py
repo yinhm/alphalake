@@ -60,16 +60,28 @@ def test_batch_requires_matching_report_screen_and_receipts(batch, monkeypatch):
                            kind=kind, tickers=tickers, files=files, published_at='2026-01-02T00:00:00Z'))
         return dict(report=name, manifest=file_digest(dest / 'research.json'))
 
+    claim = dict(metric='收入', period='2027-03-31', source='季报', test='出货增量', consequence='修订')
     company = register('one', 'initial_coverage', [ticker],
-                       {'draft.md': '经营研究', 'decision.json': json.dumps(decision)})
-    write(batch / 'progress.json', {ticker: dict(company, role='pending', api=3),
+                       {'draft.md': '经营研究', 'decision.json': json.dumps(decision),
+                        'watch.json': json.dumps([claim, dict(claim, metric='存货')])})
+    write(batch / 'progress.json', {ticker: dict(company, role='pending', api=4),
                                     other: dict(role='outside', reason='金融企业')})
     assert cp.inspect('trial')['next_actions'] == ['页面验收']
     write(folder / 'browser.json', dict(t=ticker, report='one', widths=[390, 1440], images=0))
     state = cp.inspect('trial')
     assert state['next_actions'] == ['汇总及验收'] and not state['complete']
+    header = '证券,名称,指标,观察期,来源,验证条件,处理,本次链接\n'
+    line = f'{ticker},甲,收入,2027-03-31,季报,出货增量,修订,/research/one\n'
+    for i, (content, error) in enumerate([
+            ('', '空清单'), (line, '遗漏'), (line + line, '重复'),
+            (line.replace('/one', '/old'), '未关联'), (line.replace(ticker, other), '未关联'),
+            (line.replace('出货增量', '应收增量'), '原始研究不符')]):
+        bad = register(f'bad-{i}', 'narrative_batch', [ticker, other], {'watch.csv': header + content})
+        with pytest.raises(ValueError, match=error):
+            cp.watch_rows(cp.read_report(bad['report']), {ticker: 'one'})
     summary = register('summary', 'narrative_batch', [ticker, other],
-                       {'matrix.csv': f'证券,本次链接\n{ticker},/research/one\n{other},\n', 'watch.csv': '观察项'})
+                       {'matrix.csv': f'证券,本次链接\n{ticker},/research/one\n{other},\n',
+                        'watch.csv': header + line + line.replace('收入', '存货')})
     write(batch / 'delivery.json', dict(summary, scope_sha256=state['scope_sha256'],
           progress_sha256=state['progress_sha256'], dataset='screen', dataset_sha256='hash', web_verified=True))
     rows = [dict(ticker=ticker, report_id='old', mode='pending'),

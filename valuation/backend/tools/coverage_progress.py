@@ -9,6 +9,7 @@ import re
 from data_sources.paths import workspace_path
 from data_sources.research_reports import IDENTIFIER, file_digest, read_report, verified_file
 from data_sources.valuation_results import load_dataset, read_json
+from tools.research_feedback import company_watch, watch_rows
 
 
 def require(ok, message):
@@ -58,7 +59,10 @@ def stage(folder, ticker, row, started):
     if role != 'pending':
         required.update({'model-review': 'model-review.md', 'replay': 'replay.json'})
     require(required.keys() <= {f.id for f in report.files}, '缺本轮交接材料')
+    company_watch(report)
     for item in report.files:
+        if item.id == 'watch':
+            continue
         verified_file(report, item.id)
         if item.id in required:
             require(file_digest(folder / required[item.id]) == item.sha256, '交接材料已变更')
@@ -75,10 +79,10 @@ def closing(folder, scope_hash, progress_hash, progress, started):
     require(receipt['scope_sha256'] == scope_hash and receipt['progress_sha256'] == progress_hash,
             '整批收据版本不符')
     report = registered(receipt['report'], receipt['manifest'])
-    require(report.kind == 'narrative_batch' and report.published_at >= started
+    require(report.kind == 'narrative_batch' and report.status == 'complete' and report.published_at >= started
             and set(report.tickers) == set(progress) and len(report.tickers) == len(progress), '综述范围不符')
     verified_file(report, report.report_file)
-    verified_file(report, 'watch')
+    watch_rows(report, {t: r['report'] for t, r in progress.items() if r['role'] != 'outside'})
     _, matrix = verified_file(report, 'matrix')
     with matrix.open(encoding='utf-8-sig', newline='') as stream:
         table = list(csv.DictReader(stream))

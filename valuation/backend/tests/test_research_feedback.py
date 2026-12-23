@@ -46,6 +46,9 @@ def test_paired_comparisons_keep_abstentions_and_company_clusters():
 
 
 def test_watch_reopens_on_revision_and_never_judges_from_notice():
+    assert f.target('2027-06-30') == '2027-06-30'
+    with pytest.raises(ValueError):
+        f.target('2027-06-29')
     assert f.target('2026年第四季度')=='2026-12-31'
     assert f.target('截至2027年三季度的滚动十二个月')=='2027-09-30'
     with pytest.raises(ValueError):
@@ -107,6 +110,11 @@ def test_watch_cycle(tmp_path, monkeypatch):
     assert run('done', reviews)[1]['status']=='推翻'
     db.execute("update stock_financials set artifact_sha256='b'")
     assert run('again', reviews)[1]['status']=='证据变化待复核'
+    original = json.loads(claim.read_bytes())[0]
+    for invalid, message in [([original, original], '重复'), ([dict(original, test=' ')], '内容不全')]:
+        claim.write_text(json.dumps(invalid))
+        with pytest.raises(ValueError, match=message):
+            run('invalid')
     claim.write_text('[]')
     with pytest.raises(ValueError, match='原始研究不符'):
         run('conflict')
