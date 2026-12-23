@@ -27,7 +27,7 @@ description: 研究沪深非金融公司的生意与经营前景，拆解收入�
 
 ## 2. 从增量判断竞争优势能否延续
 
-- 先查[经营日历](references/operating-analysis.md#经营日历与可比窗口)。按[同口径增量](references/operating-analysis.md#把经营分歧落到可以核对的增量)列最新实际业绩，解释哪个业务贡献收入和毛利变化、费用吃掉多少、利润为何没有转成现金。核对研发、营运资本、建设投入与融资能力。单季错位不能直接外推年度增长。
+- 先查[经营日历](references/operating-analysis.md#经营日历与可比窗口)。按[同口径增量](references/operating-analysis.md#把经营分歧落到可以核对的增量)解释最新实际业绩，复核[扣除最大贡献后剩多少](references/operating-analysis.md#扣除最大贡献后剩多少)，追到费用和现金。核对研发、营运资本、建设投入与融资能力。单季错位不能直接外推年度增长。
 - 以贡献最大的业务为主，取[客户及替代证据](references/industry.md#从客户的决定核到预测量级)，用[真实交易对照](references/competitive-proof.md)检验最强反例。案例只覆盖局部就限制结论。追踪[优势的维持成本和接续](references/competitive-advantage.md)，分清老业务留存、新生意替代和净新增回报。把证据缺口落到受影响的判断，不能靠高毛利断言有护城河。
 
 ## 3. 写明预测要求，再看模型给出多少价值
