@@ -197,6 +197,8 @@ dataset ID绑定来源总览、证券集合、条件类型和冻结版本；发�
 
 ### 手工构建与切换
 
+当前故事池的候选可独立构建。直接切换和先登记后激活都在同一发布锁内执行[正式估值替换复核](../guides/research-delivery.md#替换正式估值)。以锁内的当前报告为准，拒绝范围变化、同一来源改值、跳过前版或缺失修订证据。缺项与诊断仍显示原状态。沿用同一经营报告的融资更新核对原值与融资收据，不把它登记成新经营判断。失败时当前指针不变。每次成功切换记录上一正式 ID，历史摘要仍能按链接阅读。
+
 在项目根目录执行，解释器按本机环境明确。全批命令必须按[资源隔离](../guides/fundamental-memory-20260919.md)放入独立1GiB服务，下面只列业务命令；不直接与全套测试并行启动：
 
 ```bash
@@ -210,9 +212,8 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.valuation_results chec
   initial-coverage-all-20261021 --ticker SZSE:300866 --ticker SZSE:301718
 PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.valuation_results build \
   initial-coverage-all-20261021 --dataset-id initial-coverage-all-20261021
-# 回到仍保留且校验通过的已发布摘要：
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.valuation_results activate \
-  initial-coverage-all-20261021
+# 回滚仅允许从核准的当前批次恢复到上一次正式批次
+./alphalake research screen activate "$PREVIOUS" --rollback-from "$CURRENT"
 # 只导入已显式转换成当前消费契约的摘要；历史原文件不是该命令的输入
 PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.valuation_results import-snapshot \
   workspace/derived/valuation-results-candidate.json
@@ -327,6 +328,6 @@ go run ./cmd/audit-capital-events < "$ALPHALAKE_RECEIPTS/windows.json" > "$ALPHA
 .venv/bin/python -m tools.story_maintenance --events "$ALPHALAKE_RECEIPTS/events.jsonl"
 ```
 
-生成独立融资候选时，使用同一条事件命令追加 `--financing --candidate`，无需先重复跑普通复核。基础索引必须与当前已登记研究、财务及发布版本相符。若当前已是更新版，工具回到其 `story_base` 重算，不在前次差额上累加。两期预告均须有可核观测且无过期来源，空窗口留待核对，普通复核仍可运行。收据本身不授予比较资格，只有显式生成候选才应用分级。登记后先在 `/screen?dataset=候选ID` 验收全分母、逐行差额、原始链接和筛选结果，再用 `python -m tools.valuation_results activate 候选ID` 原子切换，回滚使用切换前批次 ID。每轮检查 `tools.data_health` 的预告签名、范围和版本。旧快照不随主库变化自动更新。
+生成独立融资候选时，使用同一条事件命令追加 `--financing --candidate`，无需先重复跑普通复核。基础索引必须与当前已登记研究、财务及发布版本相符。若当前已是更新版，工具回到其 `story_base` 重算，不在前次差额上累加。两期预告均须有可核观测且无过期来源，空窗口留待核对，普通复核仍可运行。收据本身不授予比较资格，只有显式生成候选才应用分级。登记后先在 `/screen?dataset=候选ID` 验收全分母、逐行差额、原始链接和筛选结果，再用 `python -m tools.valuation_results activate 候选ID` 原子切换，回滚使用上一正式批次 ID 并加 `--rollback-from 当前ID`。每轮检查 `tools.data_health` 的预告签名、范围和版本。旧快照不随主库变化自动更新。
 
 逐股事件查询可能失败，核对整份收据的证券范围、日期、未知项和原因。审阅结果位于 `workspace/derived/story-maintenance/run-*/audit.json`，保存输入引用、原 run ID、当前计算签名和事件文件摘要。原条件重放失败或经济结果变化时命令非零退出，先查逐股原因。收据不发布到研究平台，不覆盖旧故事。

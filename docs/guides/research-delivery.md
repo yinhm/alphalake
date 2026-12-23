@@ -38,6 +38,8 @@ workspace/research/<id>/
 
 `./alphalake research evidence 证券ID` 提供同版 Stock 单季、相邻两季合计和累计同比，附 `operating_calendar`。合计用完整单季金额重算比率，缺项、冲突不填零。两入口核对日历摘要，存下原文定位、经营底稿和 `basis_sha256` 后再分发。独立作者共享这份资料，不共享旧报告、结论或参数。已核实事件可以解释比较窗口的选择，不能据此估计移季销售额。空日历仅表示尚无符合条件的记录。
 
+写作前运行 `./alphalake research report freeze 证券ID [证券ID ...]`，锁定原文登记可加 `--dataset` 或单家公司用 `--filing-id`。按公司返回 `path` 和文件 `sha256`。正式批次把该摘要记为 `decision.json` 的 `packet_sha256`。快照的 `documents` 只给出已核验的原文定位，`operating` 给出财务底稿、TTM 收入、日历与取数时点。与单独经营底稿的 `basis_sha256` 分开。优先分发快照文件，禁止混入 `history` 输出。原文与经营期不合、来源变动或哈希异常时逐家报错，保持其他公司可用。新材料重冻新版本并告知所有作者。
+
 `history` 按证券精确列出单公司报告和 `screen` 引用，排除组合及季度综述，不替用户选版本。季度更新先定位当时的主张、检验条件与输入。`registered_hashes` 只列已登记的 `main-request` 和 `main-result` 哈希，选定版本后按下文 `validate` 实核附件，再比真实输入和结果。同一运行改写正文不能计作重算。退出非零时读取 `errors` 或 `catalog_issues` 及标准错误，保留可核验公司的结果。
 
 ## 登记格式
@@ -165,6 +167,26 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.initial_coverage catal
 迁移只整理仍有意义、实际面向用户的研究交付，不移动或改写已冻结运行。旧报告转入新目录时一次性重定位相对链接；保留迁移前文本压缩件、原／新路径、哈希和原因。旧冻结验收按原提交及迁移收据复验，不加旧路径别名或兼容端点。PDF不复制。
 
 验收覆盖列表／搜索／分页、详情直接刷新、附文与PDF／模型链接、表格和公式、移动端、空目录／坏登记／缺文件、哈希篡改、越界路径及脚本拒绝；再用真实报告在既有8080服务验收。主库、财务SQLite与KB不因本功能改变。
+
+## 替换正式估值
+
+初次独立稿交付完再对照。已有故事被新报告替换时，使用 Screen 指向的模型报告为基准。先冻结本期事实，核对主条件目录的 `main-request.json`、`main-result.json`、`main-review.json`。原文换期或前版无明确原文登记时指定本期 `--filing-id`。
+
+```bash
+./alphalake research contrast "$BASE_REPORT" --candidate "$MODEL_DIR" --filing-id "$FILING_ID"
+```
+
+命令复用当前引擎重放两版，核对证券、期间、截止与 TTM 收入。逐路径查看 `inputs_changed`，以 `effective` 核实终值实际参数，输入变更可能未传导。每股差额 `delta_per_share` 按两版各自股数分别计算预测期现值、终值现值和剩余项，后者含股权桥及其他调整。这是联合结果，不能解释为单项参数的因果贡献。若页面另有融资复核，基准数字来自登记原稿，另列融资复核到页面的差额。
+
+拟采用变更时，报告 `previous_id` 指向基准，登记 JSON 附件 `story-revision`。原样保存对比返回的 `binding`，绑定前后结果、事实快照及比较摘要。`grounds` 的键须覆盖全部且仅覆盖输出的 `groups`，每组提供以下三项。
+
+|字段|内容|
+|---|---|
+|`reason`|`new_evidence` 新证据或 `correction` 可核实的旧错|
+|`source`|快照中非空的经营指标路径（如 `two_quarters.revenue_growth`、`ytd.current.operating_profit`、`ttm_revenue`）、事件 ID 或该公司原文 `文件SHA256#p页号`|
+|`explanation`|明确变化的事实或旧错、影响年份、参数推导及未受影响部分，说明终值影响是否成立|
+
+切换时在发布锁内重验基准、模型与证据。无新事实或可验证错误时保留原条件，不因重写自动改估值。前版有冻结资料时，同期同值、同事件或同原文页不能重复作为新增证据。旧版缺摘要时 `previous_packet_sha256` 为空，需人工核对其实际采纳证据，不倒填历史。收据验证来源可定位性，证据是否足以支持假设仍须审稿人裁决。仅供对照的报告不声明替换。缺期、诊断与待补记录保留，不沿用旧值填空。
 
 ## 公司故事索引
 

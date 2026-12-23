@@ -441,3 +441,110 @@ def test_pending_research_binds_filing_without_borrowing_a_value(workspace):
     manifest.write_text(manifest.read_text()+'\n')
     with pytest.raises(ValueError, match='原文研究'):
         candidates(seed)
+
+
+def test_story_replacement_checks_evidence_on_both_switch_paths(workspace, monkeypatch):
+    from tools import story_revision as rev
+    from data_sources.operating_events import frozen_basis
+
+    ticker, period, cutoff = 'SZSE:300866', '2026-09-30', '2026-12-01T00:00:00Z'
+    point = dict(revenue_growth=.1, current=dict(revenue=22), prior=dict(revenue=20), change=dict(revenue=2))
+    facts = dict(ticker=ticker, latest=period, information_as_of=cutoff, operating_calendar=dict(events=[]),
+                 quarter=point, two_quarters=point, ytd=point, ttm_revenue=1000000)
+    bundle = dict(documents={}, operating=facts)
+    monkeypatch.setattr(rev, 'packet', lambda *args: bundle)
+    monkeypatch.setattr(rev, 'validate_path', lambda *args: None)
+    monkeypatch.setattr(rev, 'review_report', lambda *args: None)
+
+    def model(rate, value):
+        return dict(ticker=ticker, reference_snapshot={'id':'ref'}, ltm_financials=dict(shares_outstanding=2),
+                    inputs=dict(valuation_assumptions=dict(annual_forecast=[dict(growth=rate)]),
+                                prepared_ttm=dict(period_end=period, information_as_of=cutoff, money_unit='million_reporting_currency', financials=dict(revenues=1))),
+                    final=dict(value_per_share=value),
+                    dcf=dict(pv_cash_flows_sum=10, pv_terminal_value=2*value-10,
+                             terminal_roic=.09, terminal_growth=.01, terminal_wacc=.09, terminal_fcff=1))
+
+    def projection(name, result, receipt=None):
+        directory = workspace/'research'/name
+        directory.mkdir(parents=True)
+        (directory/'report.md').write_text('合成')
+        docs = dict(request={}, result=result, review={'unit':'million_CNY'})
+        if name == 'original':
+            docs['decision'] = dict(packet_sha256=rev.frozen_basis(bundle, create=True)[1])
+        if receipt:
+            docs['story-revision'] = receipt
+        files = [dict(id='report', label='报告', path=f'research/{name}/report.md')]
+        for key, doc in docs.items():
+            path = directory/(key+'.json')
+            save(path, doc)
+            files.append(dict(id=key, label=key, path=path.relative_to(workspace).as_posix()))
+        publish(directory, dict(contract='alphalake-research-v1', id=name, title=name, summary=name,
+                kind='initial_coverage', status='complete', information_as_of=cutoff, financial_period=period,
+                tickers=[ticker], previous_id=None if name == 'original' else 'original', files=files))
+        row = dict(ticker=ticker, name='合成', financial_period=period, report_id=name, mode='story',
+                   condition_value_cny_per_share=result['final']['value_per_share'],
+                   research=dict(files={k:k for k in ('request','result','review')}, filing_id='filing'),
+                   model_source=dict(sha256=file_digest(directory/'result.json')))
+        return dict(contract=source.CONTRACT, dataset=dict(id=name, build_version='story-screen-v1', built_at=cutoff),
+                    universe_count=1, rows=[row], admission_counts={'ready':1}, review_flag_counts={})
+
+    a, b = model(.1, 12), model(.08, 10)
+    old, proposal = projection('original', a), projection('alternative', b)
+    tool.publish_projection(old, True)
+    tool.publish_projection(proposal)
+    facts['release_id'] = 'other-source-release'
+    pointer = source.result_path('current.json')
+    before = pointer.read_bytes()
+    with pytest.raises(ValueError, match='缺少同版事实'):
+        tool.activate('alternative')
+    frozen_basis(bundle, create=True)
+    with pytest.raises(ValueError, match='story-revision'):
+        tool.activate('alternative')
+    with pytest.raises(ValueError, match='story-revision'):
+        tool.publish_projection(proposal, True)
+    assert pointer.read_bytes() == before
+    changed = deepcopy(old)
+    changed['dataset']['id'] = 'changed'
+    row = changed['rows'][0]
+    row['condition_value_cny_per_share'] = 99
+    with pytest.raises(ValueError, match='相同研究'):
+        tool.publish_projection(changed, True)
+    renewal = dict(original=dict(value_per_share=12), updated=dict(value_per_share=13))
+    row.update(renewal=renewal, run_id=tool.digest_value([ticker, renewal]))
+    with pytest.raises(ValueError, match='融资复核'):
+        tool.publish_projection(changed, True)
+    row['condition_value_cny_per_share'] = 13
+    tool.publish_projection(changed, True)
+    tool.activate('original', rollback_from='changed')
+
+    def sha(body):
+        return body['rows'][0]['model_source']['sha256']
+    result, _ = rev.revision('original', (a,sha(old)), (b,sha(proposal)), 'filing')
+    assert result['groups'] == ['growth'] and result['delta_per_share']['terminal'] == -2
+    assert result['inputs_changed'][0]['path'].endswith('/0/growth')
+    receipt = dict(binding=result['binding'], grounds={})
+    with pytest.raises(ValueError, match='逐组解释'):
+        tool.publish_projection(projection('incomplete', b, receipt), True)
+    receipt['grounds']['growth'] = dict(reason='correction', explanation='改用两季合计同比', source='old-report')
+    with pytest.raises(ValueError, match='有效的经营事实'):
+        tool.publish_projection(projection('unverified', b, receipt), True)
+    receipt['grounds']['growth']['source'] = 'two_quarters.revenue_growth'
+    receipt['grounds']['growth']['reason'] = 'new_evidence'
+    with pytest.raises(ValueError, match='不可重复'):
+        tool.publish_projection(projection('duplicate', b, receipt), True)
+    receipt['grounds']['growth']['reason'] = 'correction'
+    approved = projection('approved', b, receipt)
+    tool.publish_projection(approved)
+    facts['release_id'] = 'changed'
+    frozen_basis(bundle, create=True)
+    with pytest.raises(ValueError, match='重新复核'):
+        tool.activate('approved')
+    facts['release_id'] = 'other-source-release'
+    tool.activate('approved')
+    assert source.registry()['current'] == 'approved'
+    with pytest.raises(ValueError, match='上一次'):
+        tool.activate('alternative', rollback_from='approved')
+    tool.activate('original', rollback_from='approved')
+    assert source.registry()['current'] == 'original'
+    with pytest.raises(ValueError, match='相同条件'):
+        rev.compare(a, model(.1, 13))

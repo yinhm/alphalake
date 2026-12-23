@@ -1,4 +1,4 @@
-"""从已登记冻结研究发布选股摘要；只提取结果，不重新估值。"""
+"""从已登记冻结研究发布选股摘要，切换研究条件前复核变更。"""
 import argparse
 from collections import Counter
 from datetime import datetime, timezone
@@ -181,6 +181,51 @@ def atomic_json(path, body):
     return hashlib.sha256(encoded).hexdigest()
 
 
+def select_dataset(records, body, rollback_from=None):
+    """持有发布锁时以实际在用批次为基准，候选登记与正式切换分开。"""
+    from data_sources.valuation_results import load_dataset
+
+    current, target = records['current'], body['dataset']['id']
+    if rollback_from is not None:
+        checked(rollback_from == current and target == records.get('previous'), '只能回滚到上一次正式批次')
+    elif current == target:
+        return
+    elif current and records['datasets'][current]['dataset']['build_version'] == 'story-screen-v1':
+        from tools.story_revision import verify_replacement
+
+        previous = {r['ticker']: r for r in load_dataset(current)[0]['rows']}
+        checked(body['dataset']['build_version'] == 'story-screen-v1'
+                and set(previous) == {row['ticker'] for row in body['rows']}
+                and len(previous) == len(body['rows']), '当前公司故事范围不能被其他批次覆盖')
+        for row in body['rows']:
+            old = previous[row['ticker']]
+            value = row['condition_value_cny_per_share']
+            if value is None:
+                continue
+            ticker = row['ticker']
+            checked(row['mode'] == 'story', ticker + ' 仅正式故事可以提供主估值')
+            if row['report_id'] != old['report_id']:
+                verify_replacement(old, row)
+                continue
+            checked(row['model_source'] == old['model_source'] and old['mode'] == 'story',
+                    ticker + ' 原研究模型或用途被替换')
+            # 融资复核改变显示值，原故事、经营输入和登记结果保持原版。
+            previous_value = old['condition_value_cny_per_share']
+            if old.get('renewal'):
+                previous_value = old['renewal']['original']['value_per_share']
+            renewal = row.get('renewal')
+            if renewal:
+                checked(row['run_id'] == digest_value([ticker, renewal])
+                        and renewal['updated']['value_per_share'] == value, ticker + ' 融资复核与显示值不符')
+                value = renewal['original']['value_per_share']
+            if previous_value is None:
+                saved, entry = registered_json(read_report(row['report_id']), row['research']['files']['result'])
+                checked(entry.sha256 == row['model_source']['sha256'], ticker + ' 恢复的研究来源不符')
+                previous_value = saved['final']['value_per_share']
+            checked(value == previous_value, ticker + ' 相同研究未经复核改值')
+    records.update(previous=current, current=target)
+
+
 def publish_projection(body, activate=False):
     dataset_id = body['dataset']['id']
     target = result_path(dataset_id, 'index.json')
@@ -188,6 +233,8 @@ def publish_projection(body, activate=False):
     with result_path('publish.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         records = registry()
+        if activate:
+            select_dataset(records, body)
         if target.exists():
             existing, digest = read_json(target)
             if dataset_id in records['datasets']:
@@ -198,8 +245,6 @@ def publish_projection(body, activate=False):
             target.parent.mkdir(exist_ok=True)
             digest = atomic_json(target, body)
         records['datasets'][dataset_id] = dict(sha256=digest, dataset=body['dataset'], universe_count=body['universe_count'])
-        if activate:
-            records['current'] = dataset_id
         atomic_json(result_path('current.json'), records)
     return dict(id=dataset_id, count=body['universe_count'], admission_counts=body['admission_counts'],
                 review_flag_counts=body['review_flag_counts'], sha256=digest, bytes=target.stat().st_size,
@@ -277,13 +322,13 @@ def import_snapshot(path, activate=False):
     return publish_projection(body, activate)
 
 
-def activate(identifier):
+def activate(identifier, rollback_from=None):
     from data_sources.valuation_results import load_dataset
     with result_path('publish.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        load_dataset(identifier)
+        body = load_dataset(identifier)[0]
         records = registry()
-        records['current'] = identifier
+        select_dataset(records, body, rollback_from)
         atomic_json(result_path('current.json'), records)
 
 
@@ -304,6 +349,7 @@ def main():
     ingest.add_argument('--activate', action='store_true')
     switch = commands.add_parser('activate')
     switch.add_argument('dataset_id')
+    switch.add_argument('--rollback-from', help='当前批次 ID，仅退回上一正式批次')
     args = parser.parse_args()
     try:
         if args.command == 'stories':
@@ -317,7 +363,7 @@ def main():
         elif args.command == 'import-snapshot':
             result = import_snapshot(args.snapshot, args.activate)
         else:
-            activate(args.dataset_id)
+            activate(args.dataset_id, args.rollback_from)
             result = dict(current=args.dataset_id)
     except (ValueError, OSError, KeyError, TypeError) as exc:
         parser.exit(1, str(exc) + '\n')

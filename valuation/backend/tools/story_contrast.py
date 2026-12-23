@@ -1,8 +1,9 @@
-"""只读核对单股研究的资本回报或对照两套已登记条件，不重算估值。"""
+"""只读核对单股研究的资本回报或对照两套已登记条件，候选替换时重放并核对实际输入。"""
 import argparse
 from datetime import date, datetime
 import json
 import math
+from pathlib import Path
 
 from data_sources.research_reports import read_report
 from tools.compare_valuations import changes
@@ -285,18 +286,25 @@ if __name__ == '__main__':
     mode.add_argument('other', nargs='?', help='对照附件前缀')
     mode.add_argument('--returns', action='store_true', help='只核对基准的年度及稳态资本回报')
     mode.add_argument('--history', action='store_true', help='近五个完整财年的盈利、资本及预测要求核对')
+    mode.add_argument('--candidate', type=Path, help='以候选主条件目录对照已登记基准，输出修订依据所需的绑定')
+    parser.add_argument('--filing-id', help='候选财报定位登记，默认沿用基准的原文登记')
     parser.add_argument('--peer', action='append', default=[], help='同业单股报告ID，仅历史核对，可重复')
     parser.add_argument('--base', default='main', help='基准附件前缀')
     args = parser.parse_args()
     try:
+        if args.filing_id and not args.candidate:
+            parser.error('--filing-id 仅与 --candidate 一起使用')
         if args.peer and not args.history:
             parser.error('--peer 仅与 --history 一起使用')
-        if args.history:
+        if args.candidate:
+            from tools.story_revision import candidate
+            output = candidate(args.report_id, args.candidate, args.base, args.filing_id)
+        elif args.history:
             output = history(args.report_id, args.base, args.peer)
         elif args.returns:
             output = returns(args.report_id, args.base)
         else:
             output = contrast(args.report_id, args.base, args.other)
         print(json.dumps(output, ensure_ascii=False, allow_nan=False))
-    except (ValueError, KeyError, TypeError, IndexError) as exc:
+    except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
         parser.error(str(exc))
