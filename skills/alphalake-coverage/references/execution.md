@@ -17,6 +17,24 @@
 
 大型共享事实准备只做一次批量投影，再分发小文件／定位。不同公司需要不同已批准财务入口时明确分组，不静默回退中报，也不混接新财务和旧参考。只保存必要紧凑材料、规范来源定位和真实输出，不把完整DuckDB或PDF复制给每个子Agent。
 
+## 批次验收命令
+
+在仓库根目录运行只读检查。批次名取本次冻结目录名。全批附件复核按资源隔离约定串行执行。
+
+```bash
+PYTHONPATH=valuation/backend .venv/bin/python -m tools.coverage_progress "$BATCH"
+```
+
+退出码 0 表示整批收据相符，1 表示尚有工作，2 表示证据冲突。保留 JSON 和退出码。冲突先核对来源，继续推进无关公司。命令不联网、不计算、不发布、不调度，也不判断作者是否仍在写作。派发前核实负责人和运行状态，避免重复写入。涉及用户停止或额度耗尽时按下节处理。
+
+在 `workspace/derived/<批次名>` 复用同一份台账。文件使用 UTF-8。哈希均按实际文件字节计算。
+
+- `scope.json` 保存批次名 `batch`、带时区开始时间 `at`、workspace 相对路径 `scope_source` 及其 `scope_sha256`。来源为原始规范证券对象数组。任务数组 `companies` 逐项含 `ticker` 和负责人。队列可重排，不删人。禁止用首组人数、已完成数或旧批次计数代替目标。
+- `progress.json` 按完整 ticker 索引，起点值为字符串 `未交付`。范围外记录 `role=outside` 和具体 `reason`。登记后以对象记录报告 ID `report`、登记文件哈希 `manifest`、`role`、实际运行 ID `run` 和经接口核对的附件数 `api`。未计算不填运行 ID。
+- 每家以六位代码分目录。`draft.md` 和 `decision.json` 保存底稿、`summary`、`basis`、`role`。角色为 `story`、`diagnostic` 或有据未计算的 `pending`。已算公司另留 `replay.json`（`ticker`、`run`、本地及网页复核结果 `local_and_web`、非空情景结果 `rows`）和 `model-review.md`。在正式报告登记同内容附件，附件 ID 为文件名去扩展名。实际验收后留 `browser.json`，含证券 `t`、报告 ID `report`、实测宽度数组 `widths` 和验证的 PNG 数 `images`。
+- 全名单验收后登记 `narrative_batch` 综述，附件 `matrix` 为全名单 CSV，至少含“证券”“本次链接”两列，后者为 `/research/<id>`。同时登记[观察清单](../../../docs/guides/research-feedback.md) `watch`。独立 Screen 索引保留全分母与用途，诊断不作主值。核对页面和下载后写 `delivery.json`，含综述 `report` 和 `manifest`、选股 `dataset` 和索引 `dataset_sha256`、实测结果 `web_verified`，以及检查命令输出的 `scope_sha256` 和 `progress_sha256`（分别绑定本批 scope.json、progress.json）。变更后重新验收，禁止仅更新哈希。
+- 命令核对已保存的证据，不能代替内容审定、实际 API、浏览器和观察清单复验。旧登记或证据不齐时报告缺什么，不能根据文件数量补造收据。
+
 ## 交接与恢复
 
 按[委派模板](../assets/assignment-template.md)给出仓库与Skill位置、规范ticker、小队列、数据包、写目录、已知边界和计算交接方式。继承已有公司研究时必须给其报告／条件路径；不能要求作者仅凭上级摘要复述经营。父Agent维护可持续的小队列，完成一家公司便反馈文件位置和阶段，不只等队列全完后回报。
