@@ -13,6 +13,7 @@
 - `chinabond/`等：按真实来源归档；其他来源PDF不改称巨潮。必要的`views/`或文件名视图仅引用原文，不能另存一份内容；审核JSON和教学PDF不冒充公告原文。
 - `valuation.sqlite`：原生估值消费的财务发布快照，可重建，不是权威源。顶层仅保留它和主DuckDB；原始证据按来源归档，测试产物不写真实workspace。
 - `stock/stock.sqlite`：独立个股财务阅读投影，只保留页面需要的标准列、财务派生及报告级元数据；不复制标准事实长表、审核库或源BLOB。候选、覆盖审计及当前验收放`derived/stock/`，临时宽行导出完成后删除；必要回滚只保留一版，不按日期积累整库。见[个股栏目契约](../stock-page-spec.md)。
+- `operating-evidence/` 保存已核实的公告网页（`sources/`）、分证券经营事件和独立作者共用的[事实快照](research-delivery.md#原文定位与版本核对)（`snapshots/`）。保留被引用的版本，财报只引用巨潮归档。
 - `research/<id>/`：正式中文研究报告、论点、模型及最终结果；`research.json`登记后在`/research`及详情页读取，不提交Git。原PDF继续引用来源归档，既有冻结计算可显式引用、不重复写事实；临时计算与内部验收继续用derived。见[研究交付契约](research-delivery.md)。
 - `derived/system-delivery/`：发布候选、回滚副本、排他锁、当前`.delivery.json`和`.publication.json`，逐轮日志在`run-*`；`derived/valuation-runs/`保存仍在保留范围内的不可变估值运行，过期记录可按下述规则退役。`derived/archives/`只保存仍有用的人工条件、研究及紧凑输入；`derived/cleanup-audit/`保存迁移／删除清单及ID映射。
 - `knowledge/`：词条编辑稿及 `knowledge.sqlite` 阅读库，独立于财务事实和数值参考；不随代码提交。词条 schema、只读 API 与构建命令见[知识库契约](valuation-knowledge.md)。

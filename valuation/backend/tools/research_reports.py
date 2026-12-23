@@ -1,10 +1,11 @@
 """定位公司原文和研究版本，验证并登记正式交付，不执行估值或复制源 PDF。"""
 import argparse
+from datetime import datetime
 import json
 from pathlib import Path
 
 from data_sources.cninfo_documents import read_reference
-from data_sources.operating_events import calendar, record_event
+from data_sources.operating_events import calendar, frozen_basis, record_event
 from data_sources.paths import workspace_path
 from data_sources.research_reports import catalog, publish, read_report, verified_file
 from data_sources.stock.pages import TICKER
@@ -12,7 +13,7 @@ from data_sources.valuation_results import load_dataset, registry
 
 
 def sources(ticker, filing_id, period=None):
-    """只给原文位置。旧研究中的观点、预测和计算结果不进入作者材料。"""
+    """只给原文位置和经营日历。旧研究观点与估值不进入作者材料。"""
     from tools.valuation_results import registered_json
 
     if not filing_id:
@@ -39,8 +40,21 @@ def sources(ticker, filing_id, period=None):
                               url=record['url'], path=record['local_path'], sha256=record['sha256'],
                               fetched_at=record['fetched_at'])
     return dict(filing_id=filing.id, financial_period=str(filing.financial_period),
+                information_as_of=filing.information_as_of.isoformat() if filing.information_as_of else None,
                 evidence_sha256=entry.sha256, documents=documents,
                 operating_calendar=calendar(ticker, str(filing.financial_period), filing.information_as_of))
+
+
+def packet(ticker, filing, period=None):
+    from tools.operating_bridge import review
+
+    origin = sources(ticker, filing, period)
+    facts = review(ticker)
+    if (origin['financial_period'] != facts['latest'] or origin['operating_calendar'] != facts['operating_calendar']
+            or not origin['information_as_of']
+            or datetime.fromisoformat(origin['information_as_of']) > datetime.fromisoformat(facts['information_as_of'])):
+        raise ValueError('财报定位与经营底稿期间、截止或事件范围不一致')
+    return dict(documents=origin['documents'], operating=facts)
 
 
 def history(tickers, dataset, rows):
@@ -89,7 +103,12 @@ def lookup(args):
         row = rows.get(ticker, {})
         try:
             filing = args.filing_id or (row.get('research') or {}).get('filing_id')
-            companies[ticker] = sources(ticker, filing, row.get('financial_period'))
+            if args.command == 'freeze':
+                body = packet(ticker, filing, row.get('financial_period'))
+                path, digest = frozen_basis(body, create=True)
+                companies[ticker] = dict(path=path.relative_to(workspace_path()).as_posix(), sha256=digest)
+            else:
+                companies[ticker] = sources(ticker, filing, row.get('financial_period'))
         except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
             errors[ticker] = str(exc)
     return dict(dataset=dataset, companies=companies, errors=errors)
@@ -107,12 +126,13 @@ def main():
     event.add_argument('metadata', type=Path)
     event.add_argument('--source', type=Path, required=True)
     for name, help_text in [('sources', '核验巨潮原文位置，不输出旧研判及估值'),
+                            ('freeze', '冻结财报定位、经营日历与财务底稿，供独立作者共用'),
                             ('history', '查单公司报告、登记哈希和选股引用，不自动选版')]:
         command = commands.add_parser(name, help=help_text, description=help_text)
         command.add_argument('tickers', nargs='+', metavar='TICKER')
         options = command.add_mutually_exclusive_group()
         options.add_argument('--dataset', help='选股批次 ID，默认当前批次')
-        if name == 'sources':
+        if name != 'history':
             options.add_argument('--filing-id', help='直接指定单公司原文研究 ID，独立于选股批次')
     parser.set_defaults(filing_id=None)
     args = parser.parse_args()
@@ -121,7 +141,7 @@ def main():
             row = record_event(json.loads(args.metadata.read_text()), args.source.read_bytes())
             print(json.dumps(row, ensure_ascii=False))
             return
-        if args.command in ('sources', 'history'):
+        if args.command in ('sources', 'freeze', 'history'):
             result = lookup(args)
             print(json.dumps(result, ensure_ascii=False))
             if result.get('errors') or result.get('catalog_issues'):

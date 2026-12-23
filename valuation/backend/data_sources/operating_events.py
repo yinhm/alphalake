@@ -4,6 +4,7 @@ import fcntl
 from hashlib import sha256
 import json
 import os
+import re
 import tempfile
 from typing import Annotated
 
@@ -33,10 +34,17 @@ def fingerprint(value):
     return sha256(json.dumps(value, sort_keys=True, allow_nan=False, default=str).encode()).hexdigest()
 
 
+def _folder(name):
+    directory = workspace_path('operating-evidence', name)
+    if directory.is_symlink() or directory.parent.is_symlink():
+        raise ValueError('经营证据目录不允许符号链接')
+    return directory
+
+
 def _directory(ticker):
     if not TICKER.fullmatch(ticker):
         raise ValueError('需规范沪深证券 ID')
-    return workspace_path('operating-evidence', ticker.replace(':', '-'))
+    return _folder(ticker.replace(':', '-'))
 
 
 def _verify(event, raw):
@@ -60,21 +68,25 @@ def _archive(path, raw):
 
 
 def _source(digest):
-    return workspace_path('operating-evidence', 'sources', digest + '.html')
+    return _folder('sources') / (digest + '.html')
 
 
 def _records(ticker):
     for path in sorted(_directory(ticker).glob('*.json')):
+        if path.is_symlink():
+            raise ValueError('经营事件路径不合格')
         row = json.loads(path.read_bytes())
-        if path.is_symlink() or fingerprint(row) != path.stem:
+        if fingerprint(row) != path.stem:
             raise ValueError('经营事件摘要不符')
         digest = row.pop('source_sha256')
         event = Event.model_validate(row)
-        if event.ticker != ticker or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+        if event.ticker != ticker or not re.fullmatch('[0-9a-f]{64}', digest):
             raise ValueError('经营事件证券或来源标识错误')
         source = _source(digest)
+        if source.is_symlink():
+            raise ValueError('公告原文路径不合格')
         raw = source.read_bytes()
-        if source.is_symlink() or sha256(raw).hexdigest() != digest:
+        if sha256(raw).hexdigest() != digest:
             raise ValueError('经营事件原文摘要不符')
         _verify(event, raw)
         yield event, dict(**row, source_sha256=digest, id=path.stem)
@@ -86,7 +98,7 @@ def record_event(metadata, raw):
     directory = _directory(event.ticker)
     directory.mkdir(parents=True, exist_ok=True)
     row = dict(**event.model_dump(mode='json'), source_sha256=sha256(raw).hexdigest())
-    with (directory / 'publish.lock').open('a') as lock:
+    with os.fdopen(os.open(directory / 'publish.lock', os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600), 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         for old, saved in _records(event.ticker):
             if (old.event, old.market, old.venue, old.start.year) == (
@@ -108,3 +120,33 @@ def calendar(ticker, period, as_of):
               if cutoff and event.published_at <= cutoff and event.end <= min(date.fromisoformat(period), cutoff.date())]
     events.sort(key=lambda row: (row['start'], row['id']))
     return dict(events=events, sha256=fingerprint([ticker, period, [row['id'] for row in events]]))
+
+
+def snapshot_path(digest):
+    if not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
+        raise ValueError('缺冻结事实摘要或格式有误')
+    path = _folder('snapshots') / (digest + '.json')
+    if path.is_symlink():
+        raise ValueError('事实快照路径不合格')
+    return path
+
+
+def frozen_basis(packet, *, create=False):
+    digest = fingerprint(packet)
+    path = snapshot_path(digest)
+    if create:
+        _archive(path, json.dumps(packet, sort_keys=True, default=str, allow_nan=False).encode())
+    if not path.is_file() or sha256(path.read_bytes()).hexdigest() != digest:
+        raise ValueError('缺少同版事实快照或摘要不符，请用 research report freeze 核对取证')
+    return path, digest
+
+
+def read_snapshot(digest, ticker):
+    path = snapshot_path(digest)
+    raw = path.read_bytes()
+    if sha256(raw).hexdigest() != digest:
+        raise ValueError('冻结事实摘要不符')
+    body = json.loads(raw)
+    if body['operating']['ticker'] != ticker:
+        raise ValueError('冻结事实证券不符')
+    return body

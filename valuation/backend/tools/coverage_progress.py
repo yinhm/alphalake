@@ -6,6 +6,7 @@ from datetime import datetime
 import json
 import re
 
+from data_sources.operating_events import read_snapshot
 from data_sources.paths import workspace_path
 from data_sources.research_reports import IDENTIFIER, file_digest, read_report, verified_file
 from data_sources.valuation_results import load_dataset, read_json
@@ -36,6 +37,9 @@ def stage(folder, ticker, row, started):
     role = decision['role']
     require(role in ('story', 'diagnostic', 'pending') and decision['basis'].strip()
             and decision['summary'].strip() and (folder / 'draft.md').read_text().strip(), '底稿或决策不全')
+    if role == 'story':
+        digest = decision.get('packet_sha256', '')
+        packet = read_snapshot(digest, ticker)
     if role != 'pending':
         if not (folder / 'replay.json').exists():
             require(row == '未交付' and not (folder / 'model-review.md').exists(), '缺计算收据')
@@ -54,6 +58,11 @@ def stage(folder, ticker, row, started):
             and (role == 'pending' and not report.run_ids or
                  role != 'pending' and replay['run'] == row['run'] and row['run'] in report.run_ids)
             and (role != 'story' or report.status == 'complete'), '报告与本轮研究不符')
+    if role == 'story':
+        require(packet['operating']['latest'] == str(report.financial_period), '冻结事实基期不符')
+        if any(item.id == 'story-revision' for item in report.files):
+            _, path = verified_file(report, 'story-revision')
+            require(read_json(path)[0]['binding']['packet_sha256'] == digest, '研究与修订使用了不同事实')
     require(row['api'] == len(report.files), '附件验收数量不符')
     required = {'draft': 'draft.md', 'decision': 'decision.json'}
     if role != 'pending':

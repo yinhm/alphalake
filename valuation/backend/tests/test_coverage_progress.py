@@ -29,7 +29,15 @@ def test_replenish_and_check_denominator(batch):
     folder = batch / '600001'
     folder.mkdir()
     (folder / 'draft.md').write_text('经营稿')
-    write(folder / 'decision.json', dict(role='story', basis='依据', summary='判断'))
+    from data_sources.operating_events import frozen_basis
+    decision = dict(role='story', basis='依据', summary='判断')
+    write(folder / 'decision.json', decision)
+    assert '冻结事实' in cp.inspect('trial')['errors']['SHSE:600001']
+    for ticker in ['SZSE:000002', 'SHSE:600001']:
+        _, decision['packet_sha256'] = frozen_basis({'operating': {'ticker': ticker}}, create=True)
+        write(folder / 'decision.json', decision)
+        if ticker == 'SZSE:000002':
+            assert '证券不符' in cp.inspect('trial')['errors']['SHSE:600001']
     result = cp.inspect('trial')
     assert not result['complete'] and result['next_actions'] == ['计算', '研究']
     write(folder / 'replay.json', dict(ticker='SHSE:600001', run='r', local_and_web=True, rows={'main': {}}))

@@ -326,3 +326,31 @@ def test_forecast_margin_requirements_separate_research_and_fixed_costs():
             margin_requirements(base, model | dict(forecast=[year | {key: Decimal(3)}]))
     with pytest.raises(ValueError, match='租赁'):
         margin_requirements(base, model | dict(margin_bridge=bridge | dict(lease_adjustment=Decimal(1))))
+
+
+def test_independent_authors_share_only_frozen_sources(publication, monkeypatch):
+    from data_sources.research_reports import file_digest
+    from data_sources.operating_events import frozen_basis
+    from tools import research_reports as cli
+    from tools.operating_bridge import review
+
+    ticker = 'SZSE:300866'
+    facts = review(ticker)
+    origin = dict(financial_period=facts['latest'], information_as_of=facts['information_as_of'],
+                  operating_calendar=facts['operating_calendar'], documents={'Q3': {'sha256': 'a'*64}},
+                  filing_id='old-report', assumptions={'growth': 0.6}, value=123)
+    monkeypatch.setattr(cli, 'sources', lambda *args: origin)
+    bundle = cli.packet(ticker, 'old-report')
+    path, digest = frozen_basis(bundle, create=True)
+    assert file_digest(path) == digest
+    assert facts['ttm_revenue'] == 180
+    assert set(json.loads(path.read_bytes())) == {'documents', 'operating'}
+    assert 'old-report' not in path.read_text() and 'assumptions' not in path.read_text()
+    origin.update(value=800, assumptions={'growth': 0.1})
+    assert frozen_basis(cli.packet(ticker, 'other'), create=True) == (path, digest)
+    path.write_text('{}')
+    with pytest.raises(ValueError, match='摘要不符'):
+        frozen_basis(bundle)
+    origin.update(operating_calendar={'events': []})
+    with pytest.raises(ValueError, match='期间、截止或事件范围'):
+        cli.packet(ticker, 'other')

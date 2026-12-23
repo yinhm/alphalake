@@ -79,6 +79,9 @@ def review(ticker):
                 combined.append(totals({k: None if None in (a[k], b[k]) else a[k] + b[k] for k in FIELDS}))
                 periods.append(dict(start=data['periods'][i]['start'], end=data['periods'][i+1]['end']))
             result['two_quarters'] = dict(periods=periods, preceding_inputs=adjacent, **bridge(*combined))
+    ttm = pages.financials(ticker, 'income', 'ttm', limit=1, release_id=release['release_id'])
+    result['ttm_revenue'] = usable_values({s['metric_id']: s['points'][0] for s in ttm['series']
+                                           if s['metric_id'] == 'revenue'})['revenue']
     result['basis_sha256'] = fingerprint(result)
     return result
 
