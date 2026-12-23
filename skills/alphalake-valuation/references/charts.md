@@ -30,14 +30,14 @@
 
 ## 可复用绘图入口
 
-`tools.research_charts`只绘制给定数据，不读取数据库选参数、不计算DCF、税或WACC，不下载材料。使用Matplotlib的Agg后端生成中文PNG；运行环境需要可选依赖及中文字体：
+`./alphalake research charts`只绘制给定数据，不读取数据库选参数、不计算DCF、税或WACC，不下载材料。使用Matplotlib的Agg后端生成中文PNG；运行环境需要可选依赖及中文字体：
 
 ```bash
 # 使用项目已确认的Python／包管理器；不要更换生产解释器。
 python -m pip install -e './valuation/backend[research]'
 # Linux缺中文字体时安装fonts-noto-cjk；本机已有可用字体无需重复安装。
 
-PYTHONPATH=valuation/backend .venv/bin/python -m tools.research_charts \
+./alphalake research charts \
   --input workspace/research/example-company/charts-input.json \
   --output workspace/research/example-company/charts
 ```
@@ -61,6 +61,6 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.research_charts \
 
 ## 接入现有研究页面
 
-在正文合适位置写`![中文图名](charts/revenue.png)`，不要只交图片下载包；`gallery.md`可作为附文。将每张图片、绘图数据及所引用源文件加入现有`research.json`的`files`，使用manifest中的path／sha256。报告发布仍走`tools.research_reports publish/validate`，不另建图表服务或报告schema。
+在正文合适位置写`![中文图名](charts/revenue.png)`，不要只交图片下载包；`gallery.md`可作为附文。将每张图片、绘图数据及所引用源文件加入现有`research.json`的`files`，使用manifest中的path／sha256。报告发布仍走`./alphalake research report publish/validate`，不另建图表服务或报告schema。
 
 登记前逐图对照输入／结果，检查零点、正负号、缺项、期间、单位、标签和中文字体；尤其检查价值桥闭合及事实／预测标识。登记后实际读取图片URL并在桌面、窄屏打开报告，确认非缺字、可加载、图未横向溢出、来源可点；生成文件不等于已成功展示。

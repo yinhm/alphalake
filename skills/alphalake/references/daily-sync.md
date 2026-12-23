@@ -1,17 +1,17 @@
 # 日常手工同步
 
-本文是入口与核验指引；参数和语义以链接的当前指南、spec及实际程序为准。所有命令从已定位的项目根目录运行，重型命令必须在Skill所述独立限额服务内执行，不能直接在交互终端启动。
+本文是入口与核验指引；参数和语义用命令帮助和本次收据核对。所有命令从已定位的项目根目录运行，重型命令必须在Skill所述独立限额服务内执行，不能直接在交互终端启动。
 
 ## 状态与参数
 
-先读[项目状态](../../../docs/implementation-status.md)、[workspace布局](../../../docs/guides/workspace-layout.md)；必要时用`./alphalake status workspace/alphalake.duckdb`查询主库。网页财务范围及运行版本来自`workspace/derived/system-delivery/valuation.sqlite.delivery.json`指向的`run.json`、`codes.txt`和`freshness.json`；来源未请求、旧缓存及报价滞后分别保留。
+先核对本地发布及最近维护收据；必要时用`./alphalake status workspace/alphalake.duckdb`查询主库。网页财务范围及运行版本来自`workspace/derived/system-delivery/valuation.sqlite.delivery.json`指向的`run.json`、`codes.txt`和`freshness.json`；来源未请求、旧缓存及报价滞后分别保留。
 
 从现有配置设置变量，不把历史示例当默认：`ALPHALAKE_DB`为主库，`ALPHALAKE_WORKSPACE`为配套归档根，`ALPHALAKE_PYTHON`为已安装后端依赖的解释器，`ALPHALAKE_RECEIPTS`为本轮新收据目录。报告期、窗口、范围及网页地址按对应任务核对；创建收据父目录，保留前后查询和版本，不向workspace顶层散放哈希与日志。
 
-在隔离服务中执行[只读健康检查](../../../docs/guides/system-delivery.md#只读健康检查)。维护前后分别留存 JSON，核对错误、警告、采集／发布差异、预告关联及研究版本。不要复用旧健康结果，也不要用本地检查替代上游收据。只查状态时不自动刷新。
+在隔离服务中执行只读健康检查。维护前后分别留存 JSON，核对错误、警告、采集／发布差异、预告关联及研究版本。不要复用旧健康结果，也不要用本地检查替代上游收据。只查状态时不自动刷新。
 
 ```bash
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.data_health > "$ALPHALAKE_RECEIPTS/health.json"
+./alphalake delivery health > "$ALPHALAKE_RECEIPTS/health.json"
 ```
 
 ## 监控与续跑
@@ -27,11 +27,11 @@ journalctl -u "$UNIT" -n 20 --no-pager
 
 若输出已重定向，另读阶段日志及来源收据。多次采样比较 CPU、内存和实际传输／写入，判断是否仍有活动。代码分区、清单、整包下载和写库分别观察，日志暂时不增长不触发重启。行情完整收据在批次结束后核对，不能用网络字节、WAL 大小或连接数猜成功家数。写库期间不要另开进程抢读主库。`--remain-after-exit` 的 `active/exited` 表示进程已结束，须再核实退出码和收据。
 
-中断后先查最后一次成功提交和失败阶段。财务与行情的部分失败分别交给 `tools.publish_native_valuation.accept_financial_report` 和 `accept_quote_report` 按本轮冻结范围、实际退出码及原始收据判定。校验不通过不得跳过。已验收来源可从缺失的阶段继续，复用前核对范围、日期和版本，保留原始失败记录。更新主库后若需发布，走 `local` 验收并关联本轮收据，不重复在线拉取。单独失败的预告或宏观不冒充财务发布失败。
+中断后先查最后一次成功提交和失败阶段。财务与行情的部分失败由 `./alphalake delivery native` 分别 按本轮冻结范围、实际退出码及原始收据判定。校验不通过不得跳过。已验收来源可从缺失的阶段继续，复用前核对范围、日期和版本，保留原始失败记录。更新主库后若需发布，走 `local` 验收并关联本轮收据，不重复在线拉取。单独失败的预告或宏观不冒充财务发布失败。
 
 ## 业绩预告刷新
 
-必读[采集入库指南](../../../docs/guides/earnings-guidance.md)和[独立契约](../../../docs/earnings-guidance-spec.md)。健康检查分列网页基期与下一季末的本地预告，按同一批维护收据核对基期同日修订和关联变化。下一期无本地观测不证明未披露。普通刷新复用已确认的报告期、范围文件和上次完整公告窗口起点；结束日延至本次中国日期，不缩短窗口或自行追加其他报告期。示例变量`GUIDANCE_PERIOD`、`NOTICE_START`、`NOTICE_END`、`GUIDANCE_SCOPE`均来自这些配置。
+健康检查分列网页基期与下一季末的本地预告，按同一批维护收据核对基期同日修订和关联变化。下一期无本地观测不证明未披露。普通刷新复用已确认的报告期、范围文件和上次完整公告窗口起点；结束日延至本次中国日期，不缩短窗口或自行追加其他报告期。示例变量`GUIDANCE_PERIOD`、`NOTICE_START`、`NOTICE_END`、`GUIDANCE_SCOPE`均来自这些配置。
 
 ```bash
 ./alphalake earnings-guidance "$ALPHALAKE_DB" \
@@ -60,7 +60,7 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 
 ## TDX财务刷新
 
-读取[本地财务同步](../../../docs/guides/tdx-offline-sync.md)。历史窗口沿既有配置设置`FINANCIAL_LATEST`；用户要求当前／最新财报时，须实时核对上游清单及非空整包，再明确本轮`FINANCIAL_PERIOD`。当前网页基期只是比较基线，不能据此判断上游未更新或继续截断新季度；清单有条目也不证明包中有记录。避免未来占位包或为凑齐历史扩采早年。
+历史窗口沿既有配置设置`FINANCIAL_LATEST`；用户要求当前／最新财报时，须实时核对上游清单及非空整包，再明确本轮`FINANCIAL_PERIOD`。当前网页基期只是比较基线，不能据此判断上游未更新或继续截断新季度；清单有条目也不证明包中有记录。避免未来占位包或为凑齐历史扩采早年。
 
 只更新指定一期时，将下方的范围参数替换为 `--from "$FINANCIAL_PERIOD" --through "$FINANCIAL_PERIOD" --latest 1`。仅设上界可能选到更早的包。核实收据中的实际包名、报告期及有效记录数，指定期为空时说明缺口，不改用上一期。用户只要下载时先核对命令是否写库，`sync-financial`包含入库操作，不能当成纯下载命令。
 
@@ -73,22 +73,22 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 ./alphalake materialize-fundamentals "$ALPHALAKE_DB"
 ```
 
-在线优先校验`tdx-cache/gpcw.txt`及本地ZIP；清单未变不重复下载。专业财务使用已批准的计算服务器独立连接，行情／分类仍按上游`tdx.Hosts`顺序；各请求最多三台，实际节点及文件预算见[连接规则](../../../docs/guides/tdx-failover.md)。禁止另找HTTP后备、重启或分段重组。上游失败可以明确使用可信缓存，不称最新；显式离线加`--offline`，不触网。只有确实要处理全部缓存时才用`--all`。
+在线优先校验`tdx-cache/gpcw.txt`及本地ZIP；清单未变不重复下载。专业财务使用已批准的计算服务器独立连接，行情／分类仍按上游`tdx.Hosts`顺序；各请求最多三台，专业财务仅用 calc.tdx.com.cn 和 calc2.tdx.com.cn，不足三台不循环。禁止另找HTTP后备、重启或分段重组。上游失败可以明确使用可信缓存，不称最新；显式离线加`--offline`，不触网。只有确实要处理全部缓存时才用`--all`。
 
 源维护收据`alphalake-financial-sync-v1`列运行、缓存回退和错误；partial时先核对哪些范围实际提交，不凭非零退出把全部成功事务丢弃，也不把旧事实冒称本轮完成。标准物化后重开检查增改删及缺项。公告日期／CNINFO关联不足不阻断有效当前数值，单位、身份、期间及语义冲突仍拒绝。单纯财务刷新不代表网页更新。
 
 ## 行情、参考与公告
 
-- **收盘行情**：读取[估值窗口](../../../docs/guides/valuation-quote-window.md)，从已有审核身份／现行发布范围取得symbols，批量用`./alphalake sync-valuation-quotes "$ALPHALAKE_DB" --symbols "$QUOTE_SYMBOLS" --date "$QUOTE_DATE" --report "$ALPHALAKE_RECEIPTS/quote-source.json"`。交易所日历核对最近已完成交易日，周末／节假日不造新报价；不抓全历史、不推进全日线检查点。partial、空响应及旧报价分别报告。
-- **人民币利率**：仅该来源刷新用`./alphalake sync-cny-yield "$ALPHALAKE_DB" --python "$ALPHALAKE_PYTHON" --parser internal/source/chinabond/parse.py`；来源发布日、生效日和取得时间分开，不能把国债收益率叫公司WACC。
-- **达摩达兰等既有参考**：读取[发布指南“只刷新参考和行情”](../../../docs/guides/system-delivery.md#只刷新参考和行情)，复用`tools.refresh_valuate_alphalake.reference_commands`的当前完整命令清单，串行执行并逐项留收据，不复制另一份数据集／下载地址列表、不另建参考库。US／Global不互换，缺公司关联不猜映射。刷新参考不自动批准新预测参数。
-- **正式公告目录／原文**：仅请求该来源或有明确核验用途时，沿`sync-filings`及[数据接入spec](../../../docs/valuation/data-contract.md)确定公告窗口与证券范围；预告任务用上面的独立入口。不要为日常财务可用性全量扩采PDF或建立PDF数值主源。
+- **收盘行情**：从已有审核身份／现行发布范围取得symbols，批量用`./alphalake sync-valuation-quotes "$ALPHALAKE_DB" --symbols "$QUOTE_SYMBOLS" --date "$QUOTE_DATE" --report "$ALPHALAKE_RECEIPTS/quote-source.json"`。交易所日历核对最近已完成交易日，周末／节假日不造新报价；不抓全历史、不推进全日线检查点。partial、空响应及旧报价分别报告。
+- **人民币利率**：仅该来源刷新用`./alphalake sync-cny-yield "$ALPHALAKE_DB" --python "$ALPHALAKE_PYTHON"`；来源发布日、生效日和取得时间分开，不能把国债收益率叫公司WACC。
+- **达摩达兰等既有参考**：获准联动交付时用 `./alphalake delivery native --sync-references` 加本轮发布参数。仅刷新来源时从已有收据核对各源同步命令和适用窗口，串行执行并逐项留收据，不复制另一份数据集／下载地址列表、不另建参考库。US／Global不互换，缺公司关联不猜映射。刷新参考不自动批准新预测参数。
+- **正式公告目录／原文**：仅请求该来源或有明确核验用途时，沿`sync-filings`确定公告窗口与证券范围；预告任务用上面的独立入口。不要为日常财务可用性全量扩采PDF或建立PDF数值主源。
 
 这些任务只更新主库。若同时要求网页交付，沿下一节发布；参考／行情已完成在线刷新时，保存真实同步日志与local发布之间的关联，不把local收据改称在线全来源刷新。
 
 ## 宏观定期统计
 
-读取[宏观来源与口径](../../../docs/guides/macro-data.md)。仅沿现有统计局、人民银行、财政部发布目录刷新；无需证券范围、财报报告期或估值重算。用户只要求宏观时不附带财务／报价同步，已有国债与汇率沿原入口，不另存宏观副本。
+仅沿现有统计局、人民银行、财政部发布目录刷新；无需证券范围、财报报告期或估值重算。用户只要求宏观时不附带财务／报价同步，已有国债与汇率沿原入口，不另存宏观副本。
 
 ```bash
 ./alphalake sync-macro "$ALPHALAKE_DB" \
@@ -103,20 +103,20 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 
 宏观保留来源修订，不宣称严格历史PIT。它为经营判断提供证据，不自动把GDP／CPI／信贷变化代入公司增长、利润率、永续增长或WACC；不导出到财务SQLite，不发布网页财务库。当前库版本与迁移先查状态页，不能对旧库直接强制初始化。
 
-用户同时要求宏观网页交付时，读[宏观阅读发布契约](../../../docs/guides/macro-pages.md)，使用`tools.macro_pages publish`，从同版主库取得快照、逐条核对点评中的系列／期间／值，再发布`workspace/macro`。点评稿放其`editorial/`，明确作者、审核时间及限制；新数据与旧点评证据不符必须拒绝，不能跳过校验强发。使用新期次ID修订，相同内容重放复用原期次；`validate`及实际`/api/macro/latest`、`/macro`／历史固定链接核验成功才称页面更新。请求侧不启动Go或读DuckDB，宏观发布不走财务SQLite发布器。
+用户同时要求宏观网页交付时，使用`./alphalake delivery macro publish`，从同版主库取得快照、逐条核对点评中的系列／期间／值，再发布`workspace/macro`。点评稿放其`editorial/`，明确作者、审核时间及限制；新数据与旧点评证据不符必须拒绝，不能跳过校验强发。使用新期次ID修订，相同内容重放复用原期次；`validate`及实际`/api/macro/latest`、`/macro`／历史固定链接核验成功才称页面更新。请求侧不启动Go或读DuckDB，宏观发布不走财务SQLite发布器。
 
 现有历史曲线来自本期来源提供的旧期间，历史页面只从真实发布起积累；不为凑历史归档回造旧点评。普通`sync-macro`只更新主库，不等于阅读页已发布；只有要求宏观页面交付时才执行上述发布，不自动安装调度。
 
-深化投资研究时按[宏观到投资](../../../docs/guides/macro-investment.md)操作：用`tools.macro_pages compare --before <前期ID> --after <本期ID>`区分新统计期、补历史、覆盖扩大、值修订、仅来源及口径变化。来源ID或导出时间变化不等于经济变化；缺共识不称超预期。点评按消费、制造设备、成本价格、地产、出口、信用财政选择有关经营暴露，写支持／反证、公司取证及下一观察事件，不自动改参数或发受益股排名。长专题沿已有`research_note`登记并直接引用宏观固定文件；不重复拷贝数据，新报告与宏观页面相互链接。只有点评更新时如实报告标准观测变化为0。
+深化投资研究时：用`./alphalake delivery macro compare --before <前期ID> --after <本期ID>`区分新统计期、补历史、覆盖扩大、值修订、仅来源及口径变化。来源ID或导出时间变化不等于经济变化；缺共识不称超预期。点评按消费、制造设备、成本价格、地产、出口、信用财政选择有关经营暴露，写支持／反证、公司取证及下一观察事件，不自动改参数或发受益股排名。长专题沿已有`research_note`登记并直接引用宏观固定文件；不重复拷贝数据，新报告与宏观页面相互链接。只有点评更新时如实报告标准观测变化为0。
 
 ## SQLite与网页交付
 
-必读[统一发布指南](../../../docs/guides/system-delivery.md)。用户要求刷新并发布时，沿`tools.publish_native_valuation`执行，不能只复制导出的SQLite。发布目标、实际消费该目标的`WEB_URL`、财报期必须明确；沿`--published-scope`在锁内冻结现行规范证券ID、ticker和名称，首次建范围或主动扩缩时使用经核验的`--codes-file`。
+用户要求刷新并发布时，沿`./alphalake delivery native`执行，不能只复制导出的SQLite。发布目标、实际消费该目标的`WEB_URL`、财报期必须明确；沿`--published-scope`在锁内冻结现行规范证券ID、ticker和名称，首次建范围或主动扩缩时使用经核验的`--codes-file`。
 
-个股缺数、无报价及源标识关闭不阻断其他证券发布；核对`publication_quality`的来源身份状态和例外，保留全范围及正常缺项422，不删证券、不续写标识、不从旧SQLite拼数。身份冲突／复用的个股隔离数值，范围漏行、快照损坏、ready计算失败及实际网页不一致仍拒绝或回滚；不能把放行个股缺项理解为跳过整批验收。报价保留真实日期和既有窗口，不因缺报价猜停牌／退市。契约见[发布范围与个股缺项](../../../docs/valuation/data-contract.md#发布范围与个股缺项)。
+个股缺数、无报价及源标识关闭不阻断其他证券发布；核对`publication_quality`的来源身份状态和例外，保留全范围及正常缺项422，不删证券、不续写标识、不从旧SQLite拼数。身份冲突／复用的个股隔离数值，范围漏行、快照损坏、ready计算失败及实际网页不一致仍拒绝或回滚；不能把放行个股缺项理解为跳过整批验收。报价保留真实日期和既有窗口，不因缺报价猜停牌／退市。
 
 ```bash
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.publish_native_valuation \
+./alphalake delivery native \
   --database "$ALPHALAKE_DB" --output workspace/valuation.sqlite \
   --period "$FINANCIAL_PERIOD" --published-scope \
   --source-mode local --web-url "$WEB_URL"
@@ -126,9 +126,9 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.publish_native_valuati
 
 读取发布收据及实际HTTP复验，成功才报告网页已更新；失败回滚，保留候选、来源失败、拒绝和完整分母。同信息截止的local重放应复用已验证内容；仅元数据变化不要求替换网页文件。没有明确发布目标时完成可独立验证的来源刷新，列明仍缺的部署信息，不能猜主机或把主库更新称生产发布。
 
-季度预告必须分别看标题截止期和实际经营起始日：巨潮v4排除公告编号中的年份，东财v3与巨潮v4对无法区分累计／单季的季度标签保留`unknown`，不将其自动计为7–9月。解释版本升级沿同一窗口离线重建，新增ID先判断是否仅重解释；来源取得时间、公司数和金额需另行比较，不能称为新增上游公告。具体以[预告期间契约](../../../docs/earnings-guidance-spec.md#季度标签的期间边界v3)为准。
+季度预告必须分别看标题截止期和实际经营起始日：巨潮v4排除公告编号中的年份，东财v3与巨潮v4对无法区分累计／单季的季度标签保留`unknown`，不将其自动计为7–9月。解释版本升级沿同一窗口离线重建，新增ID先判断是否仅重解释；来源取得时间、公司数和金额需另行比较，不能称为新增上游公告。
 
-机器检查主库用`./alphalake status workspace/alphalake.duckdb --json`，先看`schema_supported`；旧的人类文本输出不能直接`json.load`。累计validation计数不代表本轮新增失败。发布stdout为JSONL，当前结果读delivery收据指向的`run.json`；按 `status=published` 读取 `publication.web_checks`，按 `unchanged` 读取顶层 `web_checks`。计算复用的检查没有`http_status`，应核对实际`calculation=reused_verified_inputs`、完整范围及发布哈希。不要把收据格式判断错误当来源或网页失败而重复在线同步；多命令包装须前置失败即停。若先单独同步参考再 local 发布，核对来源收据与 `freshness.json` 的 `references.releases` 和 `references.wacc_releases`，发布阶段未请求采集不能推断主库未刷新。详细契约见[状态与收据](../../../docs/guides/system-delivery.md#状态与收据的机器读取)。
+机器检查主库用`./alphalake status workspace/alphalake.duckdb --json`，先看`schema_supported`；旧的人类文本输出不能直接`json.load`。累计validation计数不代表本轮新增失败。发布stdout为JSONL，当前结果读delivery收据指向的`run.json`；按 `status=published` 读取 `publication.web_checks`，按 `unchanged` 读取顶层 `web_checks`。计算复用的检查没有`http_status`，应核对实际`calculation=reused_verified_inputs`、完整范围及发布哈希。不要把收据格式判断错误当来源或网页失败而重复在线同步；多命令包装须前置失败即停。若先单独同步参考再 local 发布，核对来源收据与 `freshness.json` 的 `references.releases` 和 `references.wacc_releases`，发布阶段未请求采集不能推断主库未刷新。
 
 ### 显式补齐财务历史
 
@@ -136,6 +136,6 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.publish_native_valuati
 
 ## 公司故事索引
 
-维护收据在 `derived/daily-maintenance/current.json` 的 run 目录保留 completion.json、guidance-verified.json、macro-final.json，预告及宏观未核单列。按[选股契约](../../../docs/valuation/valuation-results-page-spec.md)在交付结束后用独立 1 GiB 服务串行运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.valuation_results stories`。核对范围、近期修订、诊断及报价后加 `--activate` 刷新固定池故事索引，复验当前 API。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。
+维护收据在 `derived/daily-maintenance/current.json` 的 run 目录保留 completion.json、guidance-verified.json、macro-final.json，预告及宏观未核单列。获准联动更新选股时，在交付结束后用独立 1 GiB 服务串行运行 `./alphalake research screen stories`。核对范围、近期修订、诊断及报价后加 `--activate` 刷新固定池故事索引，复验当前 API。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。
 
-用户明确要求复验已交付估值时，按[故事持续复核](../../../docs/valuation/valuation-results-page-spec.md#已登记故事的持续复核)执行。常规刷新不自动重估。只有要求核对期后资本时才运行联网的事件检查，保留未知、未观测及有事件三类。复核股本日和报价日各自最近的记录，分开列现金分派、送配股、总股本与流通量变化，以及股类代理或精度冲突；核对 `capital_review.bridge` 的逐笔股本连续性和分派明细，送转与上市不重复计股。每股派息不直接抵扣估值，不得凭无事件或股本数值接近开启价差。原条件复现、单利率敏感性和正式研究修订分别报告。需拆解人民币融资传导时加 `--financing`，分别报告债务成本和终值联动，保留公司显式输入，来源不明留待审核。按 `primary_tasks` 核对完整分母，按逐股 `tasks` 检查并存问题。注明预告覆盖期，融资复核候选不得计为已修订故事。明确交付分级选股时按同一指南使用 `--financing --events 文件 --candidate`，检查基期和下一期预告、参考价差及原版对照，验收后再切换。
+用户明确要求复验已交付估值时再运行故事核验。常规刷新不自动重估。只有要求核对期后资本时才运行联网的事件检查，保留未知、未观测及有事件三类。复核股本日和报价日各自最近的记录，分开列现金分派、送配股、总股本与流通量变化，以及股类代理或精度冲突；核对 `capital_review.bridge` 的逐笔股本连续性和分派明细，送转与上市不重复计股。每股派息不直接抵扣估值，不得凭无事件或股本数值接近开启价差。原条件复现、单利率敏感性和正式研究修订分别报告。需拆解人民币融资传导时加 `--financing`，分别报告债务成本和终值联动，保留公司显式输入，来源不明留待审核。按 `primary_tasks` 核对完整分母，按逐股 `tasks` 检查并存问题。注明预告覆盖期，融资复核候选不得计为已修订故事。明确交付分级选股时按同一指南使用 `--financing --events 文件 --candidate`，检查基期和下一期预告、参考价差及原版对照，验收后再切换。

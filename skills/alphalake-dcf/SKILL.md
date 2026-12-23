@@ -14,44 +14,16 @@ license: Apache-2.0，完整文本见 LICENSE.txt
 
 ## 环境与独立性
 
-- 默认Linux，使用已有 `.venv/bin/python`；已确认其他解释器时用 `ALPHALAKE_PYTHON`。定位会话已知仓库或 `ALPHALAKE_ROOT`，先读 `AGENTS.md`、`README.md`、`docs/implementation-status.md`。不硬编码本机路径，不使用Office JS或Windows操作。
-- 数据含义查[数据契约](../../docs/valuation/data-contract.md)，计算读[独立模型说明](references/independent-model.md)。项目方法契约帮助理解被测行为，不能代替达摩达兰原始依据或独立推导。
+- 默认 Linux。进入已确认的 AlphaLake 根目录（优先 `ALPHALAKE_ROOT`，否则从当前目录向上找 `alphalake` 可执行文件），运行 `./alphalake research doctor`。默认使用 `.venv/bin/python`，可用 `ALPHALAKE_PYTHON` 指定。`ALPHALAKE_WORKSPACE` 如设置须为绝对路径，替换示例的 workspace。按任务检查所需命令、包和文件，存在不代表数据有效。只检查数据及独立建模依赖，原生引擎不可用不影响独立计算。
+- 数据含义查[取数与补证](references/inputs.md)，计算读[独立模型说明](references/independent-model.md)。项目方法契约帮助理解被测行为，不能代替达摩达兰原始依据或独立推导。
 - 使用标准库及已有 `openpyxl/pypdf`。不导入 `engine.*`，不调用原生DCF、WACC、研发／税务／索偿函数、模型类型、审阅器或导出器；也不能借用引擎目录之外实际执行这些计算的助手。
 - 数据API、只读查询及原始文件可复用。TTM、利润调整、研发队列、Beta加杠杆、税务、再投资、折现及桥接独立推导；响应中的 `adjusted/dcf/cost_of_capital/final` 不作模型输入，也不抄入结果。
-- 已有完整请求／故事中的**显式假设**可作为同条件对照读取，保留来源，不执行原故事生成／计算工具。普通原生估值用 `skills/alphalake-valuation/SKILL.md`，刷新和发布用 `skills/alphalake/SKILL.md`。
+- 已有完整请求／故事中的**显式假设**可作为同条件对照读取，保留来源，不执行原故事生成／计算工具。普通原生估值用 `alphalake-valuation`，刷新和发布用 `alphalake`。
 - 复用已确认条件并持续核验、交付，不逐表重复询问。真正缺必要信息或来源／方法冲突无法裁决时，指出具体问题再询问；本次PDF补证及独立计算不重复请求许可。
 
-## 1. 冻结数据与校验问题
+## 数据起点
 
-明确证券、币种、报告期、信息截止、报价日、股本基期，以及拟核对的原生运行或方法问题。主库 `workspace/alphalake.duckdb`、发布快照 `workspace/valuation.sqlite`；核对发布收据和元数据，保存哈希及参考版本，不把旧归档称最新。
-
-按以下顺序取数：
-
-1. 优先用 `export-financial-snapshot` 从DuckDB取得标准金额、期间、单位和来源，限定证券与实际消费字段。`GET /api/database/company/{ticker}` 及v13 SQLite只提供百万元/百万股年度、季度、TTM宽表和未展开的来源引用；不得假设仍有`standard_financials`或完整标准事实，独立TTM推导须用主库累计组成。
-2. `GET /api/database/wacc-references`、主库及归档中的原始达摩达兰和人民币利率参考行。缺参考先查已接入数据，不从已算WACC倒推。
-3. 接口为空时区分源缺失、未同步、未导出、未关联。只提取已归档报告中的事实及其来源，仍缺事实时按下一节定向下载官方PDF。
-
-`POST /api/valuation/from-database`会执行原引擎，不作为独立取数入口。原生兼容诊断仅说明被测入口的要求，不作为本模型准入门槛；不为单公司取数触发全市场估值或重建。
-
-保存事实清单：标准名称、原值、单位、期间／范围、来源定位、哈希和转换公式。标准金额为人民币元、股数为股；模型统一百万元人民币、百万股、元／股及小数比例，保留源精度。
-
-独立重算 `TTM = 最近完整全年 + 本期累计 − 上年同期累计`，余额不做TTM加总。半年不乘二，不伪造季度；同窗同比与全年同比分开。未来第1年明确日期区间，不将基期后12个月误写成完整日历年。
-
-报价用快照已有最近合格完整交易日的未复权收盘价，股本按实际披露基期；多股类沿既有已批准A股市值代理时须标明。独立研究不因此隐式刷新行情、扩展多市场或将旧报价当实时价格。
-
-## 2. 缺事实时允许官方PDF补证
-
-先列缺项及影响：哪个计算需要、哪一期、哪个合并范围，是否仅可选诊断。优先本地PDF；不足时可直接尝试巨潮、交易所披露或公司投资者关系官网的年报、中报、招股书及正式附注，限定本公司及必要期间，不扩展成全市场取证。
-
-PDF沿用[归档规则](../../docs/guides/workspace-layout.md#pdf归档与引用)。巨潮先在`data_sources.cninfo_documents.document_lock(url)`内调用`read_reference(url)`；已有哈希须匹配，合格原文直接复用。确无合格本地原文才下载官方URL，并在同一锁内以`publish_reference`登记唯一`cninfo/objects/<摘要前2位>/<SHA-256>.pdf`及日期／公告ID目录引用；已知哈希对象也先检查，不依赖固定文件名。研究清单只引用收据的`local_path`／`sha256`及页码，不复制PDF进模型目录。其他官方来源按实际来源子目录保存，不伪称巨潮；提取和本次收据放派生目录。
-
-记录原URL、标题、原始取得与本次复用时间、SHA-256、报告期、PDF页码、项目标签、单位、合并／母公司及当期／比较列；原始取得未知留空，不借文件时间或重复下载制造。用 `pypdf` 提取，复杂表格或扫描页再视觉核验；文本能提取不等于金额语义正确。新取得资料不冒称旧快照截止时已留存；较晚披露或更新的材料作为新补证条件，公告日期未知也不伪造。
-
-- 重点核对影响估值的收入／EBIT、债务、现金受限性、非经营投资、研发和D&A组成。
-- 新补充列为 `pdf_supplement`，只进入独立模型工作输入，不冒充TDX或自动写主库。TDX有效值与PDF冲突保留两者、原披露／追溯调整原因，不静默覆盖。
-- 真实零、明确不适用和未列报分开；未找到不补0。查最近年度补季度资料时保留原期间，只作显式估计，不标为已披露TTM。
-- 补证改变原生可表达的事实时，单列“补证条件”；结果差异不直接归为引擎BUG。哈希、重复提取和恒等式各有边界。
-- 无法取得或确认关键事实时保留失败及限制，交付可核验部分，不用默认税率、零研发、零债务或假设历史凑事实。
+按[独立取数与官方补证](references/inputs.md)核对同版事实，重算累计差额，优先本地证据，只补会改变结论的缺项。先冻结独立输入和计算，再揭示被测结果。
 
 ## 3. 事实、调整与预测分开
 
@@ -102,7 +74,7 @@ PDF沿用[归档规则](../../docs/guides/workspace-layout.md#pdf归档与引用
 
 只核有限模块就写“部分独立校验”。复杂税务尾部、转债或期权尚未实现时列未比较范围，不能删去或抄原生结果声称全模型通过。疑似BUG给最小输入和逐项反例，生产修正另走复现流程。
 
-完整独立报告用 `kind=independent_dcf`。正式产物放`workspace/research/<id>/`，不提交Git；按[研究交付契约](../../docs/guides/research-delivery.md)最后登记`research.json`并用`tools.research_reports validate`核验，交付`/research/<id>`链接。临时计算留derived，旧冻结证据可显式引用，不复制PDF；更新用新ID及`previous_id`，旧研究不覆盖。交付事实／补证、显式条件、模型定义及实现签名、独立计算JSON、中文报告、公式Excel、敏感性和逐层对照；运行标识由独立执行程序产生，原生run ID另记。记录源、结果哈希和环境，主库及发布保持不变。
+完整独立报告用 `kind=independent_dcf`。正式产物放`workspace/research/<id>/`，不提交Git；最后登记 `research.json`，依次用`./alphalake research report publish "$REPORT_DIR" --metadata "$META"` 和 `./alphalake research report validate "$REPORT_DIR"`核验，交付`/research/<id>`链接。临时计算留derived，旧冻结证据可显式引用，不复制PDF；更新用新ID及`previous_id`，旧研究不覆盖。交付事实／补证、显式条件、模型定义及实现签名、独立计算JSON、中文报告、公式Excel、敏感性和逐层对照；运行标识由独立执行程序产生，原生run ID另记。记录源、结果哈希和环境，主库及发布保持不变。
 
 报告包含条件每股值／币种、各时点、关键假设、终值占比、缺项及对照结论。仅当币种、股类、股本与权益范围可比且收盘价为正时，报价差为 `条件值/收盘价−1`。否则留空并说明原因；条件值不称认证目标价。独立算术、原生算术、事实证据、经济依据及预测有效性分开，未做的公式重算或完整比较如实说明。
 
@@ -111,3 +83,5 @@ PDF沿用[归档规则](../../docs/guides/workspace-layout.md#pdf归档与引用
 改写自Anthropic [`financial-services/dcf-model`](https://github.com/anthropics/financial-services/tree/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/financial-analysis/skills/dcf-model)，来源提交 `574ed3624aebd0418c7e96cd101262f30210ab26`，[Apache-2.0](LICENSE.txt)。中文化并使用Linux/Python；以AlphaLake数据起步、允许官方PDF补证，恢复独立DCF和公式Excel，取消逐阶段重复确认。
 
 纠正原skill净债务资本权重、示例比率当默认、终值简单外推及重复摊薄等风险，按达摩达兰原资料推导。`0621e62`版复用原引擎，只证明重放一致，已由本独立校验工作流替代；历史收据保留。
+
+登记元数据使用 `contract=alphalake-research-v1`，`id` 与目录名相同，填写 kind、title、summary、status、tickers、research_date、financial_period、information_as_of 和 limitations。修订另建 ID 并关联 previous_id。files 数组逐项给唯一 id、label 和 workspace 相对 path，正文为 id=report 的 Markdown，发布时核对哈希。

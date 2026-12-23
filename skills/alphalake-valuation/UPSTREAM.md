@@ -6,7 +6,7 @@
 
 固定参考提交：`574ed3624aebd0418c7e96cd101262f30210ab26`；核对日期：2026-10-21，未宣称这是上游最新提交。此目录是**中文适配及重组版本**，不是上游原件：入口、references及报告模板均由AlphaLake改写，未复制上游计算器或模板实现。相关改写沿[Apache-2.0](LICENSE.txt)许可保留；许可证与该提交根LICENSE逐字节一致，SHA-256为`cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`。该提交文件树无NOTICE文件。
 
-既有图文交付参考同提交的[公司研究细则](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/initiating-coverage/references/task1-company-research.md)及[制图细则](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/initiating-coverage/references/task4-chart-generation.md)：借鉴业务／客户／竞争／治理的覆盖和先有研究、财务、估值再制图的依赖；改为中文网页研究、通常4—8幅关键图，不继承6,000—8,000词、管理层履历配额、25—35图或分五次请求的强制流程。现金与估值图直接消费AlphaLake已保存输出；`tools.research_charts`是既有本地展示工具，不是上游代码或第二套估值模型。
+既有图文交付参考同提交的[公司研究细则](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/initiating-coverage/references/task1-company-research.md)及[制图细则](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/initiating-coverage/references/task4-chart-generation.md)：借鉴业务／客户／竞争／治理的覆盖和先有研究、财务、估值再制图的依赖；改为中文网页研究、通常4—8幅关键图，不继承6,000—8,000词、管理层履历配额、25—35图或分五次请求的强制流程。现金与估值图直接消费AlphaLake已保存输出；`./alphalake research charts`是既有本地展示工具，不是上游代码或第二套估值模型。
 
 10月21日复核同提交的公司研究、`dcf-model`、`model-update`及`ic-memo`，借鉴证据到假设的对应、更新前后对照及结论与反方证据并列。2026-10-29进一步实读`initiating-coverage`的公司研究细则、`earnings-analysis`的[分析流程](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/earnings-analysis/references/workflow.md)与[写作／质量细则](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/earnings-analysis/references/best-practices.md)、竞争分析、单位经济及论点跟踪，结合本地实际报告中参数说明挤压经营分析的问题，改写为[经营研判](references/operating-analysis.md)及相应模板／交付复核。
 
@@ -41,9 +41,9 @@
 
 ## 方法与执行的归属
 
-Anthropic流程不是达摩达兰方法证明。估值定义、适用条件和原始出处沿AlphaLake[方法契约](../../docs/valuation/methodology-contract.md)与[引擎台账](../../docs/valuation/engine-change-ledger.md)；公司事实沿既有数据源，研究判断单列。未引入外部数据订阅、额外Skill依赖、新估值引擎或默认选择器。
+Anthropic流程不是达摩达兰方法证明。估值定义、适用条件和原始出处核对达摩达兰原始资料和实际计算版本；公司事实沿既有数据源，研究判断单列。未引入外部数据订阅、额外Skill依赖、新估值引擎或默认选择器。
 
-主Skill继续使用原生计算；独立、只复用数据的建模交叉校验仍由[alphalake-dcf](../alphalake-dcf/SKILL.md)承担。改写不解除引擎冻结、不授权同步／发布，也不把行业代理、管理层计划或研究情景认证为事实或合理价格。
+主Skill继续使用原生计算；独立、只复用数据的建模交叉校验仍由 `alphalake-dcf` 承担。改写不解除引擎冻结、不授权同步／发布，也不把行业代理、管理层计划或研究情景认证为事实或合理价格。
 
 ## 公司研究的公开流程对照
 

@@ -51,6 +51,10 @@ for ALPHALAKE_SKILL_NAME in alphalake alphalake-valuation alphalake-coverage alp
 done
 ```
 
+也可以将所需 Skill 的整个目录复制到安装位置，保留 references、assets 和许可文件。复制安装须自行同步版本。单个目录可独立阅读，批次写作另需安装 `alphalake-valuation`。只查进度无需安装写作技能。
+
+执行项目操作前在项目根目录运行 `go build ./cmd/alphalake` 和 `./alphalake research doctor`。从其他目录调用时指定 `ALPHALAKE_ROOT` 并使用该目录的二进制。默认解释器为 `.venv/bin/python`，支持 `ALPHALAKE_PYTHON` 和绝对路径 `ALPHALAKE_WORKSPACE`。运行 `./alphalake research --help` 查看取证及报告命令，另有 `valuation`、`coverage` 和 `delivery` 三组。具体操作后加 `--help` 查看参数。所有相对参数按项目根目录解析。
+
 已有同名安装先核对来源，不覆盖其他Skill；可只链接所需目录。软链接让仓库更新同步生效，安装后下一轮对话可发现新Skill。独立DCF不调用现有估值引擎或原生导出；其公式Excel执行核验须使用实际可用的Linux计算工具，`openpyxl`本身不能重算。研究补证和结果不自动进入主库或财务快照。正式研究交付统一放`workspace/research/<id>`，登记后在`/research`阅读；正文、模型和结果不提交Git。
 
 市场季度财报综述使用独立的[`alphalake-quarterly-review`](skills/alphalake-quarterly-review/SKILL.md)：按样稿结构拆解盈利、ROE、投入、现金和资产负债表，复用TDX标准事实及本地资料，按“季度业绩回顾”分类交付；不新增一致预期等外部来源，不改公司估值或网页默认。

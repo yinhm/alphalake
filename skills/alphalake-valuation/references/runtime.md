@@ -1,0 +1,37 @@
+# 取数、核算与交付
+
+方法研读和已有材料解读不要求安装程序。只在取数、计算或登记时定位已确认的 AlphaLake 根目录（优先 `ALPHALAKE_ROOT`，否则从当前工作目录向上找含 `alphalake` 可执行文件的目录）。进入根目录，执行 `./alphalake research doctor`。解释器默认是项目的 `.venv/bin/python`，可用 `ALPHALAKE_PYTHON` 指定。自定义 `ALPHALAKE_WORKSPACE` 取绝对路径，示例的 workspace 均替换为该目录。
+
+`files` 表示文件存在且非空。经营同比需要 Stock，原生估值需要 valuation.sqlite，历史标准事实查询需要主库。检查实际所需命令、包和快照版本。缺图表库可以先交数据表，缺模型输入就交经营证据和未算原因。不得用环境检查代替数据验收。大库查询、制图与成套重放须串行放在核实 MemoryMax=1GiB、无交换空间的独立服务内。全程沿用当前授权。
+
+1. 默认主库`workspace/alphalake.duckdb`，原生消费`workspace/valuation.sqlite`；从现行发布收据确认版本、范围、哈希、报告期、信息截止、收盘日、股本基期与参考版本。分别判断数据能否消费、证据是否够解释假设；全市场的部分缺项不阻断其他公司的研究。未知留空，不能把旧运行说成今日最新。SQLite不是第二事实／审核库，也不是严格历史PIT认证。
+2. 复用已确认的Python环境、数据与用户覆盖。原生准备只需合格SQLite与证券，**不普遍要求BatchPolicy**；只有专项／行业入口要求相应政策。准备输入中的`user_explicit`只是基线名，不代表全部由用户提供。
+3. 正式报告、论点、模型及最终结果写入`workspace/research/<id>`，不提交项目仓库；最后登记`research.json`，校验后交付`/research/<id>`链接。临时计算／内部验收留derived，已有冻结运行显式引用；引用规范源文件，不复制PDF。真实批量重放依项目资源规则串行隔离，不随估值请求升级主库、刷新全市场、发布或安装调度。
+
+## 按任务调用
+
+在下列命令后加 `--help` 查当前参数。原生条件执行示例见[执行与读取](delivery-and-explanation.md#执行与读取)。命令输出保留原始状态及运行 ID。
+
+| 任务 | 入口与权威说明 |
+| --- | --- |
+| 筛选已发布估值／发现研究候选 | 所有估值覆盖总览统一到网页`/screen`；总览交付须一并发布当前契约摘要，原生基线与故事分批，诊断不作主值，不混日期或选优。先`GET /api/valuation-results/datasets`确定批次，再以`GET /api/valuation-results/{dataset_id}`搜索／筛选并读取当前页，沿报告和run ID追溯；历史格式显式转换导入，价差沿比较边界，查询不触发重估，未知不当0 |
+| 从SQLite准备原生条件、完整显式请求交付 | `./alphalake valuation run --prepare-inputs --ticker …`，可加已确认`--overrides`；已有请求用互斥的`--explicit-input`。 |
+| 主张／证据到年度故事 | `./alphalake valuation story prepare/run/verify/compare`；prepare需同版`alphalake-native-coverage-v1`收据。 |
+| 既有专项／行业政策 | `./alphalake valuation policy`，消费BatchPolicy；检查`alphalake-company-valuation-v1`及selection，不从候选自行选价。 |
+| 最新业绩同比拆解 | `./alphalake research evidence SZSE:300866`，用实际证券替换示例。可用重复的 `--peer 证券ID` 做[同业检验](operating-analysis.md#同业检验)。用 `--report-id` 检查利润率靠什么兑现、现金最紧在哪一年，见[原模型利润率与投入](assumptions.md#检验利润率需要什么经营变化)。先看[单季与累计底稿](operating-analysis.md#单季与累计底稿)，再核对改变判断的差额。 |
+| 标准经营依据与经济审阅 | `./alphalake research facts`、`./alphalake valuation review`；来源金额元与估值百万元分开。 |
+| 研究图表 | `./alphalake research charts --input … --output …`，仅绘制已核对数据和现有引擎输出，写新研究目录；不改事实、参数或页面。[图表输入与交付](charts.md) |
+| 经营证据与预测约束 | `./alphalake research constraints`；保留公司分母，核对单位／期间、分部增长贡献及显式条件；区分历史归因、条件关系和未建立，半年结构不套入TTM。 |
+| [历史盈利与同业差距](competitive-advantage.md#核实盈利水平能否持续) | `./alphalake research contrast 报告ID --history`，可追加多个 `--peer 同业报告ID`。区分完整财年、TTM 和预测要求。 |
+| 竞争优势与资本回报 | `./alphalake research contrast 报告ID --returns --base main`，核对[年度整体回报与稳态新增回报](competitive-advantage.md#复核模型实际保留的优势)，按[回报差变动](competitive-advantage.md#从模型反查经营证据)反查利润、资本周转与折现率。 |
+| 同稿经营与风险对照 | `./alphalake research contrast 报告ID 对照前缀 --base main`，核对[经营判断与每股差额](delivery-and-explanation.md#经营判断与每股差额)，区分已测试和遗漏的风险。 |
+| 运行发现／旧政策运行比较 | `./alphalake valuation history`、`./alphalake valuation compare`；故事与具名交付ID另有命名空间。[更新与比较](updates-and-comparison.md) |
+| 已有跨公司／周期／资本效率条件 | 仅复核实际给定的情景、周期正常化与投入条件，保留全部拒绝与条件 |
+
+原生具名交付读`native-conditional-delivery-v2`的`summary_file`；故事读`narrative-valuation-v2`摘要及其报告，再展开实际请求／响应。不将计算成功、`ready`或重放一致当经济认证；`selected_scenario=null`不需要选胜出者。专项入口退出0成功、2业务阻断、1运行失败；其余入口按各自契约读状态，非零仍读JSON和stderr。专项受阻不能偷偷换行业候选，失败不等于估值0。
+
+## 单股交付
+
+登记前按[成稿复核](editorial-review.md)检查原文与图表。登记用 `./alphalake research report publish "$REPORT_DIR" --metadata "$META"`，随后用 `./alphalake research report validate "$REPORT_DIR"` 核对登记和附件。元数据用 `alphalake-research-v1`，id 与目录名一致，kind 为 initial_coverage 或 research_note，含 title、summary、status、tickers、research_date、financial_period、information_as_of、share_date、run_ids、limitations，修订加 previous_id。files 各项含唯一 id、label 与 workspace 相对 path，正文用 report，登记器核对并补文件哈希。网页复查实际报告链接，失败保留断点。
+
+固定池单股交付中，拟替代当前选股行且已通过修订复核的计算版本注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。已有三期原文研究时关联登记 ID 和哈希。确需以未计算状态替换当前行时按契约注册 `screen-pending`。仅供对照的报告不注册这两项声明。单股登记不自动切换选股结果。批次内交由协调者统一核验和生成索引。

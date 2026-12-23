@@ -6,15 +6,14 @@
 
 ## 找到已有结果
 
-有前版先核对当时信息、登记日和目标期，区分提前预测与披露前已结束季度。用[反馈契约](../../../docs/guides/research-feedback.md)核对原首年目标的剩余增速。增长与零增长对照，利润率、现金率和购建率与持平对照。单季已包含于滚动年，不重复投票；利润率要解释销量、成本或费用桥，现金缺口要分清回款时点与建设付款。保留原稿及反方对照，每次改数交代新增证据或可复算的原判断错误，并跟踪改后是否反而变差。
+有前版先核对当时信息、登记日和目标期，区分提前预测与披露前已结束季度。核对原首年目标的剩余增速。增长与零增长对照，利润率、现金率和购建率与持平对照。单季已包含于滚动年，不重复投票；利润率要解释销量、成本或费用桥，现金缺口要分清回款时点与建设付款。保留原稿及反方对照，每次改数交代新增证据或可复算的原判断错误，并跟踪改后是否反而变差。
 
 按会话引用、现行发布收据或确认的目录定位，不递归扫描整个workspace或静默挪用另一库结果。旧研究可能按授权退役，先查清理收据。只有总览冻结数值时可引用其日期及用途，不能反推原请求、编造变动归因或挂失效的 `previous_id`。`no_matches`只是目录内无匹配，不代表从未估值。
 
-专项／行业政策按[运行查询](../../../docs/guides/valuation-run-query.md)执行：
+专项／行业政策查询已保存运行：
 
 ```bash
-cd "$ALPHALAKE_ROOT/valuation/backend"
-"$ALPHALAKE_PYTHON" -m tools.list_valuation_runs "$ALPHALAKE_CODE" \
+./alphalake valuation history "$ALPHALAKE_CODE" \
   --run-dir "$ALPHALAKE_RUN_DIR" --period "$ALPHALAKE_PERIOD" \
   --latest-per-model
 ```
@@ -27,9 +26,9 @@ cd "$ALPHALAKE_ROOT/valuation/backend"
 
 | 种类 | 查找与验证 | 比较 |
 | --- | --- | --- |
-| 专项／行业政策 | `tools.list_valuation_runs`、保存请求／audit／report | `tools.compare_valuations BEFORE_ID AFTER_ID --run-dir …`；另一目录用`--after-run-dir` |
-| 故事 | 目录摘要、story、manifest、请求／响应；`tools.narrative_valuation verify RUN_DIR` | `tools.narrative_valuation compare BEFORE_DIR AFTER_DIR` |
-| 原生具名条件 | `native-conditional-delivery-v2`及实际请求／响应；沿[具名入口](../../../docs/guides/company-valuation-entry.md#原生具名条件自动交付)审阅／重放 | 对照两份输入与输出，保留`input_changes`；不能把ID传旧比较器 |
+| 专项／行业政策 | `./alphalake valuation history`、保存请求／audit／report | `./alphalake valuation compare BEFORE_ID AFTER_ID --run-dir …`；另一目录用`--after-run-dir` |
+| 故事 | 目录摘要、story、manifest、请求／响应；`./alphalake valuation story verify RUN_DIR` | `./alphalake valuation story compare BEFORE_DIR AFTER_DIR` |
+| 原生具名条件 | `native-conditional-delivery-v2`及实际请求／响应；用 `./alphalake valuation run` 审阅／重放 | 对照两份输入与输出，保留`input_changes`；不能把ID传旧比较器 |
 
 旧政策比较器从保存请求在当前引擎复算，不访问数据库、不写新估值；契约`alphalake-valuation-comparison-v1`。旧公式不能复现则按原提交核验或显式重建，不加兼容分支，也不把历史合法值说成错误。
 
@@ -63,7 +62,7 @@ cd "$ALPHALAKE_ROOT/valuation/backend"
 - 预测：年度收入、利润率、税／研发、资本倍率或总预算、终值路径。
 - 折现／参考：币种、无风险、ERP、Beta、债务组件、权重及税盾。
 - 股权桥／股数：现金／投资／债务／少数权益、权利价值、股本日期、报价。
-- 公式／政策：不同则先按[引擎台账](../../../docs/valuation/engine-change-ledger.md)说明合法变更，不叫纯数据更新。
+- 公式／政策：不同则先核对两版计算记录并说明合法变更，不叫纯数据更新。
 
 `verified_wacc_only`才可称验证过的WACC单因素贡献；`not_attributed`只列变化输入及总差额，多因素交互不能直接相加。确需因果量化时，沿完整入口运行已授权、其他输入固定的条件，保留无法归因／交互部分，不另写自动归因算法。
 

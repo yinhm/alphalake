@@ -61,6 +61,7 @@ func usageError(format string, args ...any) error {
 }
 
 func usage() {
+	fmt.Fprintln(os.Stderr, "  research doctor | {research|coverage|valuation|delivery} --help")
 	fmt.Fprintln(os.Stderr, "  sync-earnings-guidance <db> --period YYYY-MM-DD --start YYYY-MM-DD --end YYYY-MM-DD --scope-file file [--offline --metadata-only]")
 	fmt.Fprintln(os.Stderr, "  earnings-guidance <db> --period YYYY-MM-DD --scope-file file")
 	fmt.Fprintln(os.Stderr, "  upgrade-earnings-guidance <unpublished-schema57-copy>")
@@ -132,6 +133,10 @@ func main() {
 		os.Exit(2)
 	}
 
+	switch os.Args[1] {
+	case "research", "coverage", "valuation", "delivery":
+		os.Exit(researchCommand(os.Args[1:]))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	// Explicit opt-in applies to the entire command, including nested syncs.

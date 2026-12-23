@@ -16,18 +16,18 @@
 
 先完成[经营内容复核](operating-analysis.md#交付前的读者验收)，再确定交付状态。首页给经营结论及估值，正文以业务、实际业绩、竞争和资本配置为主线，预测表和计算明细用于解释这些判断的价值后果。运行ID、哈希和方法限制集中在对应注释／文末；不要让执行日志及重复免责声明挤掉公司分析。
 
-`tools.coverage_research_delivery`会自动拼装现金流表、图、参数依据及计算前笔记，**不会替作者完成最新业绩归因和经营综合判断**。仅把拼装页当最终报告、原样附上“未计算”旧笔记或把相同参数理由重复两遍，不满足完整研究。使用这类输出时，审阅已生成内容，再通过既有登记入口交付完整、独立可读的研究正文；需要修订已登记页就另建研究ID、关联`previous_id`并引用原run及文件，不能原地改旧正文或重算数字掩盖内容问题。
+`./alphalake coverage assemble`会自动拼装现金流表、图、参数依据及计算前笔记，**不会替作者完成最新业绩归因和经营综合判断**。仅把拼装页当最终报告、原样附上“未计算”旧笔记或把相同参数理由重复两遍，不满足完整研究。使用这类输出时，审阅已生成内容，再通过既有登记入口交付完整、独立可读的研究正文；需要修订已登记页就另建研究ID、关联`previous_id`并引用原run及文件，不能原地改旧正文或重算数字掩盖内容问题。
 
 只有资料汇编、参数依据或模型诊断时，使用现有`partial`及limitations说明实际完成部分，不把自动发布的`complete`、模型通过或既有旧报告的状态当内容验收。经营分析已经完整但仍有明确条件不确定性，不应因此自动降为资料笔记；估值计算、经济依据和研究交付完整度分别说明。只做经营研判时交付该正文与证据，不强制生成估值或成套图表。
 
-正式交付放`workspace/research/<id>`，已有冻结运行可显式引用，临时计算与内部验收留derived；结果不提交Git。按[交付规范](../../../docs/guides/research-delivery.md)写中文正文及元数据，再运行`tools.research_reports publish`和`validate`，交付`/research/<id>`链接。登记ID与计算run ID分开，更新另建ID并用`previous_id`关联；不覆盖历史或借登记时间补造研究时点。不要求所有任务都建空模板或重复保存同一响应。只有显式要求Excel时才调用可用xlsx能力，不把xlsx另算数字替换原生结果。
+正式交付放`workspace/research/<id>`，已有冻结运行可显式引用，临时计算与内部验收留derived；结果不提交Git。写中文正文及元数据，再运行`./alphalake research report publish`和`validate`，交付`/research/<id>`链接。登记ID与计算run ID分开，更新另建ID并用`previous_id`关联；不覆盖历史或借登记时间补造研究时点。不要求所有任务都建空模板或重复保存同一响应。只有显式要求Excel时才调用可用xlsx能力，不把xlsx另算数字替换原生结果。
 
 ## 执行与读取
 
-先定位保存结果；仅需解释旧结果时不运行新估值。需要计算且已获授权时，最小原生路径如下：在已确认的仓库根目录，使用现有`ALPHALAKE_PYTHON`、规范ticker及尚不存在的`ALPHALAKE_RUN_DIR`。运行目录必须在实际workspace的`derived`内，不能直接指向正式研究目录；遵守[独立1GiB服务约定](../../../docs/guides/fundamental-memory-20260919.md)。
+先定位保存结果；仅需解释旧结果时不运行新估值。需要计算且已获授权时，最小原生路径如下：在已确认的仓库根目录，使用现有`ALPHALAKE_PYTHON`、规范ticker及尚不存在的`ALPHALAKE_RUN_DIR`。运行目录必须在实际workspace的`derived`内，不能直接指向正式研究目录；遵守独立1GiB服务约定。
 
 ```bash
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.evaluate_native_policy \
+./alphalake valuation run \
   --database workspace/valuation.sqlite --prepare-inputs \
   --ticker "$ALPHALAKE_TICKER" --output "$ALPHALAKE_RUN_DIR"
 ```
@@ -38,17 +38,17 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.evaluate_native_policy
 
 ## 批量初次覆盖
 
-名单、任务交接、进度、验收和选股发布统一由[批次研究](../../alphalake-coverage/SKILL.md)负责。作者只提交分配公司的研究材料和实际计算复核。单家公司独立执行时才自行登记。以下是批次内每份公司报告的质量要求。
+名单、任务交接、进度、验收和选股发布统一由 `alphalake-coverage` 负责。作者只提交分配公司的研究材料和实际计算复核。单家公司独立执行时才自行登记。以下是批次内每份公司报告的质量要求。
 
 既有显式公司条件与原生初始条件分别计数，没有经济依据不自动生成公司预测。可用标准财务与有来源的公司经营汇编做结构化初次覆盖，但必须说明是否逐页核验官方原文；产品／地区与公司总量、经营披露与未来计划分开。对现金等历史字段，先明确标准查询／映射窗口的缺项，图表使用真实可比期间，不用孤立一点伪装五年趋势。
 
 经营信息截止与财务基期分开：已取得的较新经营披露应进入论点与反证，不能按旧财务基期过滤；未显式重建财务和条件时，也不能把较新净利或经营说明混成新TTM、EBIT或新估值。
 
-完整已发布范围的[初覆编排](../../../docs/guides/research-delivery.md#完整发布范围的初次覆盖)可整理资料和原生基线，**其输出不是公司研究已经完成的证明**。做公司故事估值时，必须先审阅同窗财务、业务与竞争、周转与现金、最新经营披露，明确近端、过渡期和稳态的数值选择及持续期，并冻结主张／证据／反例到完整年度条件的对应关系。不能先把默认结果算好，再从它反向生成“需要兑现什么”就宣布完成。
+完整已发布范围的初覆编排可整理资料和原生基线，**其输出不是公司研究已经完成的证明**。做公司故事估值时，必须先审阅同窗财务、业务与竞争、周转与现金、最新经营披露，明确近端、过渡期和稳态的数值选择及持续期，并冻结主张／证据／反例到完整年度条件的对应关系。不能先把默认结果算好，再从它反向生成“需要兑现什么”就宣布完成。
 
 已有公司研究先核对证据、事实／参考及条件适用性；可继承时保留其经营判断，新事实按同口径重建，变化逐项解释。不能因批次日期较新把基线当作旧研究的后继结论；历史增长配曲线、行业问句和周期均值本身也不构成已完成研究。资料不足保留待补研究及可用基线，分开统计输入齐全、基线有值、公司研究条件、算术核验与未建立的预测有效性，不把`complete`登记状态或图数当研究质量。
 
-已有完整年度路径的诊断可按[研究执行契约](../../../docs/valuation/company-research-coverage.md#连续批次)显式补算，结果注明未采纳为公司主值；没有数值路径的未决问题仍保留。修订绑定当前公司报告，不增加唯一研究公司数。不能因诊断未采用而隐去可计算数字，也不能把它混入已采用公司条件。
+已有完整年度路径的诊断可按研究执行契约显式补算，结果注明未采纳为公司主值；没有数值路径的未决问题仍保留。修订绑定当前公司报告，不增加唯一研究公司数。不能因诊断未采用而隐去可计算数字，也不能把它混入已采用公司条件。
 
 ## 先把结论说清
 
@@ -69,7 +69,7 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.evaluate_native_policy
 | 层级 | 必须回答的变化 | 从哪里取值 |
 | --- | --- | --- |
 | 起点 | FY还是TTM，报表到经济EBIT如何调整，研发与税是什么口径 | `inputs`、`ltm_financials`、`adjusted`及prepared证据 |
-| 预测 | 收入、调整利润率、经济利润、税／NOPAT如何走；研发金额／费用率是否同标签一致 | `cashflow`、`dcf`及`tools.review_native_policy`逐年`forecast` |
+| 预测 | 收入、调整利润率、经济利润、税／NOPAT如何走；研发金额／费用率是否同标签一致 | `cashflow`、`dcf`及`./alphalake valuation review`逐年`forecast` |
 | 投入 | 增长需要多少总净再投资，多少研发，是否隐含释放 | `reinvestment`、`capital`、`economic_checks.capital_release`；不再加一次非研发额 |
 | 现金 | NOPAT到FCFF为何变化，是否靠短期释放支撑 | 年度NOPAT、再投资、FCFF与折现；不由Skill重算DCF |
 | 终值 | g、税、回报、再投资、风险怎样进入稳态；末年转折及占比 | `dcf`、`terminal`、`terminal_transition`；显式研发再读`terminal.research_capital` |
@@ -94,15 +94,15 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.evaluate_native_policy
 对已有单股报告，附件须分别登记为 `<前缀>-request`、`<前缀>-result`、`<前缀>-review`，使用完整原生年度条件和人民币口径。按登记 ID 替换下面变量，选择两个实际存在的前缀。
 
 ```sh
-PYTHONPATH=valuation/backend .venv/bin/python -m tools.story_contrast "${REPORT_ID:?}" operating-stress --base main
-PYTHONPATH=valuation/backend .venv/bin/python -m tools.story_contrast "${REPORT_ID:?}" risk-plus-100bp --base main
+./alphalake research contrast "${REPORT_ID:?}" operating-stress --base main
+./alphalake research contrast "${REPORT_ID:?}" risk-plus-100bp --base main
 ```
 
 只读核对附件哈希、请求与响应、同版财务及参考、年度路径和现值合计。先读 `inputs_changed` 的实际变化，再看 `delta`（对照减基准，金额百万元，每股值元，比例小数）。`company_metrics.cost_of_capital` 是响应中更新的派生值。另核对原收据、引擎版本、股本、研究用途及生效时点。工具不验证引擎版本相同、不重算、不认定主条件或单因素。新稿登记前直接核对保存的输入输出，不能为运行工具提前登记。缺附件时保留可核实结果，冲突未解决不报精确归因。
 
 **已算对照的读法。** 经营压力下先比较首年税后经营利润和总净投入，指出现金减少来自哪一项，再看末年收入差是否保留。风险对照检查初始及稳态 WACC、稳态新增资本回报、再投资和终值现金流。将显式期现值和终值现值的差分别列出，核对持续经营价值，再查失败、索偿和股数，最后引用每股差额。已有修订的多步桥按[版本比较](updates-and-comparison.md#让经营判断能被验证)处理，不把同一基准的两个压力差额相加。
 
-**把经营结论与报价分开。** 按[选股契约](../../../docs/valuation/valuation-results-page-spec.md)查同次运行、股类、股本日和收盘日的比较凭证。仅诊断、报价不可比或缺少比较依据时不算价差。可比时逐一指出哪些已算条件的每股值高于或低于该日价格。只有向下压力时，不能拿全部低于股价证明上行空间已排除。即使两组结果横跨报价，也不能插值求隐含增速、概率或目标价。写清尚未测试的经营分歧和能验证它的具体披露，禁止为了贴价调整输入。
+**把经营结论与报价分开。** 查同次运行、股类、股本日和收盘日的比较凭证。仅诊断、报价不可比或缺少比较依据时不算价差。可比时逐一指出哪些已算条件的每股值高于或低于该日价格。只有向下压力时，不能拿全部低于股价证明上行空间已排除。即使两组结果横跨报价，也不能插值求隐含增速、概率或目标价。写清尚未测试的经营分歧和能验证它的具体披露，禁止为了贴价调整输入。
 
 ## 敏感性、风险与结论力度
 
@@ -117,7 +117,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.story_contrast "${REPORT_
 
 负再投资、终值占比高、异常利润率是要解释的条件，不单凭统一阈值自动否决；通过数值检查也不能背书。给能改变结论的反证及观察事件，没日期不编催化剂日历、不自动安排任务。
 
-市场隐含增长或利润率的[反向 DCF 求解仍待审批](../../../valuation/TODO.md)。只报告已算条件能支持的结论。
+市场隐含增长或利润率的反向 DCF 求解仍待审批。只报告已算条件能支持的结论。
 
 最终回复给研究页面链接、主条件每股值及基期、最重要的依据与限制、实际完成的核验；被阻断则给已完成研究及具体缺项，不用一句“不可估值”结束。通用概念可链接已核实存在的KB词条，正文重点保留公司判断，不复制大段教材。
 

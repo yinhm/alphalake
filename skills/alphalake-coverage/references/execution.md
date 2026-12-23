@@ -1,6 +1,6 @@
 # 批次执行、恢复与验收
 
-单公司研究方法、取数和假设契约以[alphalake-valuation](../../alphalake-valuation/SKILL.md)为准。本文件只规定多人交接与批次一致性，不为引擎增加输入字段。
+单公司研究方法、取数和假设契约以 `alphalake-valuation` 为准。本文件只规定多人交接与批次一致性，不为引擎增加输入字段。
 
 ## 工作目录和进度
 
@@ -22,7 +22,7 @@
 在仓库根目录运行只读检查。批次名取本次冻结目录名。全批附件复核按资源隔离约定串行执行。
 
 ```bash
-PYTHONPATH=valuation/backend .venv/bin/python -m tools.coverage_progress "$BATCH"
+./alphalake coverage status "$BATCH"
 ```
 
 退出码 0 表示整批收据相符，1 表示尚有工作，2 表示证据冲突。保留 JSON 和退出码。冲突先核对来源，继续推进无关公司。命令不联网、不计算、不发布、不调度，也不判断作者是否仍在写作。派发前核实负责人和运行状态，避免重复写入。涉及用户停止或额度耗尽时按下节处理。
@@ -32,7 +32,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.coverage_progress "$BATCH
 - `scope.json` 保存批次名 `batch`、带时区开始时间 `at`、workspace 相对路径 `scope_source` 及其 `scope_sha256`。来源为原始规范证券对象数组。任务数组 `companies` 逐项含 `ticker` 和负责人。队列可重排，不删人。禁止用首组人数、已完成数或旧批次计数代替目标。
 - `progress.json` 按完整 ticker 索引，起点值为字符串 `未交付`。范围外记录 `role=outside` 和具体 `reason`。登记后以对象记录报告 ID `report`、登记文件哈希 `manifest`、`role`、实际运行 ID `run` 和经接口核对的附件数 `api`。未计算不填运行 ID。
 - 每家以六位代码分目录。`draft.md` 和 `decision.json` 保存底稿、`summary`、`basis`、`role`。角色为 `story`、`diagnostic` 或有据未计算的 `pending`。已算公司另留 `replay.json`（`ticker`、`run`、本地及网页复核结果 `local_and_web`、非空情景结果 `rows`）和 `model-review.md`。在正式报告登记同内容附件，附件 ID 为文件名去扩展名。实际验收后留 `browser.json`，含证券 `t`、报告 ID `report`、实测宽度数组 `widths` 和验证的 PNG 数 `images`。
-- 全名单验收后登记 `narrative_batch` 综述，附件 `matrix` 为全名单 CSV，至少含“证券”“本次链接”两列，后者为 `/research/<id>`。同时登记[观察清单](../../../docs/guides/research-feedback.md) `watch`。独立 Screen 索引保留全分母与用途，诊断不作主值。核对页面和下载后写 `delivery.json`，含综述 `report` 和 `manifest`、选股 `dataset` 和索引 `dataset_sha256`、实测结果 `web_verified`，以及检查命令输出的 `scope_sha256` 和 `progress_sha256`（分别绑定本批 scope.json、progress.json）。变更后重新验收，禁止仅更新哈希。
+- 全名单验收后登记 `narrative_batch` 综述，附件 `matrix` 为全名单 CSV，至少含“证券”“本次链接”两列，后者为 `/research/<id>`。同时登记 `watch` 观察清单，逐项记录指标、观察期、来源、验证条件和结论变化。独立 Screen 索引保留全分母与用途，诊断不作主值。核对页面和下载后写 `delivery.json`，含综述 `report` 和 `manifest`、选股 `dataset` 和索引 `dataset_sha256`、实测结果 `web_verified`，以及检查命令输出的 `scope_sha256` 和 `progress_sha256`（分别绑定本批 scope.json、progress.json）。变更后重新验收，禁止仅更新哈希。
 - 命令核对已保存的证据，不能代替内容审定、实际 API、浏览器和观察清单复验。旧登记或证据不齐时报告缺什么，不能根据文件数量补造收据。
 
 ## 交接与恢复
@@ -53,19 +53,19 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.coverage_progress "$BATCH
 
 ## 复用现有命令
 
-命令在仓库根目录、已确认的Python环境中执行。重型阶段须置于项目规定的独立硬限额服务内，以下只是该服务中的程序命令；启动、等待和资源检查沿[隔离约定](../../../docs/guides/fundamental-memory-20260919.md)，不在交互终端直接跑全批。
+命令在仓库根目录、已确认的Python环境中执行。重型阶段须置于项目规定的独立硬限额服务内，以下只是该服务中的程序命令；先核实独立 systemd 服务的 MemoryMax=1GiB、MemorySwapMax=0 和可用内存，调用 Go 时显式设置 GOPATH、GOCACHE，不在交互终端直接跑全批。
 
 | 现有入口 | 用途／限制 |
 | --- | --- |
-| `tools.evaluate_native_policy` | 准备公司的现有输入；用`--overrides`或互斥的`--explicit-input`执行已写明条件，读实际`summary_file`、状态及输出路径，不猜文件名 |
-| `tools.coverage_research freeze/check/run` | 已有完整研究计划的机械核验和执行；`document.scope`仍须等于消费SQLite的完整已发布范围，本轮研究集合只放`stories`，不重写底层分母 |
-| `tools.coverage_research_notes` | 已具备同版全范围原生基线、结构化分析笔记及采用索引时装配计划；没有该基线就用现有显式入口，不为小组合先重跑全市场 |
-| `tools.coverage_research_delivery` | 上述计划路径的图文与累计材料拼装；返回`publication_status=not_published`，不等于完整经营研究或网页已发布 |
-| `tools.research_charts` | 读取已核对事实和实际结果制图，不生成预测或重新计算DCF |
-| `tools.research_reports publish/validate` | 原子登记并验证公司／总览报告与附件，旧登记不可覆盖 |
-| `tools.valuation_results import-snapshot/activate` | 校验紧凑当前契约结果并发布／切换选股批次，不接受任意CSV或另一份自造模型结果 |
+| `./alphalake valuation run` | 准备公司的现有输入；用`--overrides`或互斥的`--explicit-input`执行已写明条件，读实际`summary_file`、状态及输出路径，不猜文件名 |
+| `./alphalake coverage plan freeze/check/run` | 已有完整研究计划的机械核验和执行；`document.scope`仍须等于消费SQLite的完整已发布范围，本轮研究集合只放`stories`，不重写底层分母 |
+| `./alphalake coverage notes` | 已具备同版全范围原生基线、结构化分析笔记及采用索引时装配计划；没有该基线就用现有显式入口，不为小组合先重跑全市场 |
+| `./alphalake coverage assemble` | 上述计划路径的图文与累计材料拼装；返回`publication_status=not_published`，不等于完整经营研究或网页已发布 |
+| `./alphalake research charts` | 读取已核对事实和实际结果制图，不生成预测或重新计算DCF |
+| `./alphalake research report publish/validate` | 原子登记并验证公司／总览报告与附件，旧登记不可覆盖 |
+| `./alphalake research screen import-snapshot/activate` | 校验紧凑当前契约结果并发布／切换选股批次，不接受任意CSV或另一份自造模型结果 |
 
-输入和输出格式沿[公司研究契约](../../../docs/valuation/company-research-coverage.md)、[原生入口](../../../docs/guides/company-valuation-entry.md)及[选股契约](../../../docs/valuation/valuation-results-page-spec.md)。不要直接复制上一轮workspace脚本、500分母、历史收盘日或历史报告ID作为通用配置；不增加兼容字段以迁就旧脚本。
+以各命令 `--help` 核对参数，交接时保留证券、批次、数据版本与实际运行 ID。不要直接复制上一轮workspace脚本、500分母、历史收盘日或历史报告ID作为通用配置；不增加兼容字段以迁就旧脚本。
 
 小组合通常用单公司已有入口加显式结果投影；具备完整同版基线的连续队列才使用既有`coverage_research`流程。`--ticker`是实际选中公司，不得把这次子集执行冒称全发布范围已算。
 
@@ -76,26 +76,33 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.coverage_progress "$BATCH
 1. **每家公司**：原稿／条件／来源冻结可追溯，实际请求身份、单位、期间和来源一致；逐年收入、利润、研发、现金税／亏损抵扣、总净投入／分量及FCFF与研究条件相符。总净投入已含研发，不再加扣一次；未启用研发调整的分支保留原空值，不为统一表格补零。末年与终值资本过渡、WACC／ROIC联动和股权桥使用实际审阅输出。
 2. **内容**：按单公司Skill做读者验收。登记、图数、同引擎重放和哈希都不替代公司经营语义；作者须解释计算暴露的强条件，而不是看完结果按股价反调参数。
 3. **全部登记／附件**：逐一核对有效登记、路径、文件、哈希、前版与真实运行；共享大文件可在一次验收中按规范路径及文件版本缓存哈希，不驻留全部模型。异常停止对应公司或整库发布；已知旧过程证据缺口单列、不能改哈希掩盖。
-4. **真实HTTP／页面**：按本轮名单核验全部公司详情及已登记文件接口，逐页读取选股结果并对照完整证券集合与实际数值。浏览器选择跨行业、缺项、负值等案例和总览，在桌面／窄屏核对正文、图片、附件、搜索和分页；未逐家公司做浏览器检查不得声称全部完成浏览器验收。
+4. **真实HTTP／页面**：按本轮名单核验全部公司详情及已登记文件接口，逐页读取选股结果并对照完整证券集合与实际数值。浏览器逐家公司检查详情，另选跨行业、缺项、负值等案例和总览，在桌面／窄屏核对正文、图片、附件、搜索和分页；未逐家公司做浏览器检查不得声称全部完成浏览器验收。
 
 总览按[模板](../assets/batch-report-template.md)撰写，交付中文正文与逐公司结果CSV／JSON，引用每家公司报告、实际run和条件，而不是复制全部模型或标准事实长表。共同结论必须有相应公司证据，区分行业驱动、公司执行与样本选择偏差；不把一两个案例推广为整个行业。可以比较同条件下的增长质量、盈利／现金转化和资本负担，但不能给未量化研究打伪精确分数。
 
-有诊断值时，将已采用主条件和未采用诊断分成不同`/screen`批次，均保留本轮完整名单；诊断值不可混作可比较的主价值。只有报价、股本、权益范围、股类和重大期后资本成套可比时才给描述价差；旧报价如实标日，不因本轮研究日期较新冒称最新价格。没有持仓／权重不汇总“组合价值”，不同条件的上下限不称置信区间或发生概率。
+主批次保留故事、仅诊断、待补与范围外的完整名单，可另建诊断对照批次；诊断值不可混作可比较的主价值。只有报价、股本、权益范围、股类和重大期后资本成套可比时才给描述价差；旧报价如实标日，不因本轮研究日期较新冒称最新价格。没有持仓／权重不汇总“组合价值”，不同条件的上下限不称置信区间或发生概率。
 
-先按[研究交付契约](../../../docs/guides/research-delivery.md)登记综述、完整结果表和来源／验收摘要，再按现有选股契约构建紧凑投影。对已保存显式研究结果没有现成自动构建入口时，父Agent按该契约组织投影、调用现有导入器核验；不得声称Skill有一键批次执行器。
+登记元数据使用 `contract=alphalake-research-v1`，`id` 与目录名相同，填写 kind、title、summary、status、tickers、research_date、financial_period、information_as_of 和 limitations。修订另建 ID 并关联 previous_id。files 数组逐项给唯一 id、label 和 workspace 相对 path，正文为 id=report 的 Markdown，发布时核对哈希。
+
+先登记综述、完整结果表和来源／验收摘要，再按现有选股契约构建紧凑投影。对已保存显式研究结果没有现成自动构建入口时，父Agent按该契约组织投影、调用现有导入器核验；不得声称Skill有一键批次执行器。
 
 ```bash
 # 以下变量均指向本轮真实产物，不是占位文件或上一轮运行。
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.research_reports publish \
+./alphalake research report publish \
   "$ALPHALAKE_BATCH_REPORT_DIR" --metadata "$ALPHALAKE_BATCH_METADATA"
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.research_reports validate \
+./alphalake research report validate \
   "$ALPHALAKE_BATCH_REPORT_DIR"
 
 # 前一阶段退出后再导入；默认不改变全项目当前选股批次。
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.valuation_results import-snapshot \
+./alphalake research screen import-snapshot \
   "$ALPHALAKE_BATCH_SCREEN_FILE"
 ```
 
 交付链接为`/research/<报告ID>`及`/screen?dataset=<批次ID>`；已有工具产生ID时使用其返回值。只有用户明确要求更换默认并通过候选验收，才执行`activate`，失败保留现行指针；研究发布不替换主库或财务SQLite。
 
 正常交付时逐项核对名单、登记和验收结果。未完成公司保留具体原因。未收到停止指令且仍有可执行工作时继续推进。需要新引擎能力／来源审批的项目明确留待办，不补零或改条件凑齐。最终分别陈述研究交付完成度、可采用主值、计算及经济／预测限制。
+
+
+## 固定研究池选股
+
+固定池单股交付中，拟替代当前选股行且已通过修订复核的计算版本注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。已有三期原文研究时关联登记 ID 和哈希。确需以未计算状态替换当前行时按契约注册 `screen-pending`。仅供对照的报告不注册这两项声明。获准联动更新选股时，在交付结束后用独立 1 GiB 服务串行运行 `./alphalake research screen stories`。保留当前默认，用 `./alphalake research maintenance --dataset <基础索引ID>` 输出窗口，再以同一 ID 和实核事件生成融资候选。核对全分母、原运行、诊断、报价和逐行变化，获准切换时才激活已验收的候选 ID，复验 API 和数据健康，失败退回旧 ID。仅汇总已登记条件，不恢复批量研究，不以原生基线覆盖故事，不切到其它组合。

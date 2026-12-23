@@ -7,7 +7,7 @@ description: 利用AlphaLake已有TDX标准财务和本地资料，生成沪深�
 
 目标是可重复生成**事实可复算、分析有边界、版式清楚的季度财报综述**。基准样稿是用户提供的《三季报业绩回顾》：先讲盈利与质量，再用图表和资产负债表展开，不把33张图的数量或券商机构包装当交付标准。
 
-只查已有季度结果或解释一个指标时，先查同期间、同范围的已登记综述及统计附件，注明样本、时点及缺项，无需重发报告。单家公司财报解读用[公司研究](../alphalake-valuation/SKILL.md)。
+只查已有季度结果或解释一个指标时，先查同期间、同范围的已登记综述及统计附件，注明样本、时点及缺项，无需重发报告。单家公司财报解读用 `alphalake-valuation`。
 
 生成完整综述时先读[样稿逐页拆解](references/reference-report.md)，确定本次需要哪些模块；计算前读[数据与统计契约](references/data-contract.md)，撰稿制图时读[统计结果与排版](references/layout-and-charts.md)。正文沿[报告模板](assets/report-template.md)，打印版沿[HTML模板](assets/print.html)和[版式样式](assets/print.css)。完整交付须有研究者的综合判断，不能把工具汇总表自动拼接后称为分析已完成。
 
@@ -21,20 +21,20 @@ description: 利用AlphaLake已有TDX标准财务和本地资料，生成沪深�
 
 ## 执行
 
-1. **冻结范围与基期。** 读取根AGENTS、README、实现状态及当前主库/网页收据。确定季度末、信息截止、当前来源取得时间、证券分母、申万分类版本和图表历史窗口。当前财务快照不是严格PIT；历史图默认最近12季，只读已有历史，不扩大采集。
-2. **准备标准数据。** 在独立1GiB服务中运行`tools.quarterly_review prepare`，调用现有标准宽行导出并复用Stock期间计算，生成汇总、可比样本数、行业矩阵和数据缺口。参数以当前`--help`为准。完整市场一次批量导出，不逐公司启动进程；仅有消费SQLite缺列时先查主库投影，不称TDX缺数据。
+1. **冻结范围与基期。** 进入已确认的 AlphaLake 根目录（优先 `ALPHALAKE_ROOT`，否则从当前目录向上找 `alphalake` 可执行文件），运行 `./alphalake research doctor`。默认使用 `.venv/bin/python`，可用 `ALPHALAKE_PYTHON` 指定。`ALPHALAKE_WORKSPACE` 如设置须为绝对路径，替换示例的 workspace。按任务检查所需命令、包和文件，存在不代表数据有效。读取当前主库和网页收据。确定季度末、信息截止、当前来源取得时间、证券分母、申万分类版本和图表历史窗口。当前财务快照不是严格PIT；历史图默认最近12季，只读已有历史，不扩大采集。
+2. **准备标准数据。** 在独立1GiB服务中运行`./alphalake research quarterly prepare`，调用现有标准宽行导出并复用Stock期间计算，生成汇总、可比样本数、行业矩阵和数据缺口。参数以当前`--help`为准。完整市场一次批量导出，不逐公司启动进程；仅有消费SQLite缺列时先查主库投影，不称TDX缺数据。
 3. **核对统计。** 查看总量/金融/非金融/分类待定分母和每项同比的同公司样本数；核对单季、累计、TTM、余额、归母/整体、金额/比例。盈利增速用合计后计算，不平均公司增速；亏损、零和未分类保留。行业贡献须与同一非金融可比样本闭合。详见统计契约。
 4. **形成解释。** 回答增长是否扩散，改善来自利润率还是周转/杠杆，资本支出与融资/现金是否匹配，库存/应收/合同负债反映什么及有哪些相反解释。没有销量、价格或订单证据，不断言AI、涨价、补库存或需求复苏已被财务数字证明。已有本地原文只补关键解释，不逐家重新研究。
-5. **制图与排版。** 用`tools.research_charts`画已计算数组，沿样稿的“结论型图题＋图＋来源/口径”组织。核心先放总量与行业分化，再放ROE/投入/现金及资产负债表；矩阵另附完整表，正文保留可读列。原稿图26—29的一致预期、本周/年初指数表现等只有本地同定义证据齐备才加入。缺项列在模块清单，不伪造空白曲线。
+5. **制图与排版。** 用`./alphalake research charts`画已计算数组，沿样稿的“结论型图题＋图＋来源/口径”组织。核心先放总量与行业分化，再放ROE/投入/现金及资产负债表；矩阵另附完整表，正文保留可读列。原稿图26—29的一致预期、本周/年初指数表现等只有本地同定义证据齐备才加入。缺项列在模块清单，不伪造空白曲线。
 6. **撰写并核验。** 先写3—5条本季判断，再展开证据、最强反例和下一季观察。每个“改善/恶化”说明比较窗口；边际增速比较核对共同样本。对原稿照搬的统计或观点不可当本次结论。核对图题、单位、正文、表格和来源能互相追溯；不求恰好16页。
-7. **登记交付。** 正式产物放`workspace/research/<id>`，新分类固定`kind: quarterly_review`，通过`tools.research_reports publish/validate`登记；在`/research?kind=quarterly_review`查看。标题含季度、范围及必要覆盖限制，`financial_period`用季末，研究日/信息截止用真实时点，无估值时`share_date=null`、`run_ids=[]`。修订另建ID并关联`previous_id`，不改旧报告或默认估值。
+7. **登记交付。** 正式产物放`workspace/research/<id>`，新分类固定`kind: quarterly_review`，通过`./alphalake research report publish "$REPORT_DIR" --metadata "$META"` 和 `./alphalake research report validate "$REPORT_DIR"`登记；在`/research?kind=quarterly_review`查看。标题含季度、范围及必要覆盖限制，`financial_period`用季末，研究日/信息截止用真实时点，无估值时`share_date=null`、`run_ids=[]`。修订另建ID并关联`previous_id`，不改旧报告或默认估值。
 
 ## 交付包
 
 准备命令在项目根目录运行，重任务须沿项目的独立1GiB服务约定隔离；不要直接在交互终端启动整库导出。先确认`./alphalake`已按当前源码构建。下面时间和目录由本次任务确定，不沿用历史示例值：
 
 ```bash
-PYTHONPATH=valuation/backend .venv/bin/python -m tools.quarterly_review prepare \
+./alphalake research quarterly prepare \
   --period "$REVIEW_PERIOD" --as-of "$REVIEW_AS_OF" \
   --quarters 12 --output "$REVIEW_WORK"
 ```
@@ -56,3 +56,5 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.quarterly_review prepare 
 - ROE、利润率、周转率和权益乘数只有同币种、同范围、同公司样本才能验证杜邦关系；资产负债率不是权益乘数。
 - `CFO−购建支出`只称现金观察指标，不称达摩达兰FCFF；预告不混入正式利润，一致预期不能由公司预告或DCF假设替代。
 - Skill不改变估值引擎、默认参数、标准事实、分类关联或Screen结果，不因本报告推导买卖评级。需要公司条件估值时另用`alphalake-valuation`。
+
+登记元数据使用 `contract=alphalake-research-v1`，`id` 与目录名相同，填写 kind、title、summary、status、tickers、research_date、financial_period、information_as_of 和 limitations。修订另建 ID 并关联 previous_id。files 数组逐项给唯一 id、label 和 workspace 相对 path，正文为 id=report 的 Markdown，发布时核对哈希。
