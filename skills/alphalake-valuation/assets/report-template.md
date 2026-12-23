@@ -28,7 +28,7 @@
 
 ## 行业竞争与优势的持续性
 
-首页提炼[竞争判断](../references/competitive-advantage.md)，正文按最重要的业务写出可被反证的结论。分别说明现有客户留存与新增业务的依据、公司实际留下的收益、维持投入、证据止于何时。标明超出证据期的预测依赖。用[真实对照](../references/competitive-proof.md)解释客户继续采购的其他原因、对手的替代路径及公司承担的成本。按[优势接续](../references/competitive-advantage.md#追踪优势的消退与接续)交代最重要一笔投入的商业成果、替代旧业务的部分和未验证的增量。没有可识别优势也应直说。按[历史对照](../references/competitive-advantage.md#核实盈利水平能否持续)写清预测需要守住近期改善、恢复旧水平还是突破历史，分解同业差距与资本代价。
+首页提炼[竞争判断](../references/competitive-advantage.md)，正文按最重要的业务写出可被反证的结论。分别说明现有客户留存与新增业务的依据、公司实际留下的收益、维持投入、证据止于何时。用上次重选前后的数量、净价和投入说明[下一次议价](../references/competitive-advantage.md#谁能在何时改写分配)会影响哪些年份。把[两稿都依赖的远期收益](../references/competitive-advantage.md#哪些价值需要更久的证据)和未获支持的部分写在一起。用[真实对照](../references/competitive-proof.md)解释客户继续采购的其他原因、对手的替代路径及公司承担的成本。按[优势接续](../references/competitive-advantage.md#追踪优势的消退与接续)交代最重要一笔投入的商业成果、替代旧业务的部分和未验证的增量。没有可识别优势也应直说。按[历史对照](../references/competitive-advantage.md#核实盈利水平能否持续)写清预测需要守住近期改善、恢复旧水平还是突破历史，分解同业差距与资本代价。
 
 用同一业务的真实变化解释优势正在强化、维持、受损或重建的依据。存量利润能守住、扩张却更贵时分开写。沿[产业链](../references/industry.md)追到实际受益方，区分公司留利、客户节省和行业共同变化。未能判断方向时写明缺少哪项对照。
 
