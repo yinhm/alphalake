@@ -87,6 +87,38 @@ def excess_horizon(dcf, years, sources):
                 existing_later=tail, block_years=len(years))
 
 
+def budget_bridge(dcf, review, policy):
+    """同一稳态收入下比较延续末年预算与规范化投入。差额为释放给 FCFF 的金额。"""
+    transition = review['economic_checks']['terminal_transition']
+    continued = number(transition.get('continued_explicit_budget_reinvestment_million_cny'))
+    if continued is None:
+        return None
+    scale = 1 + number(dcf['terminal_growth'])
+    last = number(dcf['reinvestment_projections'][-1])
+    stable = number(dcf['terminal_reinvestment'])
+    release = continued - stable
+    kept = number(dcf['terminal_nopat']) - continued
+    fcff = number(dcf['terminal_fcff'])
+    checked(math.isclose(last * scale, continued, abs_tol=1e-8)
+            and math.isclose(release, number(transition['fcff_rule_change_million_cny']), abs_tol=1e-8)
+            and math.isclose(kept + release, fcff, abs_tol=1e-8), '延续预算与稳态现金流未衔接')
+    split = None
+    if policy is not None:
+        rd = number(review['forecast'][-1]['research_net_investment_million_cny'])
+        terminal = review['terminal']['research_capital']
+        normalized = number(terminal['net_investment_million_cny'])
+        other = number(terminal['nonresearch_net_investment_million_cny'])
+        rd_release = rd * scale - normalized
+        other_release = (last - rd) * scale - other
+        checked(math.isclose(rd_release + other_release, release, abs_tol=1e-8),
+                '净研发与其余预算未衔接')
+        split = dict(last_research=rd, normalized_research=normalized,
+                     last_other=last - rd, normalized_other=other,
+                     research_release=rd_release, other_release=other_release)
+    return dict(fcff_at_continued_budget=kept, positive_only_after_switch=kept <= 0 < fcff,
+                release=release, split=split)
+
+
 def return_path(result, review):
     """用相邻累计折现因子还原实际年度折现率，不把整体回报当作新增项目回报。"""
     dcf = result['dcf']
@@ -148,7 +180,9 @@ def return_path(result, review):
                 **stable, pv_sources=sources,
                 expense_margins=terminal_expense_margins(dcf, policy, years[-1]['margin_parts'])),
                 transition=review['economic_checks']['terminal_transition'],
-                boundary='比率为小数，金额百万元。周转为倍数。回报差变动按利润率、周转、折现率顺序分解，非因果或优势年限。'
+                budget_bridge=budget_bridge(dcf, review, policy),
+                boundary='比率为小数，金额百万元。周转为倍数。预算释放正数表示少投，负数表示多投，按规范化稳态比较。非研发余额用途待核。'
+                         '回报差变动按利润率、周转、折现率顺序分解，非因果或优势年限。'
                          '增量比率按资金对应期列示，非项目IRR。终值现值中存量含全部显式年投入，不作品牌归因。'
                          'excess_pv按年列显式经济利润现值，仅将存量等额项拆为随后同长区间和更远期，不代表优势期限。')
 

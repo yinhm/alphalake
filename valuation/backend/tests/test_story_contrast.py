@@ -6,6 +6,28 @@ import pytest
 from tools import story_contrast as sc
 
 
+def test_budget_bridge_separates_research_and_keeps_unknowns():
+    dcf = dict(reinvestment_projections=[100], terminal_growth=.02,
+               terminal_reinvestment=60, terminal_nopat=102, terminal_fcff=42)
+    transition = dict(continued_explicit_budget_reinvestment_million_cny=102,
+                      fcff_rule_change_million_cny=42)
+    review = dict(economic_checks=dict(terminal_transition=transition))
+    point = sc.budget_bridge(dcf, review, None)
+    assert point['split'] is None and point['positive_only_after_switch']
+    assert point['fcff_at_continued_budget'] == 0
+    review.update(forecast=[dict(research_net_investment_million_cny=0)],
+                  terminal=dict(research_capital=dict(net_investment_million_cny=8,
+                                nonresearch_net_investment_million_cny=52)))
+    split = sc.budget_bridge(dcf, review, {})['split']
+    assert split['research_release'] == -8 and split['other_release'] == 50
+    review['terminal']['research_capital']['nonresearch_net_investment_million_cny'] = 50
+    with pytest.raises(ValueError, match='净研发'):
+        sc.budget_bridge(dcf, review, {})
+    transition['fcff_rule_change_million_cny'] = 40
+    with pytest.raises(ValueError, match='延续预算'):
+        sc.budget_bridge(dcf, review, None)
+
+
 def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
     report = SimpleNamespace(tickers=['SHSE:688018'], financial_period=date(2026, 9, 30),
                              information_as_of='cutoff', limitations=['只作诊断'])
@@ -75,6 +97,7 @@ def test_return_path_separates_book_and_marginal_returns():
                   cash_and_marketable_securities=6), adjusted=dict(value_of_research_asset=2,
                                                                   pv_of_operating_leases=0))
     path = sc.return_path(result, review)
+    assert path['budget_bridge'] is None
     assert path['excess_pv'] is None
     assert path['years'][0]['book_spread'] is None
     assert path['years'][1]['book_spread'] == pytest.approx(.06)
