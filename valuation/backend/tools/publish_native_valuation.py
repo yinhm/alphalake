@@ -18,7 +18,8 @@ import time
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
-from tools.export_alphalake_sqlite import CONTRACT, digest, validate_dates, completed_market_date, export_runtime_files
+from tools.export_alphalake_sqlite import (CONTRACT, READ_ONLY_SOURCES, digest, validate_dates,
+                                           completed_market_date, export_runtime_files)
 from data_sources.us_cn_hk_db import publication_scope
 from tools.check_native_sqlite import value_digest, economic_payload
 from tools.refresh_valuate_alphalake import execute, reference_commands, timestamp
@@ -258,10 +259,8 @@ def runtime_identity(workspace):
     if aliases.is_file():
         hashes[str(aliases)] = digest(aliases)
     versions = runtime_versions()
-    readers = {'api/stock.py', 'api/knowledge.py', 'api/research.py', 'api/macro.py',
-               'api/valuation_results.py', 'api/frontend.py', 'data_sources/research_reports.py',
-               'data_sources/macro_pages.py', 'data_sources/macro_comparison.py',
-               'data_sources/valuation_results.py'}
+    readers = READ_ONLY_SOURCES | {'api/stock.py', 'api/knowledge.py', 'api/research.py',
+                                   'api/macro.py', 'api/valuation_results.py', 'api/frontend.py'}
     core = {str(p):hashes[str(p)] for p in files
             if p.relative_to(backend).parts[0] in ('api', 'engine', 'data_sources')
             and p.relative_to(backend).parts[:2] != ('data_sources', 'stock')

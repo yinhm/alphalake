@@ -428,14 +428,19 @@ def test_runtime_identity_excludes_tests_but_tracks_execution_code(tmp_path, mon
     (backend/'api/stock.py').write_text('read only stock API')
     assert delivery.runtime_identity(tmp_path)['stages'] == research['stages']
     for filename in ('knowledge/store.py', 'api/knowledge.py', 'api/research.py', 'api/macro.py',
-                     'api/valuation_results.py', 'data_sources/valuation_results.py'):
+                     'api/valuation_results.py', 'data_sources/valuation_results.py',
+                     'data_sources/operating_events.py', 'data_sources/research_reports.py',
+                     'data_sources/macro_comparison.py', 'data_sources/macro_pages.py'):
         reader = backend/filename
         reader.parent.mkdir(exist_ok=True)
         reader.write_text('read only change')
         current = delivery.runtime_identity(tmp_path)
         assert str(reader) in current['files']
-        assert current['stages']['calculation'] == research['stages']['calculation']
-        assert current['stages']['review'] == research['stages']['review']
+        assert current['stages'] == research['stages']
+    (backend/'data_sources/us_cn_hk_db.py').write_text('changed data input')
+    changed = delivery.runtime_identity(tmp_path)
+    assert all(changed['stages'][k] != current['stages'][k] for k in current['stages'])
+    (backend/'data_sources/us_cn_hk_db.py').unlink()
     aliases = tmp_path/'knowledge_base/segment_aliases.json'
     aliases.parent.mkdir()
     aliases.write_text('{}')

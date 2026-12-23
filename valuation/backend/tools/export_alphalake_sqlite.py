@@ -124,11 +124,16 @@ def financial_signature(directory):
         ('fields.jsonl','records.jsonl','conflicts.jsonl','reviewed_zeros.jsonl')},sort_keys=True).encode()).hexdigest()
 
 
+READ_ONLY_SOURCES = {'data_sources/' + name + '.py' for name in (
+    'research_reports', 'macro_pages', 'macro_comparison', 'valuation_results', 'operating_events')}
+
+
 def export_runtime_files(backend=None):
     backend = backend or Path(__file__).resolve().parents[1]
     files = sorted((backend/'data_sources').glob('*.py')) + sorted((backend/'data_sources').glob('*.json'))
     files += [backend/'tools'/name for name in ('export_alphalake_sqlite.py','derive_tdx_assets.py')]
-    return {p.relative_to(backend).as_posix():digest(p) for p in files if p.is_file()}
+    return {key:digest(p) for p in files if p.is_file()
+            and (key := p.relative_to(backend).as_posix()) not in READ_ONLY_SOURCES}
 
 
 def source_input_signature(directory, references, period, asof, reference_asof, years, quarters):
