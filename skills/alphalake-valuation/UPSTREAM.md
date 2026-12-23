@@ -2,7 +2,7 @@
 
 本Skill的程序调用与数据边界来自AlphaLake；公司研究、论点跟踪、假设说明和完整交付流程参考并改写自[Anthropic financial-services](https://github.com/anthropics/financial-services)。感谢Anthropic及原贡献者。
 
-经营摘要另对照 [OpenAI 首次覆盖工作流](https://github.com/openai/plugins/blob/main/plugins/public-equity-investing/skills/initiating-coverage/SKILL.md)的投资分歧与证伪要求，以及 [WorkBuddy 社区实测](https://cloud.tencent.com/developer/tutorial/practice/1190)展示的摘要组织。后者仅见持仓周策略局部样张。保留本地原文取证、公司条件和报告发布规则，不推断市场共识或移植交易建议。
+经营摘要另对照 [OpenAI 首次覆盖工作流](https://github.com/openai/plugins/blob/main/plugins/public-equity-investing/skills/initiating-coverage/SKILL.md)的投资分歧与证伪要求，以及 [WorkBuddy 社区实测](https://cloud.tencent.com/developer/tutorial/practice/1190)展示的摘要组织。后者仅见持仓周策略局部样张。对照公开的 OpenAI 首覆流程时，采用其先呈现关键分歧和改判证据的写法。双向逐段复核与同引擎输入归因是本地验收方法，公开工作流不代表产品内置默认行为。保留本地原文取证、公司条件和报告发布规则，不推断市场共识或移植交易建议。
 
 固定参考提交：`574ed3624aebd0418c7e96cd101262f30210ab26`；核对日期：2026-10-21，未宣称这是上游最新提交。此目录是**中文适配及重组版本**，不是上游原件：入口、references及报告模板均由AlphaLake改写，未复制上游计算器或模板实现。相关改写沿[Apache-2.0](LICENSE.txt)许可保留；许可证与该提交根LICENSE逐字节一致，SHA-256为`cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`。该提交文件树无NOTICE文件。
 
