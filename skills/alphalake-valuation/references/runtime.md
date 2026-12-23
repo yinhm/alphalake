@@ -71,6 +71,8 @@ pdftotext -layout -f "$N" -l "$N" "$PDF" -
 
 `period` 填目标披露期末 YYYY-MM-DD，限季末。每条 test 写出可比分子分母、窗口、基准和能区分两种解释的结果，阈值来自已披露水平或原预测要求。consequence 指明撤回哪条主张、复核哪个参数的哪几年、哪些仍保留。逐条试填“达到、未达、不可比”，两边都只会得出继续观察时重写。指标缺报、口径变化或分母失效就保留未决。仅有预告不判已兑现。已披露的答案在本期查清，不能作为下期检验。
 
+**先用已披露的一期试判。** 查附注明细，检验目标不变时，其他成分能否单独触发修订。例如预收货款减少可以和应付返利增加同时发生，合同负债合计回升仍不足以认定经销商补单。能误触就换同一业务的明细或加一项独立佐证。按交付时间选观察期，明年交货的订单今年只能查生效、取消和排期，不能用旧业务今年的收入来否决。缺可比拆分时写明暂不调整哪几年的参数。
+
 ## 单股交付
 
 登记前按[成稿复核](editorial-review.md)检查原文与图表。登记用 `./alphalake research report publish "$REPORT_DIR" --metadata "$META"`，随后用 `./alphalake research report validate "$REPORT_DIR"` 核对登记和附件。元数据用 `alphalake-research-v1`，id 与目录名一致，kind 为 initial_coverage 或 research_note，含 title、summary、status、tickers、research_date、financial_period、information_as_of、share_date、run_ids、limitations，修订加 previous_id。files 各项含唯一 id、label 与 workspace 相对 path，正文用 report，登记器核对并补文件哈希。网页复查实际报告链接，失败保留断点。

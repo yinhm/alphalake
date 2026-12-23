@@ -28,7 +28,7 @@ description: 为沪深非金融企业做商业研究（business-research）与�
 ## 2. 从增量判断竞争优势能否延续
 
 - 先查[经营日历](references/operating-analysis.md#经营日历与可比窗口)。按[同口径增量](references/operating-analysis.md#把经营分歧落到可以核对的增量)解释最新实际业绩，复核[扣除最大贡献后剩多少](references/operating-analysis.md#扣除最大贡献后剩多少)，追到费用和现金。核对研发、营运资本、建设投入与融资能力。单季错位不能直接外推年度增长。
-- 查[客户真实重选及反证](references/competitive-proof.md#先找能区分两种解释的事实)，定位[下次重选](references/competitive-advantage.md#把持续期落到具体事件)。追一笔[过去的投资](references/business.md#核对一笔过去的投资)，据其兑现判断下一笔能复制多少。
+- 查[客户真实重选及反证](references/competitive-proof.md#先找能区分两种解释的事实)，把客户重选和关键经营权到期标到[预测年份](references/competitive-advantage.md#把持续期落到具体事件)。追一笔[相同用途的投资](references/business.md#核对一笔过去的投资)，据其兑现判断下一笔能复制多少。
 - **先写完经营判断，再定年度条件。** 按[从生意到预测](references/business.md#从生意到预测)明确最有把握的判断、最可能推翻它的事实和还不能计入的好处。即使无法计算，也把已有经营研究交给读者。
 
 ## 3. 写明预测要求，再看模型给出多少价值
@@ -39,6 +39,6 @@ description: 为沪深非金融企业做商业研究（business-research）与�
 
 ## 4. 交付可读、可复验的研究
 
-首页说清最值得相信的经营变化、当前还不能计价的好处、条件每股值和最早能改判的证据。正文遮住估值表仍能解释业绩和前景。按[图表指南](references/charts.md)优先展示实际经营，图文和计算同源。把增长、利润率、投入各自写成[下期可检验的主张](references/runtime.md#下期观察项)，已有披露当期查清。[审稿](references/editorial-review.md)后再[登记并核验页面](references/runtime.md#单股交付)。重写、重算和切换选股结果分别报告。
+首页说清最值得相信的经营变化、当前还不能计价的好处、条件每股值和最早能改判的证据。正文遮住估值表仍能解释业绩和前景。按[图表指南](references/charts.md)优先展示实际经营，图文和计算同源。把增长、利润率、投入各自写成[下期可检验的主张](references/runtime.md#下期观察项)，先用已披露的明细试判，排除其他业务和交付错期引起的误判。[审稿](references/editorial-review.md)后再[登记并核验页面](references/runtime.md#单股交付)。重写、重算和切换选股结果分别报告。
 
 默认沪深非金融。金融单列，历史不足保留缺口，不擅自扩源或估计。方法核对达摩达兰原始资料与实际分支，保持引擎、接口与网页默认冻结。研究流程借鉴 Anthropic financial-services，见[来源记录](UPSTREAM.md)和[许可证](LICENSE.txt)，无需安装上游技能。
