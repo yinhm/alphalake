@@ -43,7 +43,10 @@ def test_return_path_separates_book_and_marginal_returns():
     dcf = dict(discount_factors=[1/1.1, 1/1.1/1.08], implied_roic_projections=[None, .14],
                research_amortization_projections=[1, 1], ebit_projections=[-2, 2], cash_tax_projections=[0, .6],
                revenue_projections=[10, 20], nopat_projections=[-2, 1.4], reinvestment_projections=[10, 5],
-               terminal_revenue=18, terminal_nopat=1.8, implied_roic_terminal=.12, terminal_roic=.08, terminal_wacc=.08)
+               terminal_revenue=18, terminal_nopat=1.8, implied_roic_terminal=.12, terminal_roic=.08, terminal_wacc=.08,
+               terminal_growth=.02, terminal_tax_transition_value=-.5, terminal_value_firm=22,
+               terminal_first_year_tax_base=1.3, terminal_tax_base=1.48,
+               pv_terminal_value=22/1.1/1.08)
     rows = [dict(year=i, implied_book_roic=value,
                  incremental_return_bridge=dict(status='not_inferred_from_explicit_budget', funded_year=None))
             for i, value in enumerate([None, .14], 1)]
@@ -51,7 +54,8 @@ def test_return_path_separates_book_and_marginal_returns():
     rows[1].update(research_net_investment_million_cny=.5, expense_basis_ebit_million_cny=1.5)
     review = dict(forecast=rows, terminal=dict(implied_book_roic=.12, assumed_marginal_roic=.08),
                   economic_checks=dict(terminal_transition={}))
-    result = dict(dcf=dcf, inputs=dict(valuation_assumptions=dict(research_tax=dict(expenses=[1, 1.5]))),
+    policy = dict(expenses=[1, 1.5], terminal_expense=1.5, terminal_deduction=2)
+    result = dict(dcf=dcf, inputs=dict(valuation_assumptions=dict(research_tax=policy)),
                   ltm_financials=dict(consolidated_book_equity=3, bv_debt=1,
                   cash_and_marketable_securities=6), adjusted=dict(value_of_research_asset=2,
                                                                   pv_of_operating_leases=0))
@@ -67,6 +71,10 @@ def test_return_path_separates_book_and_marginal_returns():
     assert path['years'][1]['economic_profit'] == pytest.approx(.6)
     assert path['terminal']['spread_change'] == pytest.approx(dict(margin=.06, turnover=-.08, discount_rate=0))
     assert path['terminal']['opening_capital'] == 15
+    assert path['terminal']['expense_margins'] == pytest.approx(dict(
+        last_explicit=.075, first_terminal=.1, normalized=.11))
+    assert path['terminal']['pv_sources'] == pytest.approx(dict(
+        capital=15/1.1/1.08, existing_excess=7.5/1.1/1.08, growth_excess=0, tax_transition=-.5/1.1/1.08))
     dcf['reinvestment_projections'][1] = -5
     with pytest.raises(ValueError, match='期初资本'):
         sc.return_path(result, review)
@@ -78,13 +86,29 @@ def test_return_path_separates_book_and_marginal_returns():
     with pytest.raises(ValueError, match='净研发'):
         sc.return_path(result, review)
     result['inputs']['valuation_assumptions']['research_tax'] = None
-    assert 'net_research' not in sc.return_path(result, review)['years'][1]['margin_parts']
+    path = sc.return_path(result, review)
+    assert 'net_research' not in path['years'][1]['margin_parts']
+    assert path['terminal']['expense_margins'] is None
     dcf['terminal_roic'] = .12
     with pytest.raises(ValueError, match='终值资本回报'):
         sc.return_path(result, review)
     dcf['discount_factors'][1] = 0
     with pytest.raises(ValueError, match='折现因子'):
         sc.return_path(result, review)
+
+
+def test_terminal_sources_keep_signed_returns_and_reconcile_tax_tail():
+    dcf = dict(terminal_wacc=.1, terminal_growth=.04, terminal_roic=.2, terminal_nopat=9,
+               terminal_tax_transition_value=2, discount_factors=[.5],
+               terminal_value_firm=122, pv_terminal_value=61)
+    assert sc.terminal_sources(dcf, 100, -1) == pytest.approx(dict(
+        capital=50, existing_excess=-5, growth_excess=15, tax_transition=1))
+    assert sc.terminal_sources(dcf, None, None) is None
+    assert sc.terminal_sources(dict(dcf, terminal_wacc=0, terminal_growth=-.01), 100, 9) is None
+    with pytest.raises(ValueError, match='终值来源'):
+        sc.terminal_sources(dict(dcf, terminal_tax_transition_value=0), 100, -1)
+    with pytest.raises(ValueError, match='终值来源'):
+        sc.terminal_sources(dict(dcf, pv_terminal_value=62), 100, -1)
 
 
 def test_history_preserves_calendar_gaps_and_comparison_basis(monkeypatch):

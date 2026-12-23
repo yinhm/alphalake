@@ -42,6 +42,35 @@ def capital_test(capital, sales, nopat, roic, rate, prior):
                 economic_profit=profit, spread_change=change)
 
 
+def terminal_sources(dcf, capital, profit):
+    """将原终值现值拆为期末资本、存量经济利润、新投资净现值与过渡项。"""
+    rate, growth, roic, nopat, transition, value = (number(dcf['terminal_' + k]) for k in (
+        'wacc', 'growth', 'roic', 'nopat', 'tax_transition_value', 'value_firm'))
+    factor = number(dcf['discount_factors'][-1])
+    checked(None not in (rate, growth, roic, nopat, transition, value, factor)
+            and rate > growth and roic > 0 and factor > 0, '终值输入不符')
+    if profit is None or rate <= 0:
+        return None
+    parts = dict(capital=capital * factor, existing_excess=profit / rate * factor,
+                 growth_excess=nopat * growth * (roic - rate) / (roic * rate * (rate - growth)) * factor,
+                 tax_transition=transition * factor)
+    checked(math.isclose(math.fsum(parts.values()), value * factor, abs_tol=1e-7)
+            and math.isclose(value * factor, number(dcf['pv_terminal_value']), abs_tol=1e-7),
+            '终值来源与现值未衔接')
+    return parts
+
+
+def terminal_expense_margins(dcf, policy, last):
+    """税基恢复当期研发扣除，再减实际支出，避免把税收优惠当经营改善。"""
+    sales = number(dcf['terminal_revenue'])
+    if not policy or not sales or sales < 0:
+        return None
+    adjustment = number(policy['terminal_deduction']) - number(policy['terminal_expense'])
+    return dict(last_explicit=last['expense_ebit'] if last else None,
+                first_terminal=(number(dcf['terminal_first_year_tax_base']) + adjustment) / sales,
+                normalized=(number(dcf['terminal_tax_base']) + adjustment) / sales)
+
+
 def return_path(result, review):
     """用相邻累计折现因子还原实际年度折现率，不把整体回报当作新增项目回报。"""
     dcf = result['dcf']
@@ -94,13 +123,15 @@ def return_path(result, review):
     wacc = number(dcf['terminal_wacc'])
     checked(book == terminal['implied_book_roic'] and marginal == terminal['assumed_marginal_roic']
             and marginal is not None and wacc is not None, '终值资本回报与复核不符')
+    stable = capital_test(capital, number(dcf['terminal_revenue']), number(dcf['terminal_nopat']),
+                          book, wacc, years[-1])
     return dict(years=years, terminal=dict(book_roic=book, marginal_roic=marginal, wacc=wacc,
                 book_spread=None if book is None else book - wacc, marginal_spread=marginal - wacc,
-                **capital_test(capital, number(dcf['terminal_revenue']), number(dcf['terminal_nopat']),
-                               book, wacc, years[-1])),
+                **stable, pv_sources=terminal_sources(dcf, capital, stable['economic_profit']),
+                expense_margins=terminal_expense_margins(dcf, policy, years[-1]['margin_parts'])),
                 transition=review['economic_checks']['terminal_transition'],
                 boundary='比率为小数，金额百万元。周转为倍数。回报差变动按利润率、周转、折现率顺序分解，非因果或优势年限。'
-                         '增量比率按资金对应期列示，非项目IRR。')
+                         '增量比率按资金对应期列示，非项目IRR。终值现值中存量含全部显式年投入，不作品牌归因。')
 
 
 def loaded(report_id, prefix):
