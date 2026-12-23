@@ -8,7 +8,7 @@
 
 1. 优先用 `export-financial-snapshot` 从DuckDB取得标准金额、期间、单位和来源，限定证券与实际消费字段。`GET /api/database/company/{ticker}` 及v13 SQLite只提供百万元/百万股年度、季度、TTM宽表和未展开的来源引用；不得假设仍有`standard_financials`或完整标准事实，独立TTM推导须用主库累计组成。
 2. `GET /api/database/wacc-references`、主库及归档中的原始达摩达兰和人民币利率参考行。缺参考先查已接入数据，不从已算WACC倒推。
-3. 接口为空时区分源缺失、未同步、未导出、未关联。只提取已归档报告中的事实及其来源，仍缺事实时按下一节定向下载官方PDF。
+3. 接口为空时区分源缺失、未同步、未导出、未关联。用 `./alphalake research report sources "$TICKER"` 定位已归档财报。按 `companies` 内的 `documents` 核对 workspace 相对路径、标题、期间和页码，独立从原文提取事实。`errors` 中未关联不代表没有归档，先核本地证据，仍缺事实才按下一节定向下载官方 PDF。
 
 `POST /api/valuation/from-database`会执行原引擎，不作为独立取数入口。原生兼容诊断仅说明被测入口的要求，不作为本模型准入门槛；不为单公司取数触发全市场估值或重建。
 

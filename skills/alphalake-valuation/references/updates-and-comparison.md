@@ -2,9 +2,18 @@
 
 处理已有结果、财报后更新及“为什么变了”。不因缺run ID重算，不把当前引擎重放称为独立DCF校验。
 
-新交付先从`GET /api/research?q=<公司或代码>`或`workspace/research/*/research.json`定位报告ID，再读取登记的`run_ids`、文件与原运行契约；研究ID不是计算ID。按规范证券ID核对详情中的 `tickers`，查全有关分页，区分公司详报、批次总览、诊断与主条件。用户指明的版本优先，不能直接拿搜索第一行或最新登记覆盖指定结果。不递归扫描整个workspace，不把内部验收当正式覆盖。
-
 ## 找到已有结果
+
+```bash
+./alphalake research report history "$TICKER"
+./alphalake research report validate "$REPORT_DIR"
+```
+
+第一条按完整证券 ID 查单公司报告，可指定 `--dataset "$DATASET"`。`screen` 表示该选股行实际引用，`reports` 表示各次登记。先查 `catalog_issues` 和状态，用户指定的报告优先。按研究日期、信息截止和 `previous_id` 区分当时稿、事后复盘及修订。批次总览和组合综述不参与匹配。多证券可一次查询，避免逐家扫描目录。
+
+第二条对选定版本逐个验证，`REPORT_DIR` 取实际 workspace 下的 `research/<报告ID>`。先看 `run_ids` 与 `registered_hashes`，再查已验证的 `main-request` 和 `main-result` 及实际计算收据。报告 ID 变化但主请求和主结果相同，只能确认沿用同一组输入输出。内容哈希变化也可能只是格式差异，须比较实际字段。分开交代正文、年度条件、重算及选股引用变化。缺附件不猜测差异。
+
+有已登记 `main-request` 的人民币百万口径显式路径时，用 `./alphalake research feedback progress "$REPORT_ID" "$PERIOD" "$OUTPUT"` 核对原首年目标。`PERIOD` 取原基期后第 1 至 4 个季末，`OUTPUT` 指向 derived 下的新文件。前三季看剩余期间要求，第四季看首年实际滚动收入。
 
 有前版先核对当时信息、登记日和目标期，区分提前预测与披露前已结束季度。核对原首年目标的剩余增速。增长与零增长对照，利润率、现金率和购建率与持平对照。单季已包含于滚动年，不重复投票；利润率要解释销量、成本或费用桥，现金缺口要分清回款时点与建设付款。保留原稿及反方对照，每次改数交代新增证据或可复算的原判断错误，并跟踪改后是否反而变差。
 

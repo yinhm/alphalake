@@ -17,6 +17,19 @@
 
 大型共享事实准备只做一次批量投影，再分发小文件／定位。不同公司需要不同已批准财务入口时明确分组，不静默回退中报，也不混接新财务和旧参考。只保存必要紧凑材料、规范来源定位和真实输出，不把完整DuckDB或PDF复制给每个子Agent。
 
+## 取证与版本
+
+按规范 ID 一次查询一组，避免逐股重扫目录。`DATASET` 为取材用的已有 Screen 批次，和本轮新建的研究批次名分开。使用默认选股结果时可省略 `--dataset`，首次读取后记下实际 ID。
+
+```bash
+./alphalake research report sources "$T1" "$T2" --dataset "$DATASET"
+./alphalake research report history "$T1" "$T2" --dataset "$DATASET"
+```
+
+`sources` 只提供已核验的登记和原文位置。按证券分发 `companies` 及缺项，退出非零仍查 `errors`，不要把未关联说成无财报。规范路径相对 workspace，页码只作起点。作者核对原文的报表范围、页码和业务增量，记录最强反证。发生新披露时另核对最新期间。
+
+`history` 把选股指向与公司各版报告分列。首次或重写时，在收到独立经营判断后才交前版。季度更新一开始就给前版。核对 `catalog_issues`，对选定版本运行 `./alphalake research report validate "$REPORT_DIR"`。同一运行的正文改写不能计作新估值。只重用经验证且仍适用的输入，不能用最新登记自动覆盖用户指定版本。
+
 ## 批次验收命令
 
 在仓库根目录运行只读检查。批次名取本次冻结目录名。全批附件复核按资源隔离约定串行执行。
@@ -32,8 +45,24 @@
 - `scope.json` 保存批次名 `batch`、带时区开始时间 `at`、workspace 相对路径 `scope_source` 及其 `scope_sha256`。来源为原始规范证券对象数组。任务数组 `companies` 逐项含 `ticker` 和负责人。队列可重排，不删人。禁止用首组人数、已完成数或旧批次计数代替目标。
 - `progress.json` 按完整 ticker 索引，起点值为字符串 `未交付`。范围外记录 `role=outside` 和具体 `reason`。登记后以对象记录报告 ID `report`、登记文件哈希 `manifest`、`role`、实际运行 ID `run` 和经接口核对的附件数 `api`。未计算不填运行 ID。
 - 每家以六位代码分目录。`draft.md` 和 `decision.json` 保存底稿、`summary`、`basis`、`role`。角色为 `story`、`diagnostic` 或有据未计算的 `pending`。已算公司另留 `replay.json`（`ticker`、`run`、本地及网页复核结果 `local_and_web`、非空情景结果 `rows`）和 `model-review.md`。在正式报告登记同内容附件，附件 ID 为文件名去扩展名。实际验收后留 `browser.json`，含证券 `t`、报告 ID `report`、实测宽度数组 `widths` 和验证的 PNG 数 `images`。
-- 全名单验收后登记 `narrative_batch` 综述，附件 `matrix` 为全名单 CSV，至少含“证券”“本次链接”两列，后者为 `/research/<id>`。同时登记 `watch` 观察清单，逐项记录指标、观察期、来源、验证条件和结论变化。独立 Screen 索引保留全分母与用途，诊断不作主值。核对页面和下载后写 `delivery.json`，含综述 `report` 和 `manifest`、选股 `dataset` 和索引 `dataset_sha256`、实测结果 `web_verified`，以及检查命令输出的 `scope_sha256` 和 `progress_sha256`（分别绑定本批 scope.json、progress.json）。变更后重新验收，禁止仅更新哈希。
+- 全名单验收后登记 `status=complete` 的 `narrative_batch` 综述，附件 `matrix` 为全名单 CSV，至少含“证券”“本次链接”两列，后者为 `/research/<id>`。同时登记下述 `watch` 观察清单。独立 Screen 索引保留全分母与用途，诊断不作主值。核对页面和下载后写 `delivery.json`，含综述 `report` 和 `manifest`、选股 `dataset` 和索引 `dataset_sha256`、实测结果 `web_verified`，以及检查命令输出的 `scope_sha256` 和 `progress_sha256`（分别绑定本批 scope.json、progress.json）。变更后重新验收，禁止仅更新哈希。
 - 命令核对已保存的证据，不能代替内容审定、实际 API、浏览器和观察清单复验。旧登记或证据不齐时报告缺什么，不能根据文件数量补造收据。
+
+## 下期观察清单
+
+单股报告登记前检查 `watch` 附件。UTF-8 JSON 数组至少有一项，逐项恰含下表中五个非空字符串，拒绝重复。把增长、利润率、投入写成可用原文核对的判断，写清基期和变化方向，不能只写“继续关注”。观察期填目标披露季末 YYYY-MM-DD，单季、累计、时点或滚动年写入指标和检验条件。
+
+| 单股 JSON | metric | period | source | test | consequence |
+| --- | --- | --- | --- | --- | --- |
+| 综述 CSV | 指标 | 观察期 | 来源 | 验证条件 | 处理 |
+
+综述附件 `watch` 用 UTF-8 CSV，表头如下。直接从本轮已登记公司附件逐项投影，不改写、合并或删减。`本次链接` 填 `/research/<本轮公司报告ID>`，证券填完整 ID。诊断及未算研究同样纳入，范围外不造观察项。
+
+```csv
+证券,名称,指标,观察期,来源,验证条件,处理,本次链接
+```
+
+`coverage status` 核对单股和整批清单是否一致，不判断经营结论。后续收到披露复核任务才执行 `./alphalake research feedback watch "$BATCH_REPORT_ID" "$OUTPUT"`，传综述登记 ID，输出到 derived 新文件。正式披露后按原检验条件逐项复核，预告和材料缺失不能自动判定。
 
 ## 交接与恢复
 
@@ -53,7 +82,7 @@
 
 ## 复用现有命令
 
-命令在仓库根目录、已确认的Python环境中执行。重型阶段须置于项目规定的独立硬限额服务内，以下只是该服务中的程序命令；先核实独立 systemd 服务的 MemoryMax=1GiB、MemorySwapMax=0 和可用内存，调用 Go 时显式设置 GOPATH、GOCACHE，不在交互终端直接跑全批。
+命令在仓库根目录、已确认的 Python 环境中执行。重型阶段须置于项目规定的独立硬限额服务内，以下只是该服务中的程序命令；先核实独立 systemd 服务的 MemoryMax=1GiB、MemorySwapMax=0 和可用内存，调用 Go 时显式设置 GOPATH、GOCACHE，不在交互终端直接跑全批。
 
 | 现有入口 | 用途／限制 |
 | --- | --- |
@@ -80,7 +109,7 @@
 
 总览按[模板](../assets/batch-report-template.md)撰写，交付中文正文与逐公司结果CSV／JSON，引用每家公司报告、实际run和条件，而不是复制全部模型或标准事实长表。共同结论必须有相应公司证据，区分行业驱动、公司执行与样本选择偏差；不把一两个案例推广为整个行业。可以比较同条件下的增长质量、盈利／现金转化和资本负担，但不能给未量化研究打伪精确分数。
 
-主批次保留故事、仅诊断、待补与范围外的完整名单，可另建诊断对照批次；诊断值不可混作可比较的主价值。只有报价、股本、权益范围、股类和重大期后资本成套可比时才给描述价差；旧报价如实标日，不因本轮研究日期较新冒称最新价格。没有持仓／权重不汇总“组合价值”，不同条件的上下限不称置信区间或发生概率。
+主批次保留故事、仅诊断、待补与范围外的完整名单，可另建诊断对照批次；诊断值不可混作可比较的主价值。负值解释为代数缺口，压力条件为负不能单独否定主条件。未审核期权保留未知，不推定为零，也不作为统一拒绝理由。只有报价、股本、权益范围、股类和重大期后资本成套可比时才给描述价差；旧报价如实标日，不因本轮研究日期较新冒称最新价格。没有持仓／权重不汇总“组合价值”，不同条件的上下限不称置信区间或发生概率。
 
 登记元数据使用 `contract=alphalake-research-v1`，`id` 与目录名相同，填写 kind、title、summary、status、tickers、research_date、financial_period、information_as_of 和 limitations。修订另建 ID 并关联 previous_id。files 数组逐项给唯一 id、label 和 workspace 相对 path，正文为 id=report 的 Markdown，发布时核对哈希。
 

@@ -20,7 +20,7 @@
 
 | 固定版本源文件 | 借鉴内容 | AlphaLake适配 |
 | --- | --- | --- |
-| [initiating-coverage](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/initiating-coverage/SKILL.md) | 从公司研究、财务到估值和研究交付 | 统一七步流程；完整任务连续完成，不继承逐阶段确认、固定页数／图表数 |
+| [initiating-coverage](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/initiating-coverage/SKILL.md) | 从公司研究、财务到估值和研究交付 | 按任务选取证据、研判、核算和交付步骤。完整任务连续完成，不继承逐阶段确认、固定页数／图表数 |
 | [competitive-analysis](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/financial-analysis/skills/competitive-analysis/SKILL.md) | 行业经济、竞争、公司特征与综合判断 | 用会改变估值的量价、成本、市场和资本问题组织研究，不强制演示文稿 |
 | [thesis-tracker](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/equity-research/skills/thesis-tracker/SKILL.md) | 论点、支持／反证、观察指标与修订 | 连接经营主张与显式条件，不附带仓位、止损或多空交易建议 |
 | [unit-economics](https://github.com/anthropics/financial-services/blob/574ed3624aebd0418c7e96cd101262f30210ab26/plugins/vertical-plugins/private-equity/skills/unit-economics/SKILL.md) | 按商业模式选择经营指标、收入质量及单位毛利／履约负担 | 用于认识真实经营机制，披露才做客户／队列分析；不强求LTV/CAC，不采纳统一优秀阈值或机械评分 |

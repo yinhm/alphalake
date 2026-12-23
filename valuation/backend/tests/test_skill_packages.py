@@ -30,3 +30,16 @@ def test_standalone_skill(source, tmp_path):
             if anchor:
                 headings = re.findall(r'^#+ (.+)$', target.read_text(), re.M)
                 assert anchor in {re.sub(r'[^\w -]', '', h.lower()).replace(' ', '-') for h in headings}, (page, href)
+
+
+def test_valuation_watch_example_matches_feedback_contract(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from tools import research_feedback
+
+    page = (ROOT / 'skills/alphalake-valuation/references/runtime.md').read_text()
+    sample = page.split('## 下期观察项')[1].split('```json')[1].split('```')[0]
+    path = tmp_path / 'watch.json'
+    path.write_text(sample)
+    monkeypatch.setattr(research_feedback, 'verified_file', lambda report, name: (None, path))
+    claims = research_feedback.company_watch(SimpleNamespace(id='example'))
+    assert all(research_feedback.target(c['period']) == c['period'] for c in claims)

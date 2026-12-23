@@ -10,18 +10,19 @@
 
 ## 正式披露跟踪
 
-在仓库根目录运行，使用当前已发布 Stock 和本地业绩预告。首次使用先构建项目 CLI。使用独立的限额服务，正式复核显式指向真实 workspace。
+在仓库根目录运行，使用当前已发布 Stock 和本地业绩预告。首次使用先构建项目 CLI。使用独立的限额服务，正式复核显式指向真实 workspace。`REPORT_ID` 为原公司报告登记 ID，`PERIOD` 为原基期后第 1 至 4 个季末日期之一，`BATCH_REPORT_ID` 为综述登记 ID。输出使用新文件名。
 
 ```bash
-export PYTHONPATH=valuation/backend
 F=workspace/derived/research-feedback
 mkdir -p "$F"
-.venv/bin/python -m tools.research_feedback progress company-coverage-sh-600050-20261029-v1 2026-09-30 "$F/progress.json"
-.venv/bin/python -m tools.research_feedback watch story-audit-20261221 "$F/first.json"
-.venv/bin/python -m tools.research_feedback watch story-audit-20261221 "$F/reviewed.json" --reviews "$F/reviews.json"
+./alphalake research feedback progress "$REPORT_ID" "$PERIOD" "$F/progress.json"
+./alphalake research feedback watch "$BATCH_REPORT_ID" "$F/first.json"
+./alphalake research feedback watch "$BATCH_REPORT_ID" "$F/reviewed.json" --reviews "$F/reviews.json"
 ```
 
-批次登记附件 `watch` 为 UTF-8 CSV，列为证券、名称、指标、观察期、来源、验证条件、处理、本次链接。链接指向登记个股，附件 `watch` 为逐项 JSON 数组，依次核对 metric、period、source、test、consequence。沿用年报、年末、第四季度、三季末滚动年及同比观察期，未知写法显式拒绝。复核清单在公司登记后生成。
+批次登记附件 `watch` 为 UTF-8 CSV，列为证券、名称、指标、观察期、来源、验证条件、处理、本次链接。链接指向登记个股，附件 `watch` 为逐项 JSON 数组，依次核对 metric、period、source、test、consequence。新稿观察期用 YYYY-MM-DD 季末日期，在指标和验证条件中写清实际窗口及分母。既有年报、年末、第四季度、三季末滚动年及同比标签按原定义解析，未知写法显式拒绝。见[单股示例](../../skills/alphalake-valuation/references/runtime.md#下期观察项)。
+
+整批交付时，`./alphalake coverage status "$BATCH"` 先核对每家观察项非空、字段有效且不重复，再查综述登记完整、每项与本轮公司报告逐字相符。包括诊断和未计算研究，范围外除外。串股、误引旧版、重项或漏项均不通过。披露跟踪可以只检查已登记的部分观察项，不能替代整批验收。
 
 - 预告按公司与年度单列，只提示复读。目标期 Stock 有记录时进入披露待核。原包或相关历史版本变化，旧判断退回待复核。包级变化可能涉及其他公司，须核对具体字段。
 - 复核人按原条件核对披露版本、合并范围、期间和单位，回填以输出 rows 键为索引的 JSON 对象。每次提供完整复核表，保留上一版与新输出。例子只示结构。
@@ -37,14 +38,13 @@ mkdir -p "$F"
 仅在明确要求研究验证时启动。复用已发布 TDX 标准数据；后取修订、当前成分、行业和幸存偏差仍在，不能视为严格历史时点。每次新目录，保存每步打印的摘要。初次研究已揭示的公司不再用作独立留出。
 
 ```bash
-feedback() { PYTHONPATH=valuation/backend .venv/bin/python -m tools.research_feedback "$@"; }
 D=workspace/derived/research-feedback/trial
-feedback prepare "$D" 20261221
-feedback freeze "$D" "$PLAN"
-feedback dev "$D" "$LOCK"
-feedback challenge "$D" "$DEV"
-feedback refreeze "$D" "$RULE"
-feedback holdout "$D" "$LOCK" "$SECOND"
+./alphalake research feedback prepare "$D" 20261221
+./alphalake research feedback freeze "$D" "$PLAN"
+./alphalake research feedback dev "$D" "$LOCK"
+./alphalake research feedback challenge "$D" "$DEV"
+./alphalake research feedback refreeze "$D" "$RULE"
+./alphalake research feedback holdout "$D" "$LOCK" "$SECOND"
 ```
 
 按固定500池分核心、拓展，以种子和证券标识摘要排序取24、6家。开发16+4家、留出8+2家。三个独立作者上下文分别仅读一份 pack0 至 pack2，对应2023至2025三季末。仅展示行业、由旧到新三期三季末TTM、最新单季。每组依次为收入同比、营业利润率、经营现金率、购建付现率，单位百分数。单季已计入滚动期。作者在同目录写 draft0 至 draft2，均为 JSON 对象，每个原键给出下一年三季末TTM四个百分数及中文依据与反证，缺项用 null 并说明。禁止读其他包、身份、行情和目标实际。协调人负责上下文隔离，文件权限本身不提供盲测保证。

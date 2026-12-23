@@ -1,4 +1,4 @@
 interface:
   display_name: "AlphaLake 批次研究交付"
   short_description: "查询批次进度或按指定名单逐家研究，汇总经营判断与条件估值"
-  default_prompt: "使用 $alphalake-coverage 研究我提供的公司名单：并行委派 $alphalake-valuation 逐家研究，协调计算与验收，交付公司详报、组合综述和可搜索的结果批次，保留诊断及未计算公司。"
+  default_prompt: "使用 $alphalake-coverage 按所给名单逐家研究。协调单公司作者完成原文研判、计算和复核，核对整批名单与观察项，交付详报、综述、下载表和独立选股批次。"
