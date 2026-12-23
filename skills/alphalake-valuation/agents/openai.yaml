@@ -1,4 +1,4 @@
 interface:
   display_name: "AlphaLake 公司研究与估值"
-  short_description: "首次覆盖建立经营与估值基线，季度更新检验原判断并解释每股价值变化"
-  default_prompt: "使用 $alphalake-valuation 为这家公司做首次覆盖。先从财报原文解释客户选择、利润来源和竞争代价，再核对旧稿。用可检验的年度条件给出每股价值，交付图文报告及下期验证指标。"
+  short_description: "从商业研究、竞争优势和投资回报出发，完成首次覆盖与财报后估值更新"
+  default_prompt: "使用 $alphalake-valuation 为这家公司做首次覆盖，先查清客户为什么选它、公司靠什么留住利润、下一笔投资回报有何依据，再据此估值并列出能推翻判断的证据。"
