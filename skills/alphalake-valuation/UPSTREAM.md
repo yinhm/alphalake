@@ -47,4 +47,4 @@ Anthropic流程不是达摩达兰方法证明。估值定义、适用条件和�
 
 ## 公司研究的公开流程对照
 
-[OpenAI Public Equity Investing](https://openai.com/business/plugins/public-equity-investing/)强调影响判断的分歧、证伪证据和未知项。[中信建投在 WorkBuddy 的公开案例](https://www.group.citic/html/2026/News_1009/3351.html)展示了业务构成和同业盈利对照。这些公开说明只用于比较任务设计，不能据此推断普通聊天的内部提示、WorkBuddy 的通用流程或各产品的实际报告质量。AlphaLake 用本地资料和获准来源完成[生意解读](references/business.md)，未引入外部插件依赖、评级或自动参数选择。
+[OpenAI Public Equity Investing](https://openai.com/business/plugins/public-equity-investing/)强调影响判断的分歧、证伪证据和未知项。[中信建投在 WorkBuddy 的公开案例](https://www.group.citic/html/2026/News_1009/3351.html)展示了业务构成和同业盈利对照。另按 [OpenAI 公开首次覆盖流程](https://github.com/openai/plugins/blob/7c2121373f1000ac735b246de91e5301d6f8a565/plugins/public-equity-investing/skills/initiating-coverage/SKILL.md)对读独立完整报告，吸收了用可观察经营单位讲清投资取舍的写法。公开流程可复验，不能据此推断普通聊天的内部提示、WorkBuddy 的通用流程或各产品的实际报告质量。AlphaLake 用本地资料和获准来源完成[生意解读](references/business.md)，未引入外部插件依赖、评级或自动参数选择。
