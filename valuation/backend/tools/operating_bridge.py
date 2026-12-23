@@ -4,6 +4,7 @@ from decimal import Decimal
 import json
 import math
 
+from data_sources.operating_events import calendar, fingerprint
 from data_sources.stock import pages
 
 EXPENSES = ('selling_expenses', 'administrative_expenses', 'research_and_development_expense', 'finance_costs')
@@ -21,7 +22,10 @@ def usable_values(points):
 
 
 def amounts(points):
-    row = usable_values(points)
+    return totals(usable_values(points))
+
+
+def totals(row):
     sales, cash = row['revenue'], row['operating_cash_flow']
     gross = difference(sales, row['cost_of_revenue'])
     after_selling = difference(gross, row['selling_expenses'])
@@ -29,7 +33,7 @@ def amounts(points):
                cash_less_profit=difference(cash, row['net_income']),
                cash_after_purchases=difference(cash, row['capital_expenditure_cash']))
     for key, value in [('gross_margin', gross), ('selling_expense_ratio', row['selling_expenses']),
-                       ('gross_less_selling_ratio', after_selling)]:
+                       ('gross_less_selling_ratio', after_selling), ('operating_margin', row['operating_profit'])]:
         row[key] = value / sales if sales and sales > 0 and value is not None else None
     return row
 
@@ -57,15 +61,25 @@ def review(ticker):
         raise ValueError('仅适用于有报表的非金融公司')
     result = dict(ticker=ticker, name=company['name'], release_id=release['release_id'],
                   information_as_of=release['information_as_of'], scope=release['statement_scope'],
-                  units='CNY except gross_margin, *_ratio and revenue_growth (fractions)', latest=company['latest_report_period'])
+                  units='CNY except *_margin ratios, *_ratio and revenue_growth (fractions)', latest=company['latest_report_period'])
+    result['operating_calendar'] = calendar(ticker, result['latest'], result['information_as_of'])
     for basis in ('quarter', 'ytd'):
         points = {}
         for view in ('income', 'cashflow'):
-            data = pages.financials(ticker, view, basis, limit=5, release_id=release['release_id'])
+            data = pages.financials(ticker, view, basis, limit=6 if basis == 'quarter' else 5, release_id=release['release_id'])
             points.update({s['metric_id']: s['points'] for s in data['series'] if s['metric_id'] in FIELDS})
-        pair = [{key: points[key][i] for key in FIELDS} for i in (0, -1)]
-        result[basis] = dict(periods=[data['periods'][i] for i in (0, -1)],
+        pair = [{key: points[key][i] for key in FIELDS} for i in (-5, -1)]
+        result[basis] = dict(periods=[data['periods'][i] for i in (-5, -1)],
                              inputs=pair, **bridge(*(amounts(row) for row in pair)))
+        if basis == 'quarter':
+            adjacent = [{key: points[key][i] for key in FIELDS} for i in (-6, -2)]
+            combined, periods = [], []
+            for i, first, last in zip((-6, -2), adjacent, pair):
+                a, b = usable_values(first), usable_values(last)
+                combined.append(totals({k: None if None in (a[k], b[k]) else a[k] + b[k] for k in FIELDS}))
+                periods.append(dict(start=data['periods'][i]['start'], end=data['periods'][i+1]['end']))
+            result['two_quarters'] = dict(periods=periods, preceding_inputs=adjacent, **bridge(*combined))
+    result['basis_sha256'] = fingerprint(result)
     return result
 
 

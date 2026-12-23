@@ -26,7 +26,17 @@ workspace/research/<id>/
 ./alphalake research report history SHSE:688018 SZSE:300866
 ```
 
-两条命令只读，按规范证券 ID 一次查一组。默认取当前 Screen，可加 `--dataset <选股批次ID>`。`sources` 只给出已关联的财报定位，不带前版的预测与估值。单家公司可改用 `--filing-id <原文登记ID>`。核对登记附件、官方 URL、归档路径、哈希与登记页码范围。仍须打开原文查公司、期间、合并范围和实际页码。未关联不代表无披露。首次研究先写经营判断，再查前版。
+两条命令只读，按规范证券 ID 一次查一组。默认取当前 Screen，可加 `--dataset <选股批次ID>`。`sources` 给出已关联的财报定位与核实的经营日历，不带前版的预测与估值。单家公司可改用 `--filing-id <原文登记ID>`。核对登记附件、官方 URL、归档路径、哈希与登记页码范围。仍须打开原文查公司、期间、合并范围和实际页码。未关联不代表无披露。首次研究先写经营判断，再查前版。
+
+经营日历只收录经人工核对的公开事件，按证券、市场、渠道和年度事件名唯一。先核对来源、当地日期和关联范围，再用 `./alphalake research report record-event 事件.json --source 原始公告.html` 登记已有公告网页。JSON 只有以下字段，示例为合成格式。
+
+```json
+{"ticker":"SZSE:000001","event":"summer-sale","venue":"store","market":"US","start":"2025-07-08","end":"2025-07-11","url":"https://example.org/sale","published_at":"2025-06-17T04:00:00Z","fetched_at":"2025-06-18T10:00:00Z","quote":"July 8 to July 11"}
+```
+
+原始网页按内容去重，记录按摘要存于 `workspace/operating-evidence/`，重放幂等，同键冲突拒绝覆盖。同年度多场次用不同事件名。使用原始出处，禁止把分析、金额推断和前稿归档为事实。程序校验原文片段、摘要与时序，不能代替语义审核。日历只展示信息截止已公布且截至财务基期已结束的事件，晚取证单列 `acquired_later`，不主张严格历史可得。
+
+`./alphalake research evidence 证券ID` 提供同版 Stock 单季、相邻两季合计和累计同比，附 `operating_calendar`。合计用完整单季金额重算比率，缺项、冲突不填零。两入口核对日历摘要，存下原文定位、经营底稿和 `basis_sha256` 后再分发。独立作者共享这份资料，不共享旧报告、结论或参数。已核实事件可以解释比较窗口的选择，不能据此估计移季销售额。空日历仅表示尚无符合条件的记录。
 
 `history` 按证券精确列出单公司报告和 `screen` 引用，排除组合及季度综述，不替用户选版本。季度更新先定位当时的主张、检验条件与输入。`registered_hashes` 只列已登记的 `main-request` 和 `main-result` 哈希，选定版本后按下文 `validate` 实核附件，再比真实输入和结果。同一运行改写正文不能计作重算。退出非零时读取 `errors` 或 `catalog_issues` 及标准错误，保留可核验公司的结果。
 

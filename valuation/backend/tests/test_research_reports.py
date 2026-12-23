@@ -348,3 +348,31 @@ def test_sources_only_verified_documents_and_isolated_failure(workspace, monkeyp
     (workspace / doc['path']).write_bytes(b'%PDF-tampered')
     with pytest.raises(ValueError, match='hash'):
         cli.sources(ticker, 'filing')
+
+
+def test_operating_calendar_is_source_locked_and_separate_from_reports(workspace):
+    from data_sources.operating_events import calendar, record_event
+
+    ticker = 'SZSE:300866'
+    meta = dict(ticker=ticker, event='promo', market='US', venue='store',
+                start='2025-07-08', end='2025-07-11', url='https://example.org/news',
+                published_at='2025-06-15T12:00:00Z', fetched_at='2026-03-15T12:00:00Z',
+                quote='July 8 to July 11')
+    raw = b'<p>July 8 to July 11</p>'
+    row = record_event(meta, raw)
+    assert record_event(meta, raw) == row
+    before = '2025-12-31T12:00:00Z'
+    result = calendar(ticker, '2025-09-30', before)
+    assert result['events'] == [dict(row, acquired_later=True)]
+    assert not calendar(ticker, '2025-06-30', before)['events']
+    assert not calendar(ticker, '2025-09-30', '2025-06-10T00:00:00Z')['events']
+    assert not calendar('SHSE:688018', '2025-09-30', before)['events']
+    with pytest.raises(ValueError, match='extra_forbidden'):
+        record_event(dict(meta, forecast=0.25), raw)
+    with pytest.raises(ValueError, match='原文'):
+        record_event(meta, b'no quote')
+    with pytest.raises(ValueError, match='不可覆盖'):
+        record_event(dict(meta, end='2025-07-12'), raw)
+    (workspace/'operating-evidence'/'sources'/(row['source_sha256']+'.html')).write_bytes(raw+b'!')
+    with pytest.raises(ValueError, match='原文摘要'):
+        calendar(ticker, '2025-09-30', before)

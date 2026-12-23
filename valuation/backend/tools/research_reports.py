@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from data_sources.cninfo_documents import read_reference
+from data_sources.operating_events import calendar, record_event
 from data_sources.paths import workspace_path
 from data_sources.research_reports import catalog, publish, read_report, verified_file
 from data_sources.stock.pages import TICKER
@@ -38,7 +39,8 @@ def sources(ticker, filing_id, period=None):
                               url=record['url'], path=record['local_path'], sha256=record['sha256'],
                               fetched_at=record['fetched_at'])
     return dict(filing_id=filing.id, financial_period=str(filing.financial_period),
-                evidence_sha256=entry.sha256, documents=documents)
+                evidence_sha256=entry.sha256, documents=documents,
+                operating_calendar=calendar(ticker, str(filing.financial_period), filing.information_as_of))
 
 
 def history(tickers, dataset, rows):
@@ -101,6 +103,9 @@ def main():
     create.add_argument('--metadata', type=Path, required=True)
     validate = commands.add_parser('validate')
     validate.add_argument('directory', type=Path)
+    event = commands.add_parser('record-event', help='登记已核实的经营日历及原始公告网页')
+    event.add_argument('metadata', type=Path)
+    event.add_argument('--source', type=Path, required=True)
     for name, help_text in [('sources', '核验巨潮原文位置，不输出旧研判及估值'),
                             ('history', '查单公司报告、登记哈希和选股引用，不自动选版')]:
         command = commands.add_parser(name, help=help_text, description=help_text)
@@ -112,6 +117,10 @@ def main():
     parser.set_defaults(filing_id=None)
     args = parser.parse_args()
     try:
+        if args.command == 'record-event':
+            row = record_event(json.loads(args.metadata.read_text()), args.source.read_bytes())
+            print(json.dumps(row, ensure_ascii=False))
+            return
         if args.command in ('sources', 'history'):
             result = lookup(args)
             print(json.dumps(result, ensure_ascii=False))

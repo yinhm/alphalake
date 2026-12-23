@@ -227,6 +227,12 @@ def test_research_bridge_uses_matched_periods_and_preserves_gaps(publication):
 
     result = review('SZSE:300866')
     assert result['quarter']['change']['gross_profit'] == Decimal('7.5')
+    assert result['basis_sha256'] == review('SZSE:300866')['basis_sha256']
+    pair = result['two_quarters']
+    assert pair['periods'][0] == dict(start='2025-01-01', end='2025-06-30')
+    assert pair['revenue_growth'] == Decimal('.5')
+    assert pair['current']['operating_margin'] == Decimal(30) / 90
+    assert pair['current']['cash_after_purchases'] is None
     assert result['ytd']['scale_at_prior_margin'] == 15
     assert result['ytd']['current']['cash_less_profit'] == 5  # 来源整体净利润，不用归母
     assert result['ytd']['current']['cash_after_purchases'] is None
