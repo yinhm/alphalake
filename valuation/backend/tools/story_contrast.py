@@ -71,6 +71,22 @@ def terminal_expense_margins(dcf, policy, last):
                 normalized=(number(dcf['terminal_tax_base']) + adjustment) / sales)
 
 
+def excess_horizon(dcf, years, sources):
+    """按时间拆开原模型的经济利润。只对正常存量的等额永续项拆期。"""
+    if sources is None or any(row['economic_profit'] is None for row in years):
+        return None
+    annual = [row['economic_profit'] * factor
+              for row, factor in zip(years, dcf['discount_factors'], strict=True)]
+    existing = sources['existing_excess']
+    tail = existing * (1 + dcf['terminal_wacc']) ** -len(years)
+    total = math.fsum([years[0]['opening_capital'], *annual, existing,
+                       sources['growth_excess'], sources['tax_transition']])
+    checked(math.isclose(total, number(dcf['value_as_going_concern']), abs_tol=1e-7),
+            '经济利润现值与持续经营价值未衔接')
+    return dict(explicit_by_year=annual, existing_next_block=existing - tail,
+                existing_later=tail, block_years=len(years))
+
+
 def return_path(result, review):
     """用相邻累计折现因子还原实际年度折现率，不把整体回报当作新增项目回报。"""
     dcf = result['dcf']
@@ -125,13 +141,16 @@ def return_path(result, review):
             and marginal is not None and wacc is not None, '终值资本回报与复核不符')
     stable = capital_test(capital, number(dcf['terminal_revenue']), number(dcf['terminal_nopat']),
                           book, wacc, years[-1])
-    return dict(years=years, terminal=dict(book_roic=book, marginal_roic=marginal, wacc=wacc,
+    sources = terminal_sources(dcf, capital, stable['economic_profit'])
+    return dict(years=years, excess_pv=excess_horizon(dcf, years, sources),
+                terminal=dict(book_roic=book, marginal_roic=marginal, wacc=wacc,
                 book_spread=None if book is None else book - wacc, marginal_spread=marginal - wacc,
-                **stable, pv_sources=terminal_sources(dcf, capital, stable['economic_profit']),
+                **stable, pv_sources=sources,
                 expense_margins=terminal_expense_margins(dcf, policy, years[-1]['margin_parts'])),
                 transition=review['economic_checks']['terminal_transition'],
                 boundary='比率为小数，金额百万元。周转为倍数。回报差变动按利润率、周转、折现率顺序分解，非因果或优势年限。'
-                         '增量比率按资金对应期列示，非项目IRR。终值现值中存量含全部显式年投入，不作品牌归因。')
+                         '增量比率按资金对应期列示，非项目IRR。终值现值中存量含全部显式年投入，不作品牌归因。'
+                         'excess_pv按年列显式经济利润现值，仅将存量等额项拆为随后同长区间和更远期，不代表优势期限。')
 
 
 def loaded(report_id, prefix):
@@ -181,6 +200,18 @@ def annual_history(result, review, end):
                              missing_tax=raw['total_tax_expense'] is None,
                              missing_research=audit['unavailable_research_cohort_years'],
                              missing_balance=audit['missing_balance_inputs'])
+    for year, row in history.items():
+        # 只接相邻财年。五年窗口首年可引用上一年末资本，但不增加一个观察年。
+        prior = history.get(year - 1, {})
+        sales, multiple = prior.get('revenue_million_cny'), prior.get('sales_to_closing_capital')
+        current, margin = row['revenue_million_cny'], row['adjusted_margin']
+        turnover = None
+        if (not inputs['adjustment_inputs']['has_operating_leases']
+                and all(x is not None and x > 0 for x in (sales, multiple, current))):
+            turnover = current / (sales / multiple)
+        row.update(sales_to_opening_capital=turnover,
+                   adjusted_ebit_on_opening_capital=margin * turnover
+                   if margin is not None and turnover is not None else None)
     return {y: history.get(y) for y in range(end-4, end+1)}
 
 
@@ -194,7 +225,8 @@ def history(report_id, prefix, peers):
     output = dict(report=report_id, ticker=report.tickers[0], period=report.financial_period.isoformat(),
                   base=prefix, sha256=hashes, limitations=report.limitations, annual=annual,
                   forecast_tests=[], peers=[], boundary='最近五个财年。比率为小数，差为目标减同业。'
-                  '历史模型口径，非市场份额或竞争优势年限。期末资本倍率不代替税后回报。')
+                  '历史模型口径，非市场份额或竞争优势年限。期初资本周转仅接相邻财年，'
+                  '调整EBIT与期初资本之比为税前诊断，不能减WACC或代替税后回报。')
     ttm = inputs['prepared_ttm']['financials']
     sales, ebit = number(ttm['revenues']), number(ttm['ebit'])
     current = ebit / sales if sales and sales > 0 and ebit is not None else None

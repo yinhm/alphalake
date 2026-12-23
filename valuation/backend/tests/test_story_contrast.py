@@ -39,6 +39,21 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
         sc.contrast('report', 'a', 'b')
 
 
+def test_excess_horizon_preserves_losses_and_separates_growth_and_tax():
+    years = [dict(opening_capital=100, economic_profit=-2), dict(economic_profit=3)]
+    sources = dict(existing_excess=-12.1, growth_excess=5, tax_transition=-1)
+    dcf = dict(discount_factors=[.9, .8], terminal_wacc=.1, value_as_going_concern=92.5)
+    result = sc.excess_horizon(dcf, years, sources)
+    assert result['explicit_by_year'] == pytest.approx([-1.8, 2.4])
+    assert result['block_years'] == 2
+    assert result['existing_next_block'] == pytest.approx(-2.1)
+    assert result['existing_later'] == pytest.approx(-10)
+    assert sc.excess_horizon(dcf, years, None) is None
+    dcf['value_as_going_concern'] += 1
+    with pytest.raises(ValueError, match='持续经营价值'):
+        sc.excess_horizon(dcf, years, sources)
+
+
 def test_return_path_separates_book_and_marginal_returns():
     dcf = dict(discount_factors=[1/1.1, 1/1.1/1.08], implied_roic_projections=[None, .14],
                research_amortization_projections=[1, 1], ebit_projections=[-2, 2], cash_tax_projections=[0, .6],
@@ -60,6 +75,7 @@ def test_return_path_separates_book_and_marginal_returns():
                   cash_and_marketable_securities=6), adjusted=dict(value_of_research_asset=2,
                                                                   pv_of_operating_leases=0))
     path = sc.return_path(result, review)
+    assert path['excess_pv'] is None
     assert path['years'][0]['book_spread'] is None
     assert path['years'][1]['book_spread'] == pytest.approx(.06)
     assert path['years'][1]['incremental_nopat_per_reinvestment'] is None
@@ -135,7 +151,17 @@ def test_history_preserves_calendar_gaps_and_comparison_basis(monkeypatch):
         return report, dict(inputs=inputs if key == 'A' else peer, cashflow=cash), review, {}
 
     monkeypatch.setattr(sc, 'loaded', load)
+    # 2024 缺年，2023 有真实零利润，2022 的期初资本来自 2021。
+    for i, rate in enumerate([.1, 0, .12, -.01]):
+        rows[i]['research_adjusted_margin'] = cash['historical_margin_by_year'][i] = rate
+    rows[-1]['research_adjusted_sales_to_capital'] = cash['historical_s_c_by_year'][-1] = 2
     out = sc.history('A', 'main', ['B'])
+    assert out['annual'][2025]['sales_to_opening_capital'] is None
+    assert out['annual'][2023]['adjusted_ebit_on_opening_capital'] == 0
+    assert out['annual'][2022]['adjusted_ebit_on_opening_capital'] == pytest.approx(.24)
+    assert out['annual'][2022]['adjusted_roic'] is None
+    rows[-1]['research_adjusted_sales_to_capital'] = cash['historical_s_c_by_year'][-1] = -1
+    assert sc.history('A', 'main', [])['annual'][2022]['sales_to_opening_capital'] is None
     assert out['ttm_ebit_margin'] == .15
     assert out['annual'][2024] is None and out['annual'][2023]['ebit_margin'] == 0
     assert out['annual'][2023]['missing_ebt'] and not out['annual'][2023]['missing_tax']
@@ -150,6 +176,7 @@ def test_history_preserves_calendar_gaps_and_comparison_basis(monkeypatch):
         sc.history('A', 'main', ['B'])
     inputs['adjustment_inputs']['has_operating_leases'] = True
     assert sc.history('A', 'main', [])['forecast_tests'][0]['status'] == 'lease_scope_requires_review'
+    assert sc.history('A', 'main', [])['annual'][2022]['sales_to_opening_capital'] is None
     raw[0]['fiscal_year'] = 2022
     with pytest.raises(ValueError, match='重复财年'):
         sc.history('A', 'main', [])
