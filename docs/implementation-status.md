@@ -9,7 +9,7 @@
 单公司 [alphalake-valuation](../skills/alphalake-valuation/SKILL.md) 让读者判断生意质量、可信的经营前景和对应的每股价值。可只研究经营、解释旧结果，或交付[首次覆盖](../skills/alphalake-valuation/assets/report-template.md)与[季度更新](../skills/alphalake-valuation/assets/quarterly-update.md)。首覆正文按七张标准表展示经营与估值，季报更新对照原判断，图表优先呈现关键变化，详见[交付规范](guides/research-delivery.md#完整公司研究与图表)。
 
 - 先[冻结共同事实](guides/research-delivery.md#原文定位与版本核对)，独立判断客户选择、利润归属和再投资前景。独立对照先保存两份全文再对读。
-- 用[年度条件](../skills/alphalake-valuation/references/assumptions.md)表达经营判断，核对现金、终值和每股结果。研究登记前后均可用 `research contrast --budget` [复核经营资产](../skills/alphalake-valuation/references/forecast-checks.md#从投入反查经营资产)，分开独立预算、余额推演与原估值要求的购建规模。工具不能认定维持性支出或自动采纳新预测。
+- 用[年度条件](../skills/alphalake-valuation/references/assumptions.md)表达经营判断，核对现金、终值和每股结果。首覆说明[经营证据能解释多少预测变化](../skills/alphalake-valuation/references/operating-analysis.md#把经营分歧落到可以核对的增量)，标出仍需成立的假设。若判断依赖少投或回款，登记前后均可用 `research contrast --budget` [复核经营资产](../skills/alphalake-valuation/references/forecast-checks.md#从投入反查经营资产)。工具不能认定维持性支出或自动采纳新预测。
 - 依据[后续披露](guides/research-feedback.md#正式披露跟踪)复核原判断和观察清单。替换正式估值前[重放两套输入并核对证据](guides/research-delivery.md#替换正式估值)。[选股页](valuation/valuation-results-page-spec.md)区分原文研究、已计算、故事主值与可比较价差，保留未计算公司的研究链接。
 
 多家公司逐家研究由独立的[批次研究Skill](../skills/alphalake-coverage/SKILL.md)编排，委派多个子Agent使用单公司Skill，冻结范围并协调重型计算、断点续作和汇总交付；研究可并行，重型数据／计算仍串行隔离。查询进度或比较已有结果只读。每次交接按[批次验收命令](../skills/alphalake-coverage/references/execution.md#批次验收命令)核对冻结名单、待办队列、个股收据及汇总版本。命令本身不调度，执行中的父 Agent 负责继续派发和复核。取消后须明确指定批次才能恢复。不自动更新选股默认或重估已交报告。
