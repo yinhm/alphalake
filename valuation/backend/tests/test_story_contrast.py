@@ -86,6 +86,23 @@ def test_joint_changes_show_implicit_budget_shift_and_keep_recovery_year():
     assert sc.joint_changes(base, other, years) is None
 
 
+def test_growth_recovers_before_revenue_and_zero_has_no_growth_base():
+    def path(sales):
+        return dict(revenue_projections=sales, ebit_projections=[0]*4, cash_tax_projections=[0]*4,
+                    nopat_projections=[0]*4, reinvestment_projections=[0]*4, fcff_projections=[0]*4,
+                    discount_factors=[1]*4, pv_cash_flows_sum=0, pv_terminal_value=0, value_as_going_concern=0)
+
+    base = path([100, 110, 121, 0])
+    first, same, caught, zero = sc.operating_bridge(base, path([80, 88, 121, 0]))['years']
+    assert first['growth_delta'] is first['growth_to_base'] is None
+    assert same['growth_delta'] == 0 and same['revenue_gap_ratio'] == -.2
+    assert same['growth_to_base'] == .375
+    assert caught['revenue_gap_ratio'] == 0 and caught['growth_delta'] == pytest.approx(.275)
+    assert zero['revenue_gap_ratio'] is zero['growth_to_base'] is None
+    restart = sc.operating_bridge(base, path([0, 88, 121, 0]))['years'][1]
+    assert restart['growth_delta'] is restart['growth_to_base'] is None
+
+
 def test_operating_bridge_separates_sales_margin_tax_release_and_unmatched_years():
     a = dict(revenue_projections=[100], ebit_projections=[20], cash_tax_projections=[4],
              nopat_projections=[16], reinvestment_projections=[5], fcff_projections=[11],

@@ -400,7 +400,16 @@ def operating_bridge(base, other):
         sales, ebit, tax, profit, investment, cash, factor = left
         ds, de, dt, dp, di, dc, df = (y-x for x, y in zip(left, right))
         scale = ds * (ebit/sales) if sales > 0 and right[0] > 0 else None
+        growth_delta = growth_to_base = None
+        if i > 1:
+            prior, prior_other = a[i-2][0], b[i-2][0]
+            if prior_other > 0 and sales > 0:
+                growth_to_base = sales / prior_other - 1
+            if min(prior, prior_other) > 0:
+                growth_delta = right[0] / prior_other - sales / prior
         years.append(dict(year=i, revenue=ds, adjusted_ebit=de, revenue_at_base_margin=scale,
+                          revenue_gap_ratio=ds/sales if sales > 0 else None,
+                          growth_delta=growth_delta, growth_to_base=growth_to_base,
                           margin_effect=None if scale is None else de-scale,
                           cash_tax=dt, nopat=dp, net_reinvestment=di, fcff=dc,
                           cashflow_pv_effect=dc*factor, discount_pv_effect=right[-2]*df))
@@ -414,6 +423,7 @@ def operating_bridge(base, other):
     checked(math.isclose(math.fsum(effects.values()), actual, abs_tol=1e-7), '经营价值变化未衔接')
     return dict(years=years, pv_effects=effects,
                 basis='共同年份逐年差额。先按基准调整营业利润率算收入影响，再列利润率影响。'
+                      '收入差率以当年基准为分母。自第二年列增速差及对照从上年收入达到当年基准所需的增速。'
                       '现金流差按基准折现，折现差按对照现金流。期限不同的尾段和终值现值另列。'
                       '此为条件差额，不能认定项目归因或新增回报。')
 
