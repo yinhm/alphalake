@@ -207,6 +207,27 @@ def loaded(report_id, prefix):
     return report, result, review, hashes
 
 
+def budget_review(target, prefix, plan, *, draft=False):
+    """初稿与已登记报告使用相同的原生计算与年度复核。"""
+    from tools.research_budget import reconcile
+    from tools.review_native_policy import review_report
+
+    if draft:
+        from data_sources.valuation_results import read_json
+        from tools.story_revision import verified_model
+        checked(prefix.isascii() and prefix.replace('-', '').isalnum(), '模型附件前缀无效')
+        files = {k: read_json(Path(target) / f'{prefix}-{k}.json') for k in ('request', 'result', 'review')}
+        result, _ = verified_model(plan['ticker'], None, files.values())
+        review = files['review'][0]
+        hashes = {prefix+'-'+k: sha for k, (_, sha) in files.items()}
+    else:
+        _, result, review, hashes = loaded(target, prefix)
+    replay = review_report(result)
+    checked(replay['forecast'] == review['forecast'] and replay['terminal'] == review['terminal'],
+            '原生重放与已保存的年度或稳态复核不符')
+    return dict(sha256=hashes, **reconcile(plan, result, review, hashes[prefix+'-request']))
+
+
 def returns(report_id, prefix):
     report, result, review, hashes = loaded(report_id, prefix)
     return dict(report=report_id, ticker=report.tickers[0], period=report.financial_period.isoformat(),
@@ -474,12 +495,13 @@ def contrast(report_id, base, other):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('report_id')
+    parser.add_argument('report_id', help='单股报告 ID，使用 --draft 时填未登记的模型目录')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('other', nargs='?', help='对照附件前缀')
     mode.add_argument('--returns', action='store_true', help='只核对基准的年度及稳态资本回报')
     mode.add_argument('--history', action='store_true', help='近五个完整财年的盈利、资本及预测要求核对')
-    mode.add_argument('--budget', type=Path, help='按实际投资年核对研究预算与已登记条件')
+    mode.add_argument('--budget', type=Path, help='对照逐年净投入核对经营占款、购建与更新')
+    parser.add_argument('--draft', action='store_true', help='按模型目录核对发布前预算，仅用于 --budget')
     mode.add_argument('--candidate', type=Path, help='以候选主条件目录对照已登记基准，输出修订依据所需的绑定')
     parser.add_argument('--filing-id', help='候选财报定位登记，默认沿用基准的原文登记')
     parser.add_argument('--peer', action='append', default=[], help='同业单股报告ID，仅历史核对，可重复')
@@ -490,11 +512,11 @@ if __name__ == '__main__':
             parser.error('--filing-id 仅与 --candidate 一起使用')
         if args.peer and not args.history:
             parser.error('--peer 仅与 --history 一起使用')
+        if args.draft and not args.budget:
+            parser.error('--draft 仅与 --budget 一起使用')
         if args.budget:
             from tools.narrative_valuation import read_json
-            from tools.research_budget import reconcile
-            _, result, review, hashes = loaded(args.report_id, args.base)
-            output = reconcile(read_json(args.budget), result, review, hashes[args.base+'-request'])
+            output = budget_review(args.report_id, args.base, read_json(args.budget), draft=args.draft)
         elif args.candidate:
             from tools.story_revision import candidate
             output = candidate(args.report_id, args.candidate, args.base, args.filing_id)
