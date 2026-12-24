@@ -95,13 +95,13 @@ workspace/research/<id>/
 
 [首次覆盖](../../skills/alphalake-valuation/assets/report-template.md)先解释公司如何赚钱、竞争与投入怎样影响前景，再给出条件价值、关键反证和改判依据。按[原图及附注](../../skills/alphalake-valuation/references/research-and-thesis.md#核读图表和附注)核实重要证据，按[经营研判](../../skills/alphalake-valuation/references/operating-analysis.md#交付前的读者验收)复核正文。批次逐家检查，单纯更新估值不新增首次覆盖数。
 
-正文只展开影响判断的假设，完整[年度条件与实际输入](../../skills/alphalake-valuation/references/assumptions.md#从主张落到实际年度输入)留在附件。[财报更新](../../skills/alphalake-valuation/assets/quarterly-update.md)说明新资料对原判断和实际输入的影响。只解释旧值时不重做报告。
+正文按首覆模板交付七张标准表，保留关键年份的现金流和从经营价值到每股值的调整。完整[年度条件与实际输入](../../skills/alphalake-valuation/references/assumptions.md#从主张落到实际年度输入)留在附件。[财报更新](../../skills/alphalake-valuation/assets/quarterly-update.md)列本期业绩对照、原判断复核，重算时另列估值变化。只解释旧值时不重做报告。
 
 研究制图使用可选`research`依赖中的Matplotlib，Linux须有中文字体；`tools.research_charts`生成PNG、精确数据、来源哈希及图注，拒绝覆盖已发布报告。支持趋势、横／纵柱、总值与调整分面的价值桥、带显式基准的敏感性点图及已有矩阵；统一报告版式，不用斜线纹理或倾斜小字。只展示给定数值、不选择参数或计算DCF。图表来源文件的哈希核对不能替代口径和经济解释审核。
 
 正文用`![中文图名](charts/revenue.png)`在相关分析处嵌图，每图写读图结论、期间、单位和来源。将PNG、`chart-data.json`、必要来源和可选画廊附文登记到同一`files`清单；PNG本来就在页面白名单，不新增前端、图片接口或报告数据库。既有报告只增加解释时另建版本并注明旧计算时点，不能冒称新重估。
 
-[图表](../../skills/alphalake-valuation/references/charts.md)按解释需要选择。正文保留关键数字。缺项不补零，不混画不同期间和角色，未计算的矩阵不插值。发布后核对真实页面的图像加载、来源链接和窄屏显示。
+在正文优先用[图表](../../skills/alphalake-valuation/references/charts.md)呈现经营变化和估值依据。精简重复说明，保留数据比较与关键图。整表不适用或无法制图时，说明原因及对判断的影响。缺项不补零，不混画不同期间和角色，未计算的矩阵不插值。发布后核对真实页面的图像加载、来源链接和窄屏显示。
 
 批量初次覆盖应先冻结证券名单和选择标准，再逐公司登记独立研究，最后由总览连接全部报告；数量按唯一证券计，修订前版不重复计。当前`tools.initial_coverage`编排已冻结研究材料的经营资料采集、标准事实核对、原有请求重放及报告交付，不提供新的预测参数选择器；模板与[批量研究边界](../../skills/alphalake-valuation/references/delivery-and-explanation.md#批量初次覆盖)一致。全量队列与测试串行置于独立1GiB服务，主库、网页财务快照与研究源版本分别留痕。新增公司经营汇编只作研究，不能自动进入财务事实／TTM或改写原生默认。
 

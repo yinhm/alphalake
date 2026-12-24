@@ -6,7 +6,7 @@
 
 五个 Skill 各自携带方法和模板，安装见[项目入口](../README.md)。取证、核算、批次检查及交付通过 `./alphalake` 的具名命令调用既有程序，保留参数、输出和退出码。`research doctor` 只检查环境与文件存在性，`base_ready` 表示 Python 版本、Pydantic 和命令文件齐备。仍须按任务检查可选包、快照与实际运行收据。
 
-单公司 [alphalake-valuation](../skills/alphalake-valuation/SKILL.md) 让读者判断生意质量、可信的经营前景和对应的每股价值。可只研究经营、解释旧结果，或交付[首次覆盖](../skills/alphalake-valuation/assets/report-template.md)与[季度更新](../skills/alphalake-valuation/assets/quarterly-update.md)。
+单公司 [alphalake-valuation](../skills/alphalake-valuation/SKILL.md) 让读者判断生意质量、可信的经营前景和对应的每股价值。可只研究经营、解释旧结果，或交付[首次覆盖](../skills/alphalake-valuation/assets/report-template.md)与[季度更新](../skills/alphalake-valuation/assets/quarterly-update.md)。首覆正文按七张标准表展示经营与估值，季报更新对照原判断，图表优先呈现关键变化，详见[交付规范](guides/research-delivery.md#完整公司研究与图表)。
 
 - 先[冻结共同事实](guides/research-delivery.md#原文定位与版本核对)，独立判断客户选择、利润归属和再投资前景。独立对照先保存两份全文再对读。
 - 用[年度条件](../skills/alphalake-valuation/references/assumptions.md)表达经营判断，核对现金、终值和每股结果。增长、利润和投入之间有重大分歧时，按需做[专项复核](../skills/alphalake-valuation/references/forecast-checks.md)。工具只核算条件差额，不能认定竞争优势创造了多少收益。
