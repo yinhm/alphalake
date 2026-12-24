@@ -48,6 +48,7 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
     out = sc.contrast('report', 'a', 'b')
     assert out['operating_bridge']['pv_effects']['terminal'] == pytest.approx(-2)
     assert out['investment_path']['base'][0]['net_research'] is None
+    assert out['joint_changes'] is None
     assert out['delta']['value_per_share'] == -2
     assert out['delta']['terminal_roic'] == pytest.approx(.01)
     assert out['inputs_changed'][0]['path'] == '/valuation_assumptions/rate'
@@ -61,6 +62,28 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
     cases['b']['reference_snapshot']['id'] = 'x'
     with pytest.raises(ValueError, match='参考版本'):
         sc.contrast('report', 'a', 'b')
+
+
+def test_joint_changes_show_implicit_budget_shift_and_keep_recovery_year():
+    def case(expenses):
+        return dict(inputs=dict(valuation_assumptions=dict(research_tax=dict(expenses=expenses))),
+                    dcf=dict(fcff_projections=[0, 0], research_amortization_projections=[5, 5]))
+
+    base, other = case([10, 10]), case([8, 10])
+    years = [dict(year=1, revenue=-20, adjusted_ebit=-6, cash_tax=-1, net_reinvestment=0, fcff=-5),
+             dict(year=2, revenue=0, adjusted_ebit=0, cash_tax=0, net_reinvestment=3, fcff=-3)]
+    first, second = sc.joint_changes(base, other, years)
+    assert first == dict(year=1, research_expense=-2, net_research=-2, expense_ebit=-4,
+                         other_net_cost=-14, net_other=2)
+    assert second['net_other'] == 3 and second['research_expense'] == 0
+    other['dcf']['research_amortization_projections'][1] = 4
+    assert sc.joint_changes(base, other, years)[1]['net_other'] == 2
+    with pytest.raises(ValueError, match='非研发投入'):
+        sc.joint_changes(base, other, [dict(years[0], fcff=0)])
+    with pytest.raises(ValueError, match='研发费用'):
+        sc.joint_changes(base, case([None, 0]), years)
+    other['inputs']['valuation_assumptions']['research_tax'] = None
+    assert sc.joint_changes(base, other, years) is None
 
 
 def test_operating_bridge_separates_sales_margin_tax_release_and_unmatched_years():

@@ -321,15 +321,27 @@ def check_peer(left, right):
     checked(basis(left) == basis(right), '同业财务来源、期间或调整口径不一致')
 
 
+def research_path(result):
+    policy = result['inputs']['valuation_assumptions'].get('research_tax')
+    if policy is None:
+        return None
+    dcf = result['dcf']
+    expenses, amortization = policy['expenses'], dcf['research_amortization_projections']
+    checked(len(expenses) == len(amortization) == len(dcf['fcff_projections']), '研发路径长度不符')
+    rows = []
+    for expense, amort in zip(expenses, amortization):
+        checked(number(expense) is not None and number(amort) is not None, '研发费用或摊销缺失')
+        rows.append((expense, expense - amort))
+    return rows
+
+
 def investment_path(result):
     """按实际预测年累计，对照收入放缓时仍保留的投入和现金。"""
     dcf = result['dcf']
-    policy = result['inputs']['valuation_assumptions'].get('research_tax')
+    research = research_path(result)
     amounts = dict(invested=0, released=0, net=0, fcff=0, research_expense=None,
                    net_research=None, net_other=None)
-    if policy is not None:
-        expenses, amortization = policy['expenses'], dcf['research_amortization_projections']
-        checked(len(expenses) == len(amortization) == len(dcf['fcff_projections']), '研发路径长度不符')
+    if research is not None:
         amounts.update(research_expense=0, net_research=0)
     path = []
     for i, (sales, net, cash) in enumerate(zip(dcf['revenue_projections'], dcf['reinvestment_projections'],
@@ -339,13 +351,32 @@ def investment_path(result):
         amounts['released'] += max(-net, 0)
         amounts['net'] += net
         amounts['fcff'] += cash
-        if policy is not None:
-            expense = number(expenses[i])
+        if research is not None:
+            expense, net_rd = research[i]
             amounts['research_expense'] += expense
-            amounts['net_research'] += expense - number(amortization[i])
+            amounts['net_research'] += net_rd
             amounts['net_other'] = amounts['net'] - amounts['net_research']
         path.append(dict(year=i+1, revenue=number(sales), **amounts))
     return path
+
+
+def joint_changes(base, other, years):
+    """按共同年份核算销售、费用和资本的联动。净研发在利润和净投入中抵消。"""
+    left, right = research_path(base), research_path(other)
+    if left is None or right is None:
+        return None
+    rows = []
+    for i, y in enumerate(years):
+        expense = right[i][0] - left[i][0]
+        research = right[i][1] - left[i][1]
+        profit = y['adjusted_ebit'] - research
+        other_cost = y['revenue'] - profit - expense
+        other_net = y['net_reinvestment'] - research
+        cash = y['revenue'] - other_cost - expense - y['cash_tax'] - other_net
+        checked(math.isclose(cash, y['fcff'], abs_tol=1e-7), '收入、费用、税及非研发投入未衔接')
+        rows.append(dict(year=y['year'], research_expense=expense, net_research=research,
+                         expense_ebit=profit, other_net_cost=other_cost, net_other=other_net))
+    return rows
 
 
 def operating_bridge(base, other):
@@ -418,11 +449,14 @@ def contrast(report_id, base, other):
     for key, x in left.items():
         x, y = number(x), number(right[key])
         delta[key] = None if x is None or y is None else y - x
+    bridge = operating_bridge(a['dcf'], b['dcf'])
     return dict(report=report_id, ticker=report.tickers[0], period=report.financial_period.isoformat(),
                 limitations=report.limitations, sha256={**ah, **bh}, base=base, other=other,
                 units='百万元人民币，增长与回报率为小数，每股值为元',
-                boundary='对照减基准。仅比较保存结果，含联动，未核定单因素、报价可比性或预测有效性。',
-                operating_bridge=operating_bridge(a['dcf'], b['dcf']),
+                boundary='对照减基准。仅比较保存结果，含联动，未核定单因素、报价可比性或预测有效性。'
+                         'joint_changes为当年差额，双方均可拆研发时才列。other_net_cost含其他收益，'
+                         'net_other含经营占款，二者都是倒推残差，不能认定实际可节省。',
+                operating_bridge=bridge, joint_changes=joint_changes(a, b, bridge['years']),
                 investment_path=dict(base=investment_path(a), other=investment_path(b),
                                      basis='收入为当年，其余为从首年累计的未折现金额。净投入含净研发，其他为残差。'),
                 inputs_changed=diff, base_values=left, other_values=right, delta=delta)
