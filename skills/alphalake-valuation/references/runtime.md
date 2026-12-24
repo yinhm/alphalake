@@ -10,7 +10,7 @@
 
 ## 原文与前版
 
-`TICKER` 取完整证券 ID，如 `SHSE:688018`。首次研究先做以下两项，避免旧目标价影响经营判断。
+`TICKER` 取完整证券 ID，如 `SHSE:688018`。正式研究写作前冻结事实。干净首覆不查旧值，更新则先锁定前版。
 
 ```bash
 ./alphalake research report freeze "$TICKER"
@@ -41,13 +41,13 @@ pdftotext -layout -f "$N" -l "$N" "$PDF" -
 | 从SQLite准备原生条件、完整显式请求交付 | `./alphalake valuation run --prepare-inputs --ticker …`，可加已确认`--overrides`；已有请求用互斥的`--explicit-input`。 |
 | 主张／证据到年度故事 | `./alphalake valuation story prepare/run/verify/compare`；prepare需同版`alphalake-native-coverage-v1`收据。 |
 | 既有专项／行业政策 | `./alphalake valuation policy`，消费BatchPolicy；检查`alphalake-company-valuation-v1`及selection，不从候选自行选价。 |
-| 最新业绩同比拆解 | `./alphalake research evidence SZSE:300866`，用实际证券替换示例。可用重复的 `--peer 证券ID` 做[同业检验](operating-analysis.md#同业检验)。用 `--report-id` 检查利润率靠什么兑现、现金最紧在哪一年，见[原模型利润率与投入](assumptions.md#检验利润率需要什么经营变化)。先看[单季与累计底稿](operating-analysis.md#单季与累计底稿)，再核对改变判断的差额。 |
+| 最新业绩同比拆解 | `./alphalake research evidence SZSE:300866`，用实际证券替换示例。可用重复的 `--peer 证券ID` 做[同业检验](operating-analysis.md#同业检验)。用 `--report-id` 检查利润率靠什么兑现、现金最紧在哪一年，见[原模型利润率与投入](forecast-checks.md#检验利润率需要什么经营变化)。先看[单季与累计底稿](operating-analysis.md#单季与累计底稿)，再核对改变判断的差额。 |
 | 标准经营依据与经济审阅 | `./alphalake research facts`、`./alphalake valuation review`；来源金额元与估值百万元分开。 |
 | 研究图表 | `./alphalake research charts --input … --output …`，仅绘制已核对数据和现有引擎输出，写新研究目录；不改事实、参数或页面。[图表输入与交付](charts.md) |
 | 经营证据与预测约束 | `./alphalake research constraints`；保留公司分母，核对单位／期间、分部增长贡献及显式条件；区分历史归因、条件关系和未建立，半年结构不套入TTM。 |
 | [历史盈利与同业差距](competitive-advantage.md#核实盈利水平能否持续) | `./alphalake research contrast 报告ID --history`，可追加多个 `--peer 同业报告ID`。区分完整财年、TTM 和预测要求，核对[同年盈利与期初资本](competitive-advantage.md#用同一年的利润和资本检验)。 |
 | 竞争优势与资本回报 | `./alphalake research contrast 报告ID --returns --base main`，核对[年度整体回报与稳态新增回报](competitive-advantage.md#复核模型实际保留的优势)，对照[存量与新增投资的终值贡献](competitive-advantage.md#终值保留了多少既有利润)，用 [excess_pv](competitive-advantage.md#哪些价值需要更久的证据)拆出更远期的存量收益，按[回报差变动](competitive-advantage.md#从模型反查经营证据)反查利润、资本周转与折现率。 |
-| [从产能到年度预算](assumptions.md#从产能到年度预算) | `./alphalake research contrast 报告ID --budget 底稿.json`，核对逐年现金用途、缺项与原条件差额 |
+| [从产能到年度预算](forecast-checks.md#从产能到年度预算) | `./alphalake research contrast 报告ID --budget 底稿.json`，核对逐年现金用途、缺项与原条件差额 |
 | 同稿经营与风险对照 | `./alphalake research contrast 报告ID 对照前缀 --base main`，核对[经营判断与每股差额](delivery-and-explanation.md#经营判断与每股差额)，区分已测试和遗漏的风险。 |
 | 运行发现／旧政策运行比较 | `./alphalake valuation history`、`./alphalake valuation compare`；故事与具名交付ID另有命名空间。[更新与比较](updates-and-comparison.md) |
 | 已有跨公司／周期／资本效率条件 | 仅复核实际给定的情景、周期正常化与投入条件，保留全部拒绝与条件 |
@@ -76,6 +76,6 @@ pdftotext -layout -f "$N" -l "$N" "$PDF" -
 
 ## 单股交付
 
-登记前按[成稿复核](editorial-review.md)检查原文与图表。登记用 `./alphalake research report publish "$REPORT_DIR" --metadata "$META"`，随后用 `./alphalake research report validate "$REPORT_DIR"` 核对登记和附件。元数据用 `alphalake-research-v1`，id 与目录名一致，kind 为 initial_coverage 或 research_note，含 title、summary、status、tickers、research_date、financial_period、information_as_of、share_date、run_ids、limitations，修订加 previous_id。files 各项含唯一 id、label 与 workspace 相对 path，正文用 report，登记器核对并补文件哈希。网页复查实际报告链接，失败保留断点。
+正式交付前按[成稿复核](editorial-review.md)检查原文与图表。每版使用新 ID，保留前版，研究目录和附件不提交 Git。登记用 `./alphalake research report publish "$REPORT_DIR" --metadata "$META"`，随后用 `./alphalake research report validate "$REPORT_DIR"` 核对登记和附件。元数据用 `alphalake-research-v1`，id 与目录名一致，kind 为 initial_coverage 或 research_note，含 title、summary、status、tickers、research_date、financial_period、information_as_of、share_date、run_ids、limitations，修订加 previous_id。files 各项含唯一 id、label 与 workspace 相对 path，正文用 report，登记器核对并补文件哈希。在桌面和窄屏复查实际报告、图表和附件链接，失败保留断点。
 
-固定池单股交付中，拟替代当前选股行且已通过修订复核的计算版本注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。已有三期原文研究时关联登记 ID 和哈希。确需以未计算状态替换当前行时按契约注册 `screen-pending`。仅供对照的报告不注册这两项声明。单股登记不自动切换选股结果。批次内交由协调者统一核验和生成索引。
+固定池单股交付中，拟替代当前选股行且已通过[两版重放和修订复核](updates-and-comparison.md#替换前的核对)的计算版本注册 `screen-story`，明确故事主条件或仅诊断，绑定年度请求、结果、复核和运行收据。已有三期原文研究时关联登记 ID 和哈希。确需以未计算状态替换当前行时按契约注册 `screen-pending`。仅供对照的报告不注册这两项声明。单股登记不自动切换选股结果。批次内交由协调者统一核验和生成索引。
