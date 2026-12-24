@@ -26,10 +26,21 @@ def capital_test(capital, sales, nopat, roic, rate, prior):
     """按利润率、周转、资本成本的顺序核对整体回报差，不作竞争归因。"""
     checked((capital is not None and capital > 0) == (roic is not None), '期初资本与回报可用性不符')
     margin = nopat / sales if sales is not None and sales > 0 else None
-    turnover = profit = change = None
+    turnover = profit = change = profit_change = None
     if roic is not None:
         checked(math.isclose(nopat / capital, roic, abs_tol=1e-10), '期初资本与账面回报不符')
         profit = nopat - rate * capital
+        if prior and prior['economic_profit'] is not None:
+            # 本期费率作用于资本净变化，原资本的费率变化另列。净收回保留负号。
+            added = capital - prior['opening_capital']
+            earnings = nopat - prior['nopat']
+            charge = rate * added
+            rate_effect = (prior['effective_discount_rate'] - rate) * prior['opening_capital']
+            delta = profit - prior['economic_profit']
+            checked(math.isclose(earnings - charge + rate_effect, delta, abs_tol=1e-8),
+                    '经济利润变动与资本占用费未衔接')
+            profit_change = dict(capital_change=added, nopat_change=earnings, capital_charge=charge,
+                                 after_capital_charge=earnings-charge, rate_effect=rate_effect, change=delta)
         if margin is not None:
             turnover = sales / capital
             if prior and prior['turnover'] is not None:
@@ -38,8 +49,8 @@ def capital_test(capital, sales, nopat, roic, rate, prior):
                               discount_rate=prior['effective_discount_rate'] - rate)
                 checked(math.isclose(sum(change.values()), roic - rate - prior['book_spread'],
                                      abs_tol=1e-10), '回报差变动未衔接')
-    return dict(opening_capital=capital, revenue=sales, nopat_margin=margin, turnover=turnover,
-                economic_profit=profit, spread_change=change)
+    return dict(opening_capital=capital, revenue=sales, nopat=nopat, nopat_margin=margin, turnover=turnover,
+                economic_profit=profit, economic_profit_change=profit_change, spread_change=change)
 
 
 def terminal_sources(dcf, capital, profit):
@@ -183,6 +194,7 @@ def return_path(result, review):
                 budget_bridge=budget_bridge(dcf, review, policy),
                 boundary='比率为小数，金额百万元。周转为倍数。预算释放正数表示少投，负数表示多投，按规范化稳态比较。非研发余额用途待核。'
                          '回报差变动按利润率、周转、折现率顺序分解，非因果或优势年限。'
+                         '经济利润变动按本期折现率计资本净变化的占用费，另列原资本的费率影响。余额无法区分存量提效与新增超额收益。'
                          '增量比率按资金对应期列示，非项目IRR。终值现值中存量含全部显式年投入，不作品牌归因。'
                          'excess_pv按年列显式经济利润现值，仅将存量等额项拆为随后同长区间和更远期，不代表优势期限。')
 

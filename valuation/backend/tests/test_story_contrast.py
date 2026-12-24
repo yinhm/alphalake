@@ -99,6 +99,22 @@ def test_excess_horizon_preserves_losses_and_separates_growth_and_tax():
         sc.excess_horizon(dcf, years, sources)
 
 
+def test_economic_profit_change_keeps_old_capital_repricing_separate():
+    first = sc.capital_test(100, 200, 20, .20, .10, None)
+    assert first['economic_profit_change'] is None
+    prior = dict(first, effective_discount_rate=.10, book_spread=.10)
+    # 资本成本下降时，经济利润可上升，即使利润增量未覆盖新增资本占用费。
+    point = sc.capital_test(125, 225, 21, 21/125, .08, prior)
+    assert point['economic_profit_change'] == pytest.approx(dict(
+        capital_change=25, nopat_change=1, capital_charge=2, after_capital_charge=-1,
+        rate_effect=2, change=1))
+    released = sc.capital_test(80, 0, 19, 19/80, .10, prior)
+    assert released['economic_profit_change']['capital_charge'] == pytest.approx(-2)
+    assert released['economic_profit_change']['change'] == pytest.approx(1)
+    with pytest.raises(ValueError, match='经济利润变动'):
+        sc.capital_test(100, 200, 20, .20, .10, dict(prior, nopat=21))
+
+
 def test_return_path_separates_book_and_marginal_returns():
     dcf = dict(discount_factors=[1/1.1, 1/1.1/1.08], implied_roic_projections=[None, .14],
                research_amortization_projections=[1, 1], ebit_projections=[-2, 2], cash_tax_projections=[0, .6],
@@ -131,6 +147,9 @@ def test_return_path_separates_book_and_marginal_returns():
     assert path['years'][1]['margin_parts'] == pytest.approx(dict(
         adjusted_ebit=.1, expense_ebit=.075, net_research=.025, cash_tax=.03))
     assert path['years'][1]['economic_profit'] == pytest.approx(.6)
+    assert path['years'][1]['economic_profit_change'] is None
+    assert path['terminal']['economic_profit_change']['capital_charge'] == pytest.approx(.4)
+    assert path['terminal']['economic_profit_change']['after_capital_charge'] == pytest.approx(0)
     assert path['terminal']['spread_change'] == pytest.approx(dict(margin=.06, turnover=-.08, discount_rate=0))
     assert path['terminal']['opening_capital'] == 15
     assert path['terminal']['expense_margins'] == pytest.approx(dict(
