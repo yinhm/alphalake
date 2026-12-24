@@ -336,6 +336,45 @@ def investment_path(result):
     return path
 
 
+def operating_bridge(base, other):
+    """对照减基准。只拆已计算的集团现金差，不认定项目带来的净增量。"""
+    def annual(dcf):
+        fields = ('revenue_projections', 'ebit_projections', 'cash_tax_projections', 'nopat_projections',
+                  'reinvestment_projections', 'fcff_projections', 'discount_factors')
+        rows = list(zip(*(dcf[k] for k in fields), strict=True))
+        for row in rows:
+            checked(all(number(x) is not None for x in row) and row[-1] > 0, '年度经营数据或折现因子缺失')
+            _, ebit, tax, profit, investment, cash, _ = row
+            checked(math.isclose(ebit-tax, profit, abs_tol=1e-8)
+                    and math.isclose(profit-investment, cash, abs_tol=1e-8), '利润、税与再投资未衔接')
+        checked(math.isclose(math.fsum(r[-2]*r[-1] for r in rows), dcf['pv_cash_flows_sum'],
+                             abs_tol=1e-8), '年度现金流现值未衔接')
+        return rows
+
+    a, b = annual(base), annual(other)
+    years = []
+    for i, (left, right) in enumerate(zip(a, b), 1):
+        sales, ebit, tax, profit, investment, cash, factor = left
+        ds, de, dt, dp, di, dc, df = (y-x for x, y in zip(left, right))
+        scale = ds * (ebit/sales) if sales > 0 and right[0] > 0 else None
+        years.append(dict(year=i, revenue=ds, adjusted_ebit=de, revenue_at_base_margin=scale,
+                          margin_effect=None if scale is None else de-scale,
+                          cash_tax=dt, nopat=dp, net_reinvestment=di, fcff=dc,
+                          cashflow_pv_effect=dc*factor, discount_pv_effect=right[-2]*df))
+    n = len(years)
+    unmatched = math.fsum(r[-2]*r[-1] for r in b[n:]) - math.fsum(r[-2]*r[-1] for r in a[n:])
+    terminal = other['pv_terminal_value'] - base['pv_terminal_value']
+    effects = dict(cashflow=math.fsum(y['cashflow_pv_effect'] for y in years),
+                   discount=math.fsum(y['discount_pv_effect'] for y in years),
+                   unmatched_years=unmatched, terminal=terminal)
+    actual = other['value_as_going_concern'] - base['value_as_going_concern']
+    checked(math.isclose(math.fsum(effects.values()), actual, abs_tol=1e-7), '经营价值变化未衔接')
+    return dict(years=years, pv_effects=effects,
+                basis='共同年份逐年差额。先按基准调整营业利润率算收入影响，再列利润率影响。'
+                      '现金流差按基准折现，折现差按对照现金流。期限不同的尾段和终值现值另列。'
+                      '此为条件差额，不能认定项目归因或新增回报。')
+
+
 def metrics(result):
     dcf = result['dcf']
     checked(math.isclose(dcf['pv_cash_flows_sum'] + dcf['pv_terminal_value'],
@@ -371,6 +410,7 @@ def contrast(report_id, base, other):
                 limitations=report.limitations, sha256={**ah, **bh}, base=base, other=other,
                 units='百万元人民币，增长与回报率为小数，每股值为元',
                 boundary='对照减基准。仅比较保存结果，含联动，未核定单因素、报价可比性或预测有效性。',
+                operating_bridge=operating_bridge(a['dcf'], b['dcf']),
                 investment_path=dict(base=investment_path(a), other=investment_path(b),
                                      basis='收入为当年，其余为从首年累计的未折现金额。净投入含净研发，其他为残差。'),
                 inputs_changed=diff, base_values=left, other_values=right, delta=delta)

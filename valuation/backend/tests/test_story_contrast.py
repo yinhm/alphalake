@@ -37,14 +37,16 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
         return dict(reference_snapshot=dict(id='r'), inputs=dict(prepared_ttm=dict(revenue=10),
                     valuation_assumptions=dict(rate=rate)), cost_of_capital=dict(wacc=rate),
                     final=dict(value_per_share=value), dcf=dict(revenue_projections=[10],
+                    ebit_projections=[3], cash_tax_projections=[1], discount_factors=[.9],
                     nopat_projections=[2], reinvestment_projections=[1], fcff_projections=[1],
                     terminal_growth=0, terminal_wacc=rate, terminal_roic=rate, terminal_nopat=2,
-                    terminal_reinvestment=0, terminal_fcff=2, pv_cash_flows_sum=1,
-                    pv_terminal_value=value-1, value_as_going_concern=value, value_of_equity=value))
+                    terminal_reinvestment=0, terminal_fcff=2, pv_cash_flows_sum=.9,
+                    pv_terminal_value=value-.9, value_as_going_concern=value, value_of_equity=value))
 
     cases = {'a': model(.08, 12), 'b': model(.09, 10)}
     monkeypatch.setattr(sc, 'scenario', lambda report, key: (cases[key], {}, {}))
     out = sc.contrast('report', 'a', 'b')
+    assert out['operating_bridge']['pv_effects']['terminal'] == pytest.approx(-2)
     assert out['investment_path']['base'][0]['net_research'] is None
     assert out['delta']['value_per_share'] == -2
     assert out['delta']['terminal_roic'] == pytest.approx(.01)
@@ -59,6 +61,27 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
     cases['b']['reference_snapshot']['id'] = 'x'
     with pytest.raises(ValueError, match='参考版本'):
         sc.contrast('report', 'a', 'b')
+
+
+def test_operating_bridge_separates_sales_margin_tax_release_and_unmatched_years():
+    a = dict(revenue_projections=[100], ebit_projections=[20], cash_tax_projections=[4],
+             nopat_projections=[16], reinvestment_projections=[5], fcff_projections=[11],
+             discount_factors=[.9], pv_cash_flows_sum=9.9, pv_terminal_value=50, value_as_going_concern=59.9)
+    b = dict(revenue_projections=[120, 140], ebit_projections=[18, 14], cash_tax_projections=[3, 2],
+             nopat_projections=[15, 12], reinvestment_projections=[-1, 2], fcff_projections=[16, 10],
+             discount_factors=[.8, .7], pv_cash_flows_sum=19.8, pv_terminal_value=40, value_as_going_concern=59.8)
+    result = sc.operating_bridge(a, b)
+    year, = result['years']
+    assert (year['revenue_at_base_margin'], year['margin_effect']) == (4, -6)
+    assert (year['cash_tax'], year['nopat'], year['net_reinvestment'], year['fcff']) == (-1, -1, -6, 5)
+    assert result['pv_effects'] == pytest.approx(dict(cashflow=4.5, discount=-1.6, unmatched_years=7, terminal=-10))
+    assert sc.operating_bridge(b, a)['pv_effects']['unmatched_years'] == -7
+    a['revenue_projections'] = [0]
+    assert sc.operating_bridge(a, b)['years'][0]['margin_effect'] is None
+    with pytest.raises(ValueError, match='利润'):
+        sc.operating_bridge(a, dict(b, cash_tax_projections=[4, 2]))
+    with pytest.raises(ValueError, match='现值'):
+        sc.operating_bridge(a, dict(b, discount_factors=[.81, .7]))
 
 
 def test_excess_horizon_preserves_losses_and_separates_growth_and_tax():
