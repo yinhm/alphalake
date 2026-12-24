@@ -47,7 +47,7 @@ pdftotext -layout -f "$N" -l "$N" "$PDF" -
 | 经营证据与预测约束 | `./alphalake research constraints`；保留公司分母，核对单位／期间、分部增长贡献及显式条件；区分历史归因、条件关系和未建立，半年结构不套入TTM。 |
 | [历史盈利与同业差距](competitive-advantage.md#核实盈利水平能否持续) | `./alphalake research contrast 报告ID --history`，可追加多个 `--peer 同业报告ID`。区分完整财年、TTM 和预测要求，核对[同年盈利与期初资本](competitive-advantage.md#用同一年的利润和资本检验)。 |
 | 竞争优势与资本回报 | `./alphalake research contrast 报告ID --returns --base main`，核对[年度整体回报与稳态新增回报](competitive-advantage.md#复核模型实际保留的优势)，对照[存量与新增投资的终值贡献](competitive-advantage.md#终值保留了多少既有利润)，用 [excess_pv](competitive-advantage.md#哪些价值需要更久的证据)拆出更远期的存量收益，按[回报差变动](competitive-advantage.md#从模型反查经营证据)反查利润、资本周转与折现率。 |
-| [从产能到年度预算](forecast-checks.md#从产能到年度预算) | `./alphalake research contrast 报告ID --budget 底稿.json`，核对逐年现金用途、缺项与原条件差额 |
+| [预算与经营资产](forecast-checks.md#从投入反查经营资产) | 登记前用 `./alphalake research contrast 模型目录 --draft --budget 底稿.json`，登记后用 `./alphalake research contrast 报告ID --budget 底稿.json`。同版文件的结果应一致 |
 | 同稿经营与风险对照 | `./alphalake research contrast 报告ID 对照前缀 --base main`，核对[经营判断与每股差额](delivery-and-explanation.md#经营判断与每股差额)，区分已测试和遗漏的风险。 |
 | 运行发现／旧政策运行比较 | `./alphalake valuation history`、`./alphalake valuation compare`；故事与具名交付ID另有命名空间。[更新与比较](updates-and-comparison.md) |
 | 已有跨公司／周期／资本效率条件 | 仅复核实际给定的情景、周期正常化与投入条件，保留全部拒绝与条件 |

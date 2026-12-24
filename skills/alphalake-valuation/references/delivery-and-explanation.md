@@ -36,7 +36,7 @@
 | --- | --- | --- |
 | 起点 | FY还是TTM，报表到经济EBIT如何调整，研发与税是什么口径 | `inputs`、`ltm_financials`、`adjusted`及prepared证据 |
 | 预测 | 收入、调整利润率、经济利润、税／NOPAT如何走；研发金额／费用率是否同标签一致 | `cashflow`、`dcf`及`./alphalake valuation review`逐年`forecast` |
-| 投入 | 增长需要多少总净再投资，多少研发，是否隐含释放 | `reinvestment`、`capital`、`economic_checks.capital_release`；不再加一次非研发额 |
+| 投入 | 增长需要多少总净再投资、多少研发，期末形成多少资产 | 用 `forecast` 核对[余额、购建与更新](forecast-checks.md#从投入反查经营资产)，按实际付款年检查释放，研发只扣一次 |
 | 现金 | NOPAT到FCFF为何变化，是否靠短期释放支撑 | 年度NOPAT、再投资、FCFF与折现；不由Skill重算DCF |
 | 终值 | g、税、回报、再投资、风险怎样进入稳态；末年转折及占比 | `dcf`、`terminal`、`terminal_transition`；显式研发再读`terminal.research_capital` |
 | 股权 | 加减哪些资产／索偿，股数和转股权利如何影响每股值 | `dcf`、`final`及`convertible_claim`；按科目、日期和实际取值核对，金额相近的应付股利与借款不可互认或重扣 |
