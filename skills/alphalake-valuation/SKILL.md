@@ -28,7 +28,7 @@ description: 为沪深非金融企业做商业研究（business-research）与�
 ## 2. 从增量判断竞争优势能否延续
 
 - 先查[经营日历](references/operating-analysis.md#经营日历与可比窗口)。按[同口径增量](references/operating-analysis.md#把经营分歧落到可以核对的增量)解释最新实际业绩，复核[扣除最大贡献后剩多少](references/operating-analysis.md#扣除最大贡献后剩多少)，追到费用和现金。核对研发、营运资本、建设投入与融资能力。单季错位不能直接外推年度增长。
-- 查[客户真实重选及反证](references/competitive-proof.md#先找能区分两种解释的事实)，查清[谁能在何时改写分配](references/competitive-advantage.md#谁能在何时改写分配)，区分交付、重定价、为留住业务再次投入的时间。追一笔[相同用途的投资](references/business.md#核对一笔过去的投资)，据其兑现判断下一笔能复制多少。
+- 查[客户真实重选及反证](references/competitive-proof.md#先找能区分两种解释的事实)，查清[谁能在何时改写分配](references/competitive-advantage.md#谁能在何时改写分配)，区分交付、重定价、为留住业务再次投入的时间。追一笔[相同用途的投资](references/business.md#核对一笔过去的投资)，用[投与不投的差额](references/business.md#投与不投的差额)核实下一笔钱能新增或保住多少经营收益。
 - **先写完经营判断，再定年度条件。** 按[从生意到预测](references/business.md#从生意到预测)明确最有把握的判断、最可能推翻它的事实和还不能计入的好处。即使无法计算，也把已有经营研究交给读者。
 
 ## 3. 写明预测要求，再看模型给出多少价值
