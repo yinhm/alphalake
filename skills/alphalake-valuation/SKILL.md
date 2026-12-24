@@ -34,7 +34,7 @@ description: 为沪深非金融企业做商业研究（business-research）与�
 ## 3. 写明预测要求，再看模型给出多少价值
 
 1. 更新或常规重写有前版先做[修订复核](references/updates-and-comparison.md#修订复核)，交代继承、改判或失效的依据。干净首覆按[对读约定](references/editorial-review.md#两份独立首覆的对读)隔离旧稿，若要替换正式版本，再单独复核。沿[上行证据和持续期](references/assumptions.md#经营上行与持续期)比较下行解释，逐家公司写出首年增量、过渡期和稳态。能核实价格、销量就把预测折成须多卖多少，与历史及产能对照。
-2. 按可单独推翻的主张分列[年份和参数](references/assumptions.md#从主张落到实际年度输入)，检验[远期扩张要付出的代价](references/assumptions.md#远期增长的代价)，给出[本公司失败情景](references/assumptions.md#公司经营压力)，[跨期核对](references/assumptions.md#跨期一致性复核)资金、研发、税务和终值。计算前保存原稿、完整条件及选择理由。保留用户显式输入和真实零值，区分事实、代理、研究判断与初值。
+2. 按可单独推翻的主张分列[年份和参数](references/assumptions.md#从主张落到实际年度输入)，检验[远期扩张要付出的代价](references/assumptions.md#远期增长的代价)，沿[同一经营变化](references/assumptions.md#让增长利润和投入服从同一件事)联查销量、售价、成本和付款，给出[本公司失败情景](references/assumptions.md#公司经营压力)，[跨期核对](references/assumptions.md#跨期一致性复核)资金、研发、税务和终值。计算前保存原稿、完整条件及选择理由。保留用户显式输入和真实零值，区分事实、代理、研究判断与初值。
 3. 按[执行与读取](references/delivery-and-explanation.md#执行与读取)调用冻结引擎，保存请求、响应、运行 ID 和复核。追踪现金低点、超额回报、终值和权益桥。先[分开存量提效与新增投资](references/competitive-advantage.md#分开存量提效与新增投资)，把[远期多赚与少投](references/competitive-advantage.md#复核远期现金来源)、[主稿与下行共同依赖的利润](references/competitive-advantage.md#终值保留了多少既有利润)及证据缺口写入结论。异常先查输入，严禁按股价选条件。条件可算而依据不足时列为诊断，缺输入写明具体原因，不能补零或换成默认估值。
 
 ## 4. 交付可读、可复验的研究
