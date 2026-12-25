@@ -95,6 +95,8 @@ def revision(base, before, after, filing):
 
 
 def candidate(base, directory, prefix, filing=None):
+    from tools.story_contrast import terminal_drivers
+
     report = read_report(base)
     checked(len(report.tickers) == 1, '需要单公司基准')
     files = {key: prefix+'-'+key for key in ('request', 'result', 'review')}
@@ -104,6 +106,8 @@ def candidate(base, directory, prefix, filing=None):
         filing = registered_json(report, 'screen-story')[0].get('filing_id')
     checked(filing, '请使用 --filing-id 指定候选原文登记')
     output, _ = revision(base, before, after, filing)
+    # 附加只读解释，不改变正式修订所绑定的比较摘要。
+    output['terminal_drivers'] = terminal_drivers(before[0], after[0])
     output['previous_packet_sha256'] = previous_snapshot(report)
     return output
 

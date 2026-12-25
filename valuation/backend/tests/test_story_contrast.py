@@ -93,6 +93,8 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
     monkeypatch.setattr(sc, 'scenario', lambda report, key: (cases[key], {}, {}))
     out = sc.contrast('report', 'a', 'b')
     assert out['operating_bridge']['pv_effects']['terminal'] == pytest.approx(-2)
+    assert sum(out['terminal_drivers']['pv_effects'].values()) == pytest.approx(-2)
+    assert out['terminal_drivers']['adjusted_margin_split'] is None
     assert out['investment_path']['base'][0]['net_research'] is None
     assert out['joint_changes'] is None
     assert out['delta']['value_per_share'] == -2
@@ -135,6 +137,45 @@ def test_terminal_gap_separates_operating_scale_repricing_and_discount():
     for field in ['terminal_revenue', 'terminal_tax_transition_value', 'pv_terminal_value']:
         with pytest.raises(ValueError, match='终值现值'):
             sc.terminal_bridge(a, {**b, field: b[field]+1})
+
+
+def test_terminal_drivers_separate_first_growth_and_reverse_without_order_bias():
+    def scenario(last, growth, margin, tax, cost, ret, factor, transition, expense):
+        sales = last * (1 + growth)
+        earnings = sales * (margin - tax)
+        pv = factor * (earnings * (1 - growth/ret) / (cost-growth) + transition)
+        policy = dict(terminal_expense=5, terminal_deduction=6)
+        return dict(inputs=dict(valuation_assumptions=dict(research_tax=policy)), dcf=dict(
+            discount_factors=[factor], revenue_projections=[last], terminal_revenue=sales,
+            terminal_growth=growth, terminal_wacc=cost, terminal_roic=ret, terminal_margin=margin,
+            terminal_nopat=earnings, terminal_cash_tax=sales*tax, terminal_tax_transition_value=transition,
+            terminal_first_year_tax_base=sales*expense-2, terminal_tax_base=sales*expense-1,
+            pv_terminal_value=pv))
+
+    a = scenario(100, 0, .2, .05, .1, .1, .8, 0, .18)
+    b = scenario(100, .02, .2, .05, .1, .1, .8, 0, .18)
+    move = sc.terminal_drivers(a, b)['pv_effects']
+    assert move['first_growth'] == pytest.approx(2.4)
+    assert move['growth_excess'] == 0
+    assert sum(move.values()) == pytest.approx(2.4)
+    c = scenario(80, .03, .18, .04, .09, .06, .75, 1, .19)
+    change = sc.terminal_drivers(a, c)
+    terms = change['pv_effects']
+    assert terms['growth_excess'] < 0 and terms['adjusted_margin'] < 0
+    assert terms['tax_transition'] == .75
+    split = change['adjusted_margin_split']
+    assert split['expense_margin'] > 0 and sum(split.values()) == pytest.approx(terms['adjusted_margin'])
+    assert sc.terminal_drivers(c, a)['pv_effects'] == pytest.approx({k: -v for k, v in terms.items()})
+    c['dcf']['terminal_roic'] = None
+    with pytest.raises(ValueError, match='终值驱动'):
+        sc.terminal_drivers(a, c)
+    assert sc.terminal_drivers(a, scenario(0, 0, .2, .05, .1, .1, .8, 0, .18)) is None
+    assert sc.terminal_drivers(a, scenario(100, -.01, .2, .05, 0, .1, .8, 0, .18)) is None
+    c['dcf']['terminal_roic'] = .09
+    with pytest.raises(ValueError, match='终值驱动'):
+        sc.terminal_drivers(a, c)
+    c['dcf']['discount_factors'].append(.7)
+    assert sc.terminal_drivers(a, c) is None
 
 
 def test_contrast_cli_accepts_draft_options_in_either_order():

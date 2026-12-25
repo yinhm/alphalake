@@ -53,6 +53,10 @@ def capital_test(capital, sales, nopat, roic, rate, prior):
                 economic_profit=profit, economic_profit_change=profit_change, spread_change=change)
 
 
+def growth_premium(nopat, growth, roic, rate):
+    return nopat * growth * (roic - rate) / (roic * rate * (rate - growth))
+
+
 def terminal_sources(dcf, capital, profit):
     """将原终值现值拆为期末资本、存量经济利润、新投资净现值与过渡项。"""
     rate, growth, roic, nopat, transition, value = (number(dcf['terminal_' + k]) for k in (
@@ -63,7 +67,7 @@ def terminal_sources(dcf, capital, profit):
     if profit is None or rate <= 0:
         return None
     parts = dict(capital=capital * factor, existing_excess=profit / rate * factor,
-                 growth_excess=nopat * growth * (roic - rate) / (roic * rate * (rate - growth)) * factor,
+                 growth_excess=growth_premium(nopat, growth, roic, rate) * factor,
                  tax_transition=transition * factor)
     checked(math.isclose(math.fsum(parts.values()), value * factor, abs_tol=1e-7)
             and math.isclose(value * factor, number(dcf['pv_terminal_value']), abs_tol=1e-7),
@@ -548,6 +552,64 @@ def terminal_bridge(base, other):
                 '再换资本化倍数 1/(WACC-g)、税务过渡、显式期累计折现。各项有联动，不作单因素归因。')
 
 
+def terminal_drivers(base, other):
+    """把正常 NOPAT / WACC 与增长溢价分开。乘积差逐层用两端均值分摊交互项。"""
+    if len(base['dcf']['discount_factors']) != len(other['dcf']['discount_factors']):
+        return None
+
+    def parts(result):
+        d = result['dcf']
+        sales, g, r, ret, margin, tax, nopat, transition = (
+            number(d['terminal_' + k]) for k in ('revenue', 'growth', 'wacc', 'roic', 'margin',
+                                                 'cash_tax', 'nopat', 'tax_transition_value'))
+        factor = number(d['discount_factors'][-1])
+        last = number(d['revenue_projections'][-1])
+        checked(None not in (sales, g, r, ret, margin, tax, nopat, transition, factor, last)
+                and r > g > -1 and ret > 0 and factor > 0, '终值驱动参数无效')
+        if r <= 0 or sales <= 0 or last <= 0:
+            return None
+        premium = growth_premium(nopat, g, ret, r) * factor
+        checked(math.isclose(last * (1 + g), sales, abs_tol=1e-8)
+                and math.isclose(sales * margin - tax, nopat, abs_tol=1e-8)
+                and math.isclose((nopat/r + transition)*factor + premium, number(d['pv_terminal_value']),
+                                 abs_tol=1e-7), '终值驱动与现值未衔接')
+        policy = result['inputs']['valuation_assumptions'].get('research_tax')
+        expense = terminal_expense_margins(d, policy, None)
+        return dict(last=last, sales=sales, growth=g, adjusted=margin, tax=tax/sales,
+                    expense=expense['normalized'] if expense else None, earnings=nopat,
+                    rate_multiple=1/r, factor=factor, growth_excess=premium, transition=transition*factor)
+
+    a, b = parts(base), parts(other)
+    if a is None or b is None:
+        return None
+
+    def diff(key):
+        return b[key] - a[key]
+
+    def mean(key):
+        return (a[key] + b[key]) / 2
+
+    # Δ(XY) = ΔX × 均值(Y) + 均值(X) × ΔY，依次拆 N × (D/r)、收入 × 税后利润率、末年收入 × (1+g)。
+    scale = (a['factor']*a['rate_multiple'] + b['factor']*b['rate_multiple']) / 2
+    per_sale = (mean('adjusted') - mean('tax')) * scale
+    effects = dict(last_revenue=diff('last')*(1+mean('growth'))*per_sale,
+                   first_growth=mean('last')*diff('growth')*per_sale,
+                   adjusted_margin=mean('sales')*diff('adjusted')*scale,
+                   cash_tax_margin=-mean('sales')*diff('tax')*scale,
+                   wacc=mean('earnings')*mean('factor')*diff('rate_multiple'),
+                   discount=mean('earnings')*mean('rate_multiple')*diff('factor'),
+                   growth_excess=diff('growth_excess'), tax_transition=diff('transition'))
+    delta = other['dcf']['pv_terminal_value'] - base['dcf']['pv_terminal_value']
+    checked(math.isclose(math.fsum(effects.values()), delta, abs_tol=1e-7), '终值驱动差额未衔接')
+    split = None
+    if a['expense'] is not None and b['expense'] is not None:
+        expense = mean('sales') * diff('expense') * scale
+        split = dict(expense_margin=expense, net_research_margin=effects['adjusted_margin']-expense)
+    return dict(pv_effects=effects, adjusted_margin_split=split,
+                basis='对照减基准，百万元。按两端均值分摊乘积差。首步增长与新增投资溢价分列。'
+                      '研发拆分仅解释调整利润率，缺显式路径留空。各项联动，不能当作因果或重复加总。')
+
+
 def metrics(result):
     dcf = result['dcf']
     checked(math.isclose(dcf['pv_cash_flows_sum'] + dcf['pv_terminal_value'],
@@ -596,6 +658,7 @@ def contrast(report_id, base, other, *, draft=False):
                          'joint_changes为当年差额，双方均可拆研发时才列。other_net_cost含其他收益，'
                          'net_other含经营占款，二者都是倒推残差，不能认定实际可节省。',
                 operating_bridge=bridge, terminal_bridge=terminal_bridge(a['dcf'], b['dcf']),
+                terminal_drivers=terminal_drivers(a, b),
                 joint_changes=joint_changes(a, b, bridge['years']),
                 investment_path=dict(base=investment_path(a), other=investment_path(b),
                                      basis='收入为当年，其余为从首年累计的未折现金额。净投入含净研发，其他为残差。'),
