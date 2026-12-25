@@ -172,6 +172,8 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.initial_coverage catal
 
 执行 `./alphalake research contrast "$MODEL_DIR" --draft "$OTHER_PREFIX" --base main`，对同一目录两套完整的请求、结果和复核文件重放核对，检查与冻结收据一致。登记后改用 `./alphalake research contrast "$REPORT_ID" "$OTHER_PREFIX" --base main`，只读同一报告的已登记附件。用[现金流与终值差额](../../skills/alphalake-valuation/references/delivery-and-explanation.md#经营判断与每股差额)核对延期订单是否补回、资金是否回收、哪些分歧进入稳态。对照不替换主值，不按金额大小选情景。
 
+同期限两案和下述替换候选均附只读 `terminal_drivers`，按两端均值分摊终值现值变化。与逐项替换的 `terminal_bridge` 择一解释，不改变修订收据 `binding`。以百万元列示，分开末年收入和进入稳态的第一步增长。新增投资恰好赚回资本成本时仍查存量超额收益。两版股数不同沿用各自每股桥。
+
 ## 替换正式估值
 
 初次独立稿交付完再对照。已有故事被新报告替换时，使用 Screen 指向的模型报告为基准。先冻结本期事实，核对主条件目录的 `main-request.json`、`main-result.json`、`main-review.json`。原文换期或前版无明确原文登记时指定本期 `--filing-id`。
