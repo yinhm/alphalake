@@ -8,7 +8,7 @@
 
 单公司 [alphalake-valuation](../skills/alphalake-valuation/SKILL.md) 让读者判断生意质量、可信的经营前景和对应的每股价值。可只研究经营、解释旧结果，或交付[首次覆盖](../skills/alphalake-valuation/assets/report-template.md)与[季度更新](../skills/alphalake-valuation/assets/quarterly-update.md)。首覆正文按七张标准表展示经营与估值，季报更新对照原判断，图表优先呈现关键变化，详见[交付规范](guides/research-delivery.md#完整公司研究与图表)。
 
-- 先[冻结共同事实](guides/research-delivery.md#原文定位与版本核对)，独立判断客户选择、利润归属和再投资前景。独立对照先保存两份全文再对读。
+- 先[冻结共同事实](guides/research-delivery.md#原文定位与版本核对)，作者用能区分竞争性解释的证据[形成独立判断](../skills/alphalake-valuation/references/business.md#形成独立判断)。独立对照先保存两份全文再对读。更新时分别核对结果是否兑现、原来的解释是否成立。
 - 用[年度条件](../skills/alphalake-valuation/references/assumptions.md)表达经营判断，核对现金、终值和每股结果。首覆说明[经营证据能解释多少预测变化](../skills/alphalake-valuation/references/operating-analysis.md#把经营分歧落到可以核对的增量)，标出仍需成立的假设。若判断依赖少投或回款，登记前后均可用 `research contrast --budget` [复核经营资产](../skills/alphalake-valuation/references/forecast-checks.md#从投入反查经营资产)。工具不能认定维持性支出或自动采纳新预测。
 - 依据[后续披露](guides/research-feedback.md#正式披露跟踪)复核原判断和观察清单。替换正式估值前[重放两套输入并核对证据](guides/research-delivery.md#替换正式估值)。[选股页](valuation/valuation-results-page-spec.md)区分原文研究、已计算、故事主值与可比较价差，保留未计算公司的研究链接。
 
