@@ -602,7 +602,7 @@ def parser_for_contrast():
     mode.add_argument('--returns', action='store_true', help='只核对基准的年度及稳态资本回报')
     mode.add_argument('--history', action='store_true', help='近五个完整财年的盈利、资本及预测要求核对')
     mode.add_argument('--budget', type=Path, help='对照逐年净投入核对经营占款、购建与更新')
-    parser.add_argument('--draft', action='store_true', help='按模型目录重放初稿，用于 --budget 或 --returns')
+    parser.add_argument('--draft', action='store_true', help='从模型目录重放两套初稿，或配合 --budget、--returns 复核单套初稿')
     mode.add_argument('--candidate', type=Path, help='以候选主条件目录对照已登记基准，输出修订依据所需的绑定')
     parser.add_argument('--filing-id', help='候选财报定位登记，默认沿用基准的原文登记')
     parser.add_argument('--peer', action='append', default=[], help='同业单股报告ID，仅历史核对，可重复')
