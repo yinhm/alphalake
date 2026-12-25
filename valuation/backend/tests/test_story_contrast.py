@@ -83,6 +83,8 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
                     ebit_projections=[3], cash_tax_projections=[1], discount_factors=[.9],
                     nopat_projections=[2], reinvestment_projections=[1], fcff_projections=[1],
                     terminal_growth=0, terminal_margin=.3, terminal_wacc=rate, terminal_roic=rate,
+                    terminal_revenue=10, terminal_cash_tax=1, terminal_value_firm=(value-.9)/.9,
+                    terminal_tax_transition_value=(value-.9)/.9-2/rate,
                     implied_roic_terminal=.2, terminal_nopat=2,
                     terminal_reinvestment=0, terminal_fcff=2, pv_cash_flows_sum=.9,
                     pv_terminal_value=value-.9, value_as_going_concern=value, value_of_equity=value))
@@ -97,7 +99,7 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
     assert out['delta']['terminal_roic'] == pytest.approx(.01)
     assert out['delta']['terminal_margin'] == 0 and out['base_values']['terminal_margin'] == .3
     assert out['delta']['implied_roic_terminal'] == 0
-    cases['b']['dcf'].update(terminal_margin=.27, implied_roic_terminal=None)
+    cases['b']['dcf'].update(terminal_margin=.27, terminal_cash_tax=.7, implied_roic_terminal=None)
     diff = sc.contrast('report', 'a', 'b')['delta']
     assert diff['terminal_margin'] == pytest.approx(-.03) and diff['implied_roic_terminal'] is None
     assert out['inputs_changed'][0]['path'] == '/valuation_assumptions/rate'
@@ -111,6 +113,57 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
     cases['b']['reference_snapshot']['id'] = 'x'
     with pytest.raises(ValueError, match='参考版本'):
         sc.contrast('report', 'a', 'b')
+
+
+def test_terminal_gap_separates_operating_scale_repricing_and_discount():
+    a = dict(revenue_projections=[100], terminal_revenue=100, terminal_growth=0, terminal_margin=.2,
+             terminal_cash_tax=4, terminal_reinvestment=0, terminal_fcff=16, terminal_wacc=.1,
+             terminal_tax_transition_value=1, terminal_value_firm=161, pv_terminal_value=128.8,
+             discount_factors=[.8])
+    b = dict(a, revenue_projections=[80], terminal_revenue=84, terminal_growth=.05, terminal_margin=.25,
+             terminal_cash_tax=5, terminal_reinvestment=8, terminal_fcff=8, terminal_wacc=.13,
+             terminal_tax_transition_value=2, terminal_value_firm=102, pv_terminal_value=71.4,
+             discount_factors=[.7])
+    effects = sc.terminal_bridge(a, b)['pv_effects']
+    assert effects == pytest.approx(dict(revenue=-25.6, margin=33.6, cash_tax=-8, reinvestment=-64,
+                                         capitalization=16, tax_transition=.8, discount=-10.2))
+    assert sum(sc.terminal_bridge(b, a)['pv_effects'].values()) == pytest.approx(57.4)
+    assert sc.terminal_bridge(a, dict(b, discount_factors=[.9, .7])) is None
+    assert not any(sc.terminal_bridge(a, a)['pv_effects'].values())
+    with pytest.raises(ValueError, match='稳态条件'):
+        sc.terminal_bridge(a, dict(b, terminal_growth=.13))
+    for field in ['terminal_revenue', 'terminal_tax_transition_value', 'pv_terminal_value']:
+        with pytest.raises(ValueError, match='终值现值'):
+            sc.terminal_bridge(a, {**b, field: b[field]+1})
+
+
+def test_contrast_cli_accepts_draft_options_in_either_order():
+    parser = sc.parser_for_contrast()
+    assert sc.parse_args(parser, ['model', '--draft', 'renew']) == sc.parse_args(parser, ['model', 'renew', '--draft'])
+    assert sc.parse_args(parser, ['report', '--history', '--peer', 'peer']).peer == ['peer']
+    for args in ([], ['--draft'], ['--history', 'renew'], ['--draft', '--candidate', 'model']):
+        with pytest.raises(SystemExit):
+            sc.parse_args(parser, ['report', *args])
+
+
+def test_draft_contrast_checks_both_replays_and_binds_ticker(monkeypatch):
+    calls = []
+
+    def draft(target, prefix, ticker=None):
+        calls.append((prefix, ticker))
+        return dict(ticker='SHSE:688018'), prefix, {}
+
+    def verify(result, review):
+        if review == 'delay':
+            raise ValueError('对照重放失败')
+
+    monkeypatch.setattr(sc, 'draft_model', draft)
+    monkeypatch.setattr(sc, 'verify_review', verify)
+    with pytest.raises(ValueError, match='不同'):
+        sc.contrast('draft', 'main', 'main', draft=True)
+    with pytest.raises(ValueError, match='对照重放失败'):
+        sc.contrast('draft', 'main', 'delay', draft=True)
+    assert calls == [('main', None), ('delay', 'SHSE:688018')]
 
 
 def test_joint_changes_show_implicit_budget_shift_and_keep_recovery_year():
@@ -147,6 +200,8 @@ def test_growth_recovers_before_revenue_and_zero_has_no_growth_base():
     assert same['growth_delta'] == 0 and same['revenue_gap_ratio'] == -.2
     assert same['growth_to_base'] == .375
     assert caught['revenue_gap_ratio'] == 0 and caught['growth_delta'] == pytest.approx(.275)
+    assert caught['cumulative_revenue'] == -42
+    assert sc.operating_bridge(base, path([80, 130, 121, 0]))['years'][2]['cumulative_revenue'] == 0
     assert zero['revenue_gap_ratio'] is zero['growth_to_base'] is None
     restart = sc.operating_bridge(base, path([0, 88, 121, 0]))['years'][1]
     assert restart['growth_delta'] is restart['growth_to_base'] is None

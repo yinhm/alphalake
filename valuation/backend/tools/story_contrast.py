@@ -1,4 +1,4 @@
-"""只读核对单股研究的资本回报或对照两套已登记条件，候选替换时重放并核对实际输入。"""
+"""只读核对单股研究的资本回报或两套条件。初稿对照与替换候选重放原生计算。"""
 import argparse
 from datetime import date, datetime
 import json
@@ -472,6 +472,7 @@ def operating_bridge(base, other):
 
     a, b = annual(base), annual(other)
     years = []
+    cumulative_sales = 0.0
     for i, (left, right) in enumerate(zip(a, b), 1):
         sales, ebit, tax, profit, investment, cash, factor = left
         ds, de, dt, dp, di, dc, df = (y-x for x, y in zip(left, right))
@@ -483,7 +484,9 @@ def operating_bridge(base, other):
                 growth_to_base = sales / prior_other - 1
             if min(prior, prior_other) > 0:
                 growth_delta = right[0] / prior_other - sales / prior
-        years.append(dict(year=i, revenue=ds, adjusted_ebit=de, revenue_at_base_margin=scale,
+        cumulative_sales += ds
+        years.append(dict(year=i, revenue=ds, cumulative_revenue=cumulative_sales,
+                          adjusted_ebit=de, revenue_at_base_margin=scale,
                           revenue_gap_ratio=ds/sales if sales > 0 else None,
                           growth_delta=growth_delta, growth_to_base=growth_to_base,
                           margin_effect=None if scale is None else de-scale,
@@ -504,6 +507,39 @@ def operating_bridge(base, other):
                       '此为条件差额，不能认定项目归因或新增回报。')
 
 
+def terminal_bridge(base, other):
+    """同一终值起点。先换正常年现金，再换资本化倍数、过渡项及显式期折现。"""
+    if len(base['discount_factors']) != len(other['discount_factors']):
+        return None
+
+    def parts(dcf):
+        sales, margin, growth, cost, tax, net, cash, transition, value = (
+            number(dcf['terminal_' + k]) for k in ('revenue', 'margin', 'growth', 'wacc', 'cash_tax',
+                                                   'reinvestment', 'fcff', 'tax_transition_value', 'value_firm'))
+        factor = number(dcf['discount_factors'][-1])
+        checked(None not in (sales, margin, growth, cost, tax, net, cash, transition, value, factor)
+                and cost > growth and factor > 0, '缺有效稳态条件')
+        multiple = 1 / (cost - growth)
+        checked(math.isclose(sales, dcf['revenue_projections'][-1]*(1+growth), abs_tol=1e-8)
+                and math.isclose(sales*margin - tax - net, cash, abs_tol=1e-8)
+                and math.isclose(cash*multiple + transition, value, abs_tol=1e-7)
+                and math.isclose(value*factor, dcf['pv_terminal_value'], abs_tol=1e-7),
+                '正常年经营、过渡项与终值现值未衔接')
+        return sales, margin, tax, net, cash, multiple, transition, value, factor
+
+    sales, margin, tax, net, _, multiple, transition, _, factor = parts(base)
+    s, m, t, n, cash, k, trans, value, f = parts(other)
+    scale = multiple * factor
+    effects = dict(revenue=(s-sales)*margin*scale, margin=s*(m-margin)*scale,
+                   cash_tax=(tax-t)*scale, reinvestment=(net-n)*scale,
+                   capitalization=cash*(k-multiple)*factor,
+                   tax_transition=(trans-transition)*factor, discount=value*(f-factor))
+    delta = other['pv_terminal_value'] - base['pv_terminal_value']
+    checked(math.isclose(math.fsum(effects.values()), delta, abs_tol=1e-7), '终值现值差额未衔接')
+    return dict(pv_effects=effects, basis='正常年收入含末年基数和首步增长。先换收入、利润率、税、投入，'
+                '再换资本化倍数 1/(WACC-g)、税务过渡、显式期累计折现。各项有联动，不作单因素归因。')
+
+
 def metrics(result):
     dcf = result['dcf']
     checked(math.isclose(dcf['pv_cash_flows_sum'] + dcf['pv_terminal_value'],
@@ -514,17 +550,25 @@ def metrics(result):
                 initial_wacc=result['cost_of_capital']['wacc'],
                 **{key: dcf[key] for key in ('terminal_growth', 'terminal_margin', 'terminal_wacc',
                    'terminal_roic', 'implied_roic_terminal',
-                   'terminal_nopat', 'terminal_reinvestment', 'terminal_fcff', 'pv_cash_flows_sum',
+                   'terminal_revenue', 'terminal_nopat', 'terminal_reinvestment', 'terminal_fcff', 'pv_cash_flows_sum',
                    'pv_terminal_value', 'value_as_going_concern', 'value_of_equity')},
                 value_per_share=result['final']['value_per_share'])
 
 
-def contrast(report_id, base, other):
-    report = read_report(report_id)
-    checked(base != other and len(report.tickers) == 1 and report.financial_period and report.information_as_of,
-            '需单股报告、完整时点和两个不同的条件前缀')
-    a, _, ah = scenario(report, base)
-    b, _, bh = scenario(report, other)
+def contrast(report_id, base, other, *, draft=False):
+    checked(base != other, '需要两个不同的条件前缀')
+    if draft:
+        a, review, ah = draft_model(report_id, base)
+        verify_review(a, review)
+        b, review, bh = draft_model(report_id, other, a['ticker'])
+        verify_review(b, review)
+        ticker, period = a['ticker'], a['inputs']['prepared_ttm']['period_end']
+        limitations = ['未登记初稿，仅核对计算与输入']
+    else:
+        report, a, _, ah = loaded(report_id, base)
+        b, _, bh = scenario(report, other)
+        ticker, period = report.tickers[0], report.financial_period.isoformat()
+        limitations = report.limitations
     checked(a['reference_snapshot'] == b['reference_snapshot'] and a['reference_snapshot']['id'],
             '参考版本不一致或缺失')
     diff = list(changes(a['inputs'], b['inputs']))
@@ -537,23 +581,24 @@ def contrast(report_id, base, other):
         x, y = number(x), number(right[key])
         delta[key] = None if x is None or y is None else y - x
     bridge = operating_bridge(a['dcf'], b['dcf'])
-    return dict(report=report_id, ticker=report.tickers[0], period=report.financial_period.isoformat(),
-                limitations=report.limitations, sha256={**ah, **bh}, base=base, other=other,
+    return dict(report=None if draft else report_id, ticker=ticker, period=period,
+                limitations=limitations, sha256={**ah, **bh}, base=base, other=other,
                 units='百万元人民币，增长与回报率为小数，每股值为元',
                 boundary='对照减基准。仅比较保存结果，含联动，未核定单因素、报价可比性或预测有效性。'
                          'joint_changes为当年差额，双方均可拆研发时才列。other_net_cost含其他收益，'
                          'net_other含经营占款，二者都是倒推残差，不能认定实际可节省。',
-                operating_bridge=bridge, joint_changes=joint_changes(a, b, bridge['years']),
+                operating_bridge=bridge, terminal_bridge=terminal_bridge(a['dcf'], b['dcf']),
+                joint_changes=joint_changes(a, b, bridge['years']),
                 investment_path=dict(base=investment_path(a), other=investment_path(b),
                                      basis='收入为当年，其余为从首年累计的未折现金额。净投入含净研发，其他为残差。'),
                 inputs_changed=diff, base_values=left, other_values=right, delta=delta)
 
 
-if __name__ == '__main__':
+def parser_for_contrast():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('report_id', help='单股报告 ID，使用 --draft 时填未登记的模型目录')
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument('other', nargs='?', help='对照附件前缀')
+    parser.add_argument('other', nargs='?', help='对照附件前缀')
+    mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--returns', action='store_true', help='只核对基准的年度及稳态资本回报')
     mode.add_argument('--history', action='store_true', help='近五个完整财年的盈利、资本及预测要求核对')
     mode.add_argument('--budget', type=Path, help='对照逐年净投入核对经营占款、购建与更新')
@@ -562,14 +607,26 @@ if __name__ == '__main__':
     parser.add_argument('--filing-id', help='候选财报定位登记，默认沿用基准的原文登记')
     parser.add_argument('--peer', action='append', default=[], help='同业单股报告ID，仅历史核对，可重复')
     parser.add_argument('--base', default='main', help='基准附件前缀')
-    args = parser.parse_args()
+    return parser
+
+
+def parse_args(parser, argv=None):
+    args = parser.parse_intermixed_args(argv)
+    if bool(args.other) == bool(args.budget or args.returns or args.candidate or args.history):
+        parser.error('请选择对照附件前缀或一项专项核对')
+    if args.filing_id and not args.candidate:
+        parser.error('--filing-id 仅与 --candidate 一起使用')
+    if args.peer and not args.history:
+        parser.error('--peer 仅与 --history 一起使用')
+    if args.draft and not (args.budget or args.returns or args.other):
+        parser.error('--draft 需要对照附件前缀、--budget 或 --returns')
+    return args
+
+
+if __name__ == '__main__':
+    parser = parser_for_contrast()
+    args = parse_args(parser)
     try:
-        if args.filing_id and not args.candidate:
-            parser.error('--filing-id 仅与 --candidate 一起使用')
-        if args.peer and not args.history:
-            parser.error('--peer 仅与 --history 一起使用')
-        if args.draft and not (args.budget or args.returns):
-            parser.error('--draft 仅与 --budget 或 --returns 一起使用')
         if args.budget:
             from tools.narrative_valuation import read_json
             output = budget_review(args.report_id, args.base, read_json(args.budget), draft=args.draft)
@@ -581,7 +638,7 @@ if __name__ == '__main__':
         elif args.returns:
             output = returns(args.report_id, args.base, draft=args.draft)
         else:
-            output = contrast(args.report_id, args.base, args.other)
+            output = contrast(args.report_id, args.base, args.other, draft=args.draft)
         print(json.dumps(output, ensure_ascii=False, allow_nan=False))
     except (ValueError, KeyError, TypeError, IndexError, OSError) as exc:
         parser.error(str(exc))

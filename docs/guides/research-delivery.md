@@ -168,6 +168,10 @@ PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.initial_coverage catal
 
 验收覆盖列表／搜索／分页、详情直接刷新、附文与PDF／模型链接、表格和公式、移动端、空目录／坏登记／缺文件、哈希篡改、越界路径及脚本拒绝；再用真实报告在既有8080服务验收。主库、财务SQLite与KB不因本功能改变。
 
+## 定稿前核对经营分歧
+
+执行 `./alphalake research contrast "$MODEL_DIR" --draft "$OTHER_PREFIX" --base main`，对同一目录两套完整的请求、结果和复核文件重放核对，检查与冻结收据一致。登记后改用 `./alphalake research contrast "$REPORT_ID" "$OTHER_PREFIX" --base main`，只读同一报告的已登记附件。用[现金流与终值差额](../../skills/alphalake-valuation/references/delivery-and-explanation.md#经营判断与每股差额)核对延期订单是否补回、资金是否回收、哪些分歧进入稳态。对照不替换主值，不按金额大小选情景。
+
 ## 替换正式估值
 
 初次独立稿交付完再对照。已有故事被新报告替换时，使用 Screen 指向的模型报告为基准。先冻结本期事实，核对主条件目录的 `main-request.json`、`main-result.json`、`main-review.json`。原文换期或前版无明确原文登记时指定本期 `--filing-id`。
