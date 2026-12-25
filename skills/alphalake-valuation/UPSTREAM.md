@@ -48,3 +48,11 @@ Anthropic流程不是达摩达兰方法证明。估值定义、适用条件和�
 ## 公司研究的公开流程对照
 
 [OpenAI Public Equity Investing](https://openai.com/business/plugins/public-equity-investing/)强调影响判断的分歧、证伪证据和未知项。[中信建投在 WorkBuddy 的公开案例](https://www.group.citic/html/2026/News_1009/3351.html)展示了业务构成和同业盈利对照。另按 [OpenAI 公开首次覆盖流程](https://github.com/openai/plugins/blob/7c2121373f1000ac735b246de91e5301d6f8a565/plugins/public-equity-investing/skills/initiating-coverage/SKILL.md)对读独立完整报告，吸收了用可观察经营单位讲清投资取舍的写法。公开流程可复验，不能据此推断普通聊天的内部提示、WorkBuddy 的通用流程或各产品的实际报告质量。AlphaLake 用本地资料和获准来源完成[生意解读](references/business.md)，未引入外部插件依赖、评级或自动参数选择。
+
+### 从经营量形成预测
+
+2026-12-25 对照公开文件。以下为 GitHub 文件摘要前缀，用于识别所读版本。仅借鉴研究方法，不引入第三方执行代码。
+
+- OpenAI [首次覆盖](https://github.com/openai/plugins/blob/main/plugins/public-equity-investing/skills/initiating-coverage/SKILL.md)（e9b89884）、[情景](https://github.com/openai/plugins/blob/main/plugins/public-equity-investing/skills/scenario-sensitivity-generator/SKILL.md)（b9d0109c）与[论点跟踪](https://github.com/openai/plugins/blob/main/plugins/public-equity-investing/skills/thesis-tracker/SKILL.md)（72f8aae6）重视分歧、先失效的条件和可观察触发项。本地以可比经营延续为对照，保留原判断，不推定市场共识。
+- Anthropic [建模细则](https://github.com/anthropics/financial-services/blob/main/plugins/vertical-plugins/equity-research/skills/initiating-coverage/references/task2-financial-modeling.md)（9100e2be）和[论点跟踪](https://github.com/anthropics/financial-services/blob/main/plugins/vertical-plugins/equity-research/skills/thesis-tracker/SKILL.md)（f9a3ce91）将量价、组合、成本与可更新假设关联。本地由一笔交易同步解释销售、利润和资金，不强制三情景或交易指令。
+- 社区 [HoneClaw](https://github.com/B-M-Capital-Research/honeclaw/blob/main/skills/stock_research/SKILL.md)（8c34cfc2）从需求、供给约束到可得收入。[Damodaran Valuation](https://github.com/pgurazada/skills/blob/main/damodaran-valuation/SKILL.md)（2d7fc4a6）区分事实、行业参照和判断。[Dexter](https://github.com/virattt/dexter/blob/main/src/skills/dcf/SKILL.md)（918131eb）提供输入核查示例。保留独立约束和来源，不按市价偏离幅度或固定倍数调整预测。
