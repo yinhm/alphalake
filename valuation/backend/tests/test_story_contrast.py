@@ -263,6 +263,7 @@ def test_return_path_separates_book_and_marginal_returns():
     dcf = dict(discount_factors=[1/1.1, 1/1.1/1.08], implied_roic_projections=[None, .14],
                research_amortization_projections=[1, 1], ebit_projections=[-2, 2], cash_tax_projections=[0, .6],
                revenue_projections=[10, 20], nopat_projections=[-2, 1.4], reinvestment_projections=[10, 5],
+               fcff_projections=[-12, -3.6],
                terminal_revenue=18, terminal_nopat=1.8, implied_roic_terminal=.12, terminal_roic=.08, terminal_wacc=.08,
                terminal_growth=.02, terminal_tax_transition_value=-.5, terminal_value_firm=22,
                terminal_first_year_tax_base=1.3, terminal_tax_base=1.48,
@@ -280,6 +281,13 @@ def test_return_path_separates_book_and_marginal_returns():
                   cash_and_marketable_securities=6), adjusted=dict(value_of_research_asset=2,
                                                                   pv_of_operating_leases=0))
     path = sc.return_path(result, review)
+    assert path['years'][0]['cash_sources']['net_research'] == 0
+    assert path['years'][1]['cash_sources'] == pytest.approx(dict(
+        net_research=.5, expense_ebit_less_cash_tax=.9, net_other=4.5, fcff=-3.6))
+    dcf['fcff_projections'][1] = -3.1
+    with pytest.raises(ValueError, match='扣回净研发'):
+        sc.return_path(result, review)
+    dcf['fcff_projections'][1] = -3.6
     assert path['budget_bridge'] is None
     assert path['excess_pv'] is None
     assert path['years'][0]['book_spread'] is None
@@ -301,9 +309,11 @@ def test_return_path_separates_book_and_marginal_returns():
     assert path['terminal']['pv_sources'] == pytest.approx(dict(
         capital=15/1.1/1.08, existing_excess=7.5/1.1/1.08, growth_excess=0, tax_transition=-.5/1.1/1.08))
     dcf['reinvestment_projections'][1] = -5
+    dcf['fcff_projections'][1] = 6.4
     with pytest.raises(ValueError, match='期初资本'):
         sc.return_path(result, review)
     dcf['reinvestment_projections'][1] = 5
+    dcf['fcff_projections'][1] = -3.6
     rows[0]['incremental_return_bridge'].update(status='computed', funded_year=2,
                                                incremental_nopat_per_reinvestment=0)
     assert sc.return_path(result, review)['years'][0]['incremental_nopat_per_reinvestment'] == 0
@@ -313,6 +323,7 @@ def test_return_path_separates_book_and_marginal_returns():
     result['inputs']['valuation_assumptions']['research_tax'] = None
     path = sc.return_path(result, review)
     assert 'net_research' not in path['years'][1]['margin_parts']
+    assert path['years'][1]['cash_sources'] is None
     assert path['terminal']['expense_margins'] is None
     dcf['terminal_roic'] = .12
     with pytest.raises(ValueError, match='终值资本回报'):

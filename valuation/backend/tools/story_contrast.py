@@ -142,9 +142,8 @@ def return_path(result, review):
     count = len(review['forecast'])
     checked(len(dcf['ebit_projections']) == len(dcf['cash_tax_projections']) == count,
             '利润或税额路径长度不符')
-    if policy is not None:
-        checked(len(policy['expenses']) == len(dcf['research_amortization_projections']) == count,
-                '研发路径长度不符')
+    research = research_path(result)
+    checked(research is None or len(research) == count, '研发路径长度不符')
     years = []
     previous = 1.0
     for row, factor, roic, sales, nopat, net in zip(
@@ -155,20 +154,28 @@ def return_path(result, review):
         previous = factor
         checked(number(roic) == row['implied_book_roic'], '年度账面回报与复核不符')
         bridge = row['incremental_return_bridge']
-        margin_parts = None
+        i = len(years)
+        ebit = number(dcf['ebit_projections'][i])
+        tax = number(dcf['cash_tax_projections'][i])
+        checked(math.isclose(ebit - tax, nopat, abs_tol=1e-8), '税后经营利润未衔接')
+        margin_parts = cash_sources = None
+        if research is not None:
+            net_rd = research[i][1]
+            expense = number(row['expense_basis_ebit_million_cny'])
+            checked(math.isclose(net_rd, number(row['research_net_investment_million_cny']), abs_tol=1e-8)
+                    and math.isclose(expense + net_rd, ebit, abs_tol=1e-8),
+                    '费用化利润与净研发未衔接')
+            earned = expense - tax
+            other = net - net_rd
+            fcff = number(dcf['fcff_projections'][i])
+            checked(math.isclose(earned - other, fcff, abs_tol=1e-8), '扣回净研发后现金流未衔接')
+            cash_sources = dict(net_research=net_rd, expense_ebit_less_cash_tax=earned, net_other=other, fcff=fcff)
         if sales is not None and sales > 0:
-            ebit = number(dcf['ebit_projections'][len(years)])
-            tax = number(dcf['cash_tax_projections'][len(years)])
-            checked(math.isclose(ebit - tax, nopat, abs_tol=1e-8), '税后经营利润未衔接')
             margin_parts = dict(adjusted_ebit=ebit/sales, cash_tax=tax/sales)
-            if policy is not None:
-                i = len(years)
-                net_rd = number(policy['expenses'][i]) - number(dcf['research_amortization_projections'][i])
-                expense = number(row['expense_basis_ebit_million_cny'])
-                checked(math.isclose(net_rd, number(row['research_net_investment_million_cny']), abs_tol=1e-8)
-                        and math.isclose(expense + net_rd, ebit, abs_tol=1e-8), '费用化利润与净研发未衔接')
+            if research is not None:
                 margin_parts.update(expense_ebit=expense/sales, net_research=net_rd/sales)
         years.append(dict(year=row['year'], effective_discount_rate=rate, book_roic=roic,
+                          cash_sources=cash_sources,
                           book_spread=None if roic is None else roic - rate,
                           **capital_test(capital, number(sales), number(nopat), roic, rate, years[-1] if years else None),
                           margin_parts=margin_parts, incremental_status=bridge['status'], funded_year=bridge['funded_year'],
@@ -193,6 +200,7 @@ def return_path(result, review):
                 transition=review['economic_checks']['terminal_transition'],
                 budget_bridge=budget_bridge(dcf, review, policy),
                 boundary='比率为小数，金额百万元。周转为倍数。预算释放正数表示少投，负数表示多投，按规范化稳态比较。非研发余额用途待核。'
+                         'cash_sources 将净研发从利润和投入两边扣回，保留模型现金税。无显式研发路径时不拆。'
                          '回报差变动按利润率、周转、折现率顺序分解，非因果或优势年限。'
                          '经济利润变动按本期折现率计资本净变化的占用费，另列原资本的费率影响。余额无法区分存量提效与新增超额收益。'
                          '增量比率按资金对应期列示，非项目IRR。终值现值中存量含全部显式年投入，不作品牌归因。'
