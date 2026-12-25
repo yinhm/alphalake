@@ -95,7 +95,7 @@ workspace/research/<id>/
 
 [首次覆盖](../../skills/alphalake-valuation/assets/report-template.md)先解释公司如何赚钱、竞争与投入怎样影响前景，再给出条件价值、关键反证和改判依据。按[原图及附注](../../skills/alphalake-valuation/references/research-and-thesis.md#核读图表和附注)核实重要证据，按[经营研判](../../skills/alphalake-valuation/references/operating-analysis.md#交付前的读者验收)复核正文。批次逐家检查，单纯更新估值不新增首次覆盖数。
 
-正文按首覆模板交付七张标准表，保留关键年份的现金流和从经营价值到每股值的调整。完整[年度条件与实际输入](../../skills/alphalake-valuation/references/assumptions.md#从主张落到实际年度输入)留在附件。[财报更新](../../skills/alphalake-valuation/assets/quarterly-update.md)列本期业绩对照、原判断复核，重算时另列估值变化。只解释旧值时不重做报告。
+正文按首覆模板交付七张标准表，保留关键年份的现金流和从经营价值到每股值的调整。估值稿在表五、表六交代[成熟期的经营条件及现金变化](../../skills/alphalake-valuation/references/steady-state.md)，标出存量与新增回报各自的证据边界。完整[年度条件与实际输入](../../skills/alphalake-valuation/references/assumptions.md#从主张落到实际年度输入)留在附件。[财报更新](../../skills/alphalake-valuation/assets/quarterly-update.md)列本期业绩对照、原判断复核，重算时另列估值变化。只解释旧值时不重做报告。
 
 研究制图使用可选`research`依赖中的Matplotlib，Linux须有中文字体；`tools.research_charts`生成PNG、精确数据、来源哈希及图注，拒绝覆盖已发布报告。支持趋势、横／纵柱、总值与调整分面的价值桥、带显式基准的敏感性点图及已有矩阵；统一报告版式，不用斜线纹理或倾斜小字。只展示给定数值、不选择参数或计算DCF。图表来源文件的哈希核对不能替代口径和经济解释审核。
 
