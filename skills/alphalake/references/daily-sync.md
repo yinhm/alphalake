@@ -79,7 +79,7 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 
 ## 行情、参考与公告
 
-- **收盘行情**：从已有审核身份／现行发布范围取得symbols，批量用`./alphalake sync-valuation-quotes "$ALPHALAKE_DB" --symbols "$QUOTE_SYMBOLS" --date "$QUOTE_DATE" --report "$ALPHALAKE_RECEIPTS/quote-source.json"`。交易所日历核对最近已完成交易日，周末／节假日不造新报价；不抓全历史、不推进全日线检查点。partial、空响应及旧报价分别报告。
+- **收盘行情**：从已有审核身份／现行发布范围取得symbols，批量用`./alphalake sync-valuation-quotes "$ALPHALAKE_DB" --symbols "$QUOTE_SYMBOLS" --date "$QUOTE_DATE" --report "$ALPHALAKE_RECEIPTS/quote-source.json"`。交易所日历核对最近已完成交易日，周末／节假日不造新报价；不抓全历史、不推进全日线检查点。大范围分批时每批独立留收据，只纳入成功提交的批次，取消的批次先查落库再补取。合并后按证券核对主库，目标日、较早报价和窗口无报价三类互斥，合计应等于去重名单。单列 partial、失败和重叠项，未取到响应不可算作窗口无报价。区分主库、网页快照和研究引用的价格日期。
 - **人民币利率**：仅该来源刷新用`./alphalake sync-cny-yield "$ALPHALAKE_DB" --python "$ALPHALAKE_PYTHON"`；来源发布日、生效日和取得时间分开，不能把国债收益率叫公司WACC。
 - **达摩达兰等既有参考**：获准联动交付时用 `./alphalake delivery native --sync-references` 加本轮发布参数。仅刷新来源时从已有收据核对各源同步命令和适用窗口，串行执行并逐项留收据，不复制另一份数据集／下载地址列表、不另建参考库。US／Global不互换，缺公司关联不猜映射。刷新参考不自动批准新预测参数。
 - **正式公告目录／原文**：仅请求该来源或有明确核验用途时，沿`sync-filings`确定公告窗口与证券范围；预告任务用上面的独立入口。不要为日常财务可用性全量扩采PDF或建立PDF数值主源。
