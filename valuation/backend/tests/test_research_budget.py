@@ -18,16 +18,73 @@ def inputs(tmp_path, monkeypatch):
                 years=[dict(end=f'{year}-09-30', expansion=1, renewal=2, depreciation=4,
                 closing_wc=wc, wc_non_cash=0, other_net=0, evidence=['notes'], basis='更新付款', revisit='看转固和回款')
                 for year, wc in [(2027, 5), (2028, 7)]])
-    inputs = dict(prepared_ttm=dict(period_end='2026-09-30'),
+    inputs = dict(prepared_ttm=dict(period_end='2026-09-30', currency='CNY'),
                   valuation_assumptions=dict(annual_net_reinvestment=[4, 5], research_tax=dict(expenses=[4, 2])))
     result = dict(ticker=plan['ticker'], inputs=inputs, ltm_financials=dict(revenues=40),
                   dcf=dict(research_amortization_projections=[3, 3], terminal_reinvestment=3, terminal_revenue=66))
-    review = dict(terminal=dict(research_capital=dict(net_investment_million_cny=1)),
+    review = dict(economic_checks=dict(terminal_transition={}),
+                  terminal=dict(research_capital=dict(net_investment_million_cny=1)),
                   forecast=[dict(year=i, revenue_million_cny=40+i*10, reinvestment_million_cny=i+3,
                             nopat_million_cny=8+rd, economic_ebit_million_cny=10+rd,
                             fcff_million_cny=8+rd-(i+3), research_net_investment_million_cny=rd)
                             for i, rd in enumerate([1, -1], 1)])
     return plan, result, review, 'a'*64
+
+
+def test_steady_budget_uses_independent_opening_not_implied_or_scaled_last(inputs):
+    plan, result, review, _ = inputs
+    result['dcf'].update(terminal_nopat=9, terminal_growth=.03, terminal_wacc=.09)
+    plan['steady'] = dict(plan['years'][-1], end='2029-09-30', closing_wc=11, wc_non_cash=1, renewal=3)
+    out = reconcile(*inputs)
+    assert out['years'][-1]['implied']['closing_wc'] == 19
+    assert out['annual_net_reinvestment'] == [-3, 0]
+    point = out['terminal']['budget']
+    assert point['change_wc'] == 11-7-1
+    assert point['net_research'] == 1 and point['non_wc_net'] == 0
+    assert point['total'] == 4 and point['budget_less_model'] == 1
+    assert point['gross_capacity'] == 3
+    assert point['required_marginal_roic'] == pytest.approx(.0675)
+    assert point['required_spread'] == pytest.approx(-.0225)
+    plan['steady'].update(expansion=None, renewal=None, gross_spend=2)
+    assert reconcile(*inputs)['terminal']['budget']['budget_less_model'] == -1
+    plan['steady'].update(gross_spend=None, depreciation=None, other_net=None, non_wc_net=-4)
+    zero = reconcile(*inputs)['terminal']['budget']
+    assert zero['total'] == 0 and zero['required_marginal_roic'] is None
+    plan['steady'].update(non_wc_net=-3)
+    result['dcf']['terminal_growth'] = -.01
+    assert reconcile(*inputs)['terminal']['budget']['required_marginal_roic'] is None
+    result['dcf']['terminal_growth'] = .03
+    plan['years'][-1]['closing_wc'] = None
+    partial = reconcile(*inputs)['terminal']['budget']
+    assert partial['total'] is partial['change_wc'] is partial['required_spread'] is None
+    plan['years'][-1]['closing_wc'] = 7
+    result['inputs']['valuation_assumptions']['research_tax'] = None
+    assert reconcile(*inputs)['terminal']['budget']['budget_less_model'] is None
+
+
+def test_exhausted_assets_do_not_support_implied_return(inputs):
+    plan, result = inputs[:2]
+    result['dcf'].update(terminal_nopat=10, terminal_wacc=.09, terminal_growth=.02)
+    plan.update(asset_scope='生产设备', opening_assets=2)
+    for row in plan['years']:
+        row['asset_adjustment'] = 0
+    plan['steady'] = dict(row, end='2029-09-30', closing_wc=9)
+    out = reconcile(*inputs)
+    assert out['conflicts'] == [dict(end='2029-09-30', field='closing_assets', value=-1)]
+    assert out['terminal']['budget']['total'] == 2
+    assert out['terminal']['budget']['required_marginal_roic'] is None
+
+
+@pytest.mark.parametrize('change', [dict(end='2030-09-30'), dict(evidence=['missing']),
+                                    dict(closing_wc=-1), dict(gross_spend=1), dict(non_wc_net=0)])
+def test_steady_requires_period_sources_scope_and_non_overlapping_amounts(inputs, change):
+    plan = inputs[0]
+    plan['steady'] = {**plan['years'][-1], 'end': '2029-09-30', **change}
+    with pytest.raises(ValueError):
+        reconcile(*inputs)
+    plan['years'].pop()
+    with pytest.raises(ValueError):
+        reconcile(*inputs)
 
 
 def test_reconciles_releases_and_includes_research_once(inputs):

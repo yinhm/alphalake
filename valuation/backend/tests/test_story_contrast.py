@@ -6,6 +6,49 @@ import pytest
 from tools import story_contrast as sc
 
 
+def test_steady_bridge_distinguishes_growth_limit_capital_intensity_and_tax_timing():
+    dcf = dict(terminal_revenue=101, terminal_margin=.1, terminal_growth=.01, terminal_nopat=9,
+               terminal_roic=.09, terminal_reinvestment=1, terminal_fcff=8,
+               terminal_cash_tax=1.1, terminal_first_year_cash_tax=.7,
+               forecast_parameters={'growth_perpetuity_rate': dict(value=.01, source='explicit_stable_capped',
+                                                                    basis='source')},
+               revenue_projections=[100], reinvestment_projections=[4], nopat_projections=[10],
+               fcff_projections=[6])
+    a = dict(stable_growth_rate=.02, roic_stable_override=None)
+    result = dict(inputs=dict(valuation_assumptions=a, macro_inputs=dict(risk_free_rate=.01),
+                              adjustment_inputs=dict(has_r_and_d=False)), dcf=dcf)
+    review = dict(forecast=[dict(growth=.02)], economic_checks=dict(terminal_transition=dict(
+        fcff_change_from_last_year_million_cny=2)))
+    point = sc.steady_bridge(result, review, 150)
+    assert point['growth_input'] == point['last_growth'] and point['growth_adjustment'] == -.01
+    assert point['normal_fcff_change'] == point['lower_investment'] + point['nopat_change'] == 2
+    assert point['first_fcff'] == pytest.approx(8.4)
+    assert point['linked_to_wacc']
+    assert point['turnover_test'] == dict(at_constant_turnover=1.5, last_less_constant=2.5,
+                                          constant_less_normal=.5)
+    a.update(stable_growth_rate=.01, roic_stable_override=.09)
+    point = sc.steady_bridge(result, review, 0)
+    assert not point['linked_to_wacc'] and point['growth_adjustment'] == 0
+    assert point['turnover_test'] is None
+    dcf['reinvestment_projections'] = [.5]
+    dcf['fcff_projections'] = [9.5]
+    review['economic_checks']['terminal_transition']['fcff_change_from_last_year_million_cny'] = -1.5
+    assert sc.steady_bridge(result, review, 50)['lower_investment'] == -.5
+    dcf['terminal_fcff'] += .1
+    with pytest.raises(ValueError, match='未衔接'):
+        sc.steady_bridge(result, review, 50)
+
+
+def test_draft_return_path_rejects_changed_transition(monkeypatch):
+    from tools import review_native_policy
+    review = dict(forecast=[], terminal={}, economic_checks=dict(terminal_transition={'value': 1}))
+    monkeypatch.setattr(sc, 'draft_model', lambda *_: ({}, review, {}))
+    monkeypatch.setattr(review_native_policy, 'review_report', lambda _: dict(
+        review, economic_checks=dict(terminal_transition={'value': 2})))
+    with pytest.raises(ValueError, match='重放'):
+        sc.returns('draft', 'main', draft=True)
+
+
 def test_budget_bridge_separates_research_and_keeps_unknowns():
     dcf = dict(reinvestment_projections=[100], terminal_growth=.02,
                terminal_reinvestment=60, terminal_nopat=102, terminal_fcff=42)
@@ -39,7 +82,8 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
                     final=dict(value_per_share=value), dcf=dict(revenue_projections=[10],
                     ebit_projections=[3], cash_tax_projections=[1], discount_factors=[.9],
                     nopat_projections=[2], reinvestment_projections=[1], fcff_projections=[1],
-                    terminal_growth=0, terminal_wacc=rate, terminal_roic=rate, terminal_nopat=2,
+                    terminal_growth=0, terminal_margin=.3, terminal_wacc=rate, terminal_roic=rate,
+                    implied_roic_terminal=.2, terminal_nopat=2,
                     terminal_reinvestment=0, terminal_fcff=2, pv_cash_flows_sum=.9,
                     pv_terminal_value=value-.9, value_as_going_concern=value, value_of_equity=value))
 
@@ -51,6 +95,11 @@ def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
     assert out['joint_changes'] is None
     assert out['delta']['value_per_share'] == -2
     assert out['delta']['terminal_roic'] == pytest.approx(.01)
+    assert out['delta']['terminal_margin'] == 0 and out['base_values']['terminal_margin'] == .3
+    assert out['delta']['implied_roic_terminal'] == 0
+    cases['b']['dcf'].update(terminal_margin=.27, implied_roic_terminal=None)
+    diff = sc.contrast('report', 'a', 'b')['delta']
+    assert diff['terminal_margin'] == pytest.approx(-.03) and diff['implied_roic_terminal'] is None
     assert out['inputs_changed'][0]['path'] == '/valuation_assumptions/rate'
     assert out['limitations'] == report.limitations
     cases['b']['dcf']['pv_terminal_value'] = 8

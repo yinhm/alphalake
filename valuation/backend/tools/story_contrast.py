@@ -207,31 +207,86 @@ def loaded(report_id, prefix):
     return report, result, review, hashes
 
 
+def draft_model(target, prefix, ticker=None):
+    from data_sources.valuation_results import read_json
+    from tools.story_revision import verified_model
+
+    checked(prefix.isascii() and prefix.replace('-', '').isalnum(), '模型附件前缀无效')
+    files = {k: read_json(Path(target) / f'{prefix}-{k}.json') for k in ('request', 'result', 'review')}
+    result, _ = verified_model(ticker or files['request'][0]['inputs']['ticker'], None, files.values())
+    checked(result['inputs']['prepared_ttm']['currency'] == 'CNY', '初稿需要人民币报表')
+    return result, files['review'][0], {prefix+'-'+k: sha for k, (_, sha) in files.items()}
+
+
+def verify_review(result, review):
+    from tools.review_native_policy import review_report
+
+    replay = review_report(result)
+    checked(replay['forecast'] == review['forecast'] and replay['terminal'] == review['terminal']
+            and replay['economic_checks']['terminal_transition'] == review['economic_checks']['terminal_transition'],
+            '原生重放与已保存的年度或稳态复核不符')
+
+
 def budget_review(target, prefix, plan, *, draft=False):
     """初稿与已登记报告使用相同的原生计算与年度复核。"""
     from tools.research_budget import reconcile
-    from tools.review_native_policy import review_report
 
     if draft:
-        from data_sources.valuation_results import read_json
-        from tools.story_revision import verified_model
-        checked(prefix.isascii() and prefix.replace('-', '').isalnum(), '模型附件前缀无效')
-        files = {k: read_json(Path(target) / f'{prefix}-{k}.json') for k in ('request', 'result', 'review')}
-        result, _ = verified_model(plan['ticker'], None, files.values())
-        review = files['review'][0]
-        hashes = {prefix+'-'+k: sha for k, (_, sha) in files.items()}
+        result, review, hashes = draft_model(target, prefix, plan['ticker'])
     else:
         _, result, review, hashes = loaded(target, prefix)
-    replay = review_report(result)
-    checked(replay['forecast'] == review['forecast'] and replay['terminal'] == review['terminal'],
-            '原生重放与已保存的年度或稳态复核不符')
+    verify_review(result, review)
     return dict(sha256=hashes, **reconcile(plan, result, review, hashes[prefix+'-request']))
 
 
-def returns(report_id, prefix):
-    report, result, review, hashes = loaded(report_id, prefix)
-    return dict(report=report_id, ticker=report.tickers[0], period=report.financial_period.isoformat(),
-                base=prefix, sha256=hashes, limitations=report.limitations, **return_path(result, review))
+def steady_bridge(result, review, capital):
+    """拆解末年到正常年现金变化。gK 只固定稳态首年的资本周转，不估计项目回报。"""
+    from tools.review_native_policy import assumption_sources
+
+    dcf, inputs = result['dcf'], result['inputs']
+    param = assumption_sources(result)['parameters']['growth_perpetuity_rate']
+    section, key = param['drivers'][0]['path'].split('.')
+    requested = number(inputs[section][key])
+    g, rate = number(dcf['terminal_growth']), number(dcf['terminal_roic'])
+    last = review['forecast'][-1]
+    net, normal = number(dcf['reinvestment_projections'][-1]), number(dcf['terminal_reinvestment'])
+    sales, nopat, fcff = (number(dcf['terminal_'+k]) for k in ('revenue', 'nopat', 'fcff'))
+    earnings = nopat - number(dcf['nopat_projections'][-1])
+    first_tax_effect = number(dcf['terminal_cash_tax']) - number(dcf['terminal_first_year_cash_tax'])
+    change = fcff - number(dcf['fcff_projections'][-1])
+    checked(requested is not None and param['value'] == g and rate > 0
+            and math.isclose(sales, dcf['revenue_projections'][-1] * (1+g), abs_tol=1e-8)
+            and math.isclose(normal, nopat*g/rate, abs_tol=1e-8)
+            and math.isclose(earnings + (net-normal), change, abs_tol=1e-8)
+            and math.isclose(change, review['economic_checks']['terminal_transition'][
+                'fcff_change_from_last_year_million_cny'], abs_tol=1e-8), '稳态增长、投入或现金变化未衔接')
+    turnover = None
+    if capital is not None and capital > 0 and sales > 0:
+        same = number(g * capital)
+        turnover = dict(at_constant_turnover=same, last_less_constant=net-same, constant_less_normal=same-normal)
+    return dict(last_growth=last['growth'], growth_source=param['resolution'], growth_input=requested,
+                effective_growth=g, growth_adjustment=g-requested,
+                linked_to_wacc=inputs['valuation_assumptions']['roic_stable_override'] is None,
+                adjusted_margin=dcf['terminal_margin'], last_net=net, normal_net=normal,
+                turnover_test=turnover, nopat_change=earnings, lower_investment=net-normal,
+                normal_fcff=fcff, normal_fcff_change=change, first_tax_effect=first_tax_effect,
+                first_fcff=fcff+first_tax_effect,
+                basis='末年减稳态净投入为正表示少投。以稳态首年期初资本乘有效增长作等周转参照，'
+                      '两段差额仅定位待解释金额。过渡首年与正常年为同一收入下的两种税额。')
+
+
+def returns(report_id, prefix, *, draft=False):
+    if draft:
+        result, review, hashes = draft_model(report_id, prefix)
+        verify_review(result, review)
+        report = None
+    else:
+        report, result, review, hashes = loaded(report_id, prefix)
+    path = return_path(result, review)
+    return dict(report=None if draft else report_id, ticker=result['ticker'],
+                period=result['inputs']['prepared_ttm']['period_end'], base=prefix, sha256=hashes,
+                limitations=report.limitations if report else ['未登记初稿，仅核对计算与输入'],
+                steady_bridge=steady_bridge(result, review, path['terminal']['opening_capital']), **path)
 
 
 def persistence(values, threshold):
@@ -457,7 +512,8 @@ def metrics(result):
                 first_nopat=dcf['nopat_projections'][0], first_investment=dcf['reinvestment_projections'][0],
                 first_fcff=dcf['fcff_projections'][0], last_revenue=dcf['revenue_projections'][-1],
                 initial_wacc=result['cost_of_capital']['wacc'],
-                **{key: dcf[key] for key in ('terminal_growth', 'terminal_wacc', 'terminal_roic',
+                **{key: dcf[key] for key in ('terminal_growth', 'terminal_margin', 'terminal_wacc',
+                   'terminal_roic', 'implied_roic_terminal',
                    'terminal_nopat', 'terminal_reinvestment', 'terminal_fcff', 'pv_cash_flows_sum',
                    'pv_terminal_value', 'value_as_going_concern', 'value_of_equity')},
                 value_per_share=result['final']['value_per_share'])
@@ -501,7 +557,7 @@ if __name__ == '__main__':
     mode.add_argument('--returns', action='store_true', help='只核对基准的年度及稳态资本回报')
     mode.add_argument('--history', action='store_true', help='近五个完整财年的盈利、资本及预测要求核对')
     mode.add_argument('--budget', type=Path, help='对照逐年净投入核对经营占款、购建与更新')
-    parser.add_argument('--draft', action='store_true', help='按模型目录核对发布前预算，仅用于 --budget')
+    parser.add_argument('--draft', action='store_true', help='按模型目录重放初稿，用于 --budget 或 --returns')
     mode.add_argument('--candidate', type=Path, help='以候选主条件目录对照已登记基准，输出修订依据所需的绑定')
     parser.add_argument('--filing-id', help='候选财报定位登记，默认沿用基准的原文登记')
     parser.add_argument('--peer', action='append', default=[], help='同业单股报告ID，仅历史核对，可重复')
@@ -512,8 +568,8 @@ if __name__ == '__main__':
             parser.error('--filing-id 仅与 --candidate 一起使用')
         if args.peer and not args.history:
             parser.error('--peer 仅与 --history 一起使用')
-        if args.draft and not args.budget:
-            parser.error('--draft 仅与 --budget 一起使用')
+        if args.draft and not (args.budget or args.returns):
+            parser.error('--draft 仅与 --budget 或 --returns 一起使用')
         if args.budget:
             from tools.narrative_valuation import read_json
             output = budget_review(args.report_id, args.base, read_json(args.budget), draft=args.draft)
@@ -523,7 +579,7 @@ if __name__ == '__main__':
         elif args.history:
             output = history(args.report_id, args.base, args.peer)
         elif args.returns:
-            output = returns(args.report_id, args.base)
+            output = returns(args.report_id, args.base, draft=args.draft)
         else:
             output = contrast(args.report_id, args.base, args.other)
         print(json.dumps(output, ensure_ascii=False, allow_nan=False))
