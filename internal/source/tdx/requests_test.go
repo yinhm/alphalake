@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	tdxlib "github.com/injoyai/tdx"
-	"github.com/injoyai/tdx/protocol"
+	tdxlib "github.com/injoyai/tdx/v2"
+	"github.com/injoyai/tdx/v2/protocol"
 )
 
 func TestDailyEmptyAndOlderResponsesUseThreeNodeBudget(t *testing.T) {
@@ -22,7 +22,7 @@ func TestDailyEmptyAndOlderResponsesUseThreeNodeBudget(t *testing.T) {
 		}
 		c.dial = func(context.Context, string) (*nodeSession, error) { return &nodeSession{stop: func() {}}, nil }
 		calls := 0
-		v, err := withNode(context.Background(), c, "daily-window", func(*tdxlib.Client) (*protocol.KlineResp, error) {
+		v, err := withNode(context.Background(), c, "daily-window", func(*tdxlib.StConn) (*protocol.KlineResp, error) {
 			calls++
 			if calls == 1 {
 				return dailyResponse(nil, nil)

@@ -5,13 +5,14 @@ package tdx
 import (
 	"context"
 	"encoding/json"
-	tdxlib "github.com/injoyai/tdx"
-	"github.com/injoyai/tdx/protocol"
-	"github.com/yinhm/alphalake/internal/domain"
 	"os"
 	"reflect"
 	"testing"
 	"time"
+
+	tdxlib "github.com/injoyai/tdx/v2"
+	"github.com/injoyai/tdx/v2/protocol"
+	"github.com/yinhm/alphalake/internal/domain"
 )
 
 // Explicit online acceptance; normal CI keeps deterministic archived/mocked tests.
@@ -35,8 +36,8 @@ func TestLiveWindowRequestEquivalence(t *testing.T) {
 		legacy := func() {
 			before := time.Now()
 			stop := func(k *protocol.Kline) bool { return canonicalTradeDate(k.Time).Before(start) }
-			response, e := withNode(ctx, client, "probe-legacy/"+symbol, func(c *tdxlib.Client) (*protocol.KlineResp, error) {
-				v, e := c.GetKlineDayUntil(symbol, stop)
+			response, e := withNode(ctx, client, "probe-legacy/"+symbol, func(c *tdxlib.StConn) (*protocol.KlineResp, error) {
+				v, e := standardDaily(c.GetKlineDayUntil(symbol, func(k tdxlib.Kline) bool { return k.Standard != nil && stop(k.Standard) }))
 				return dailyWindowResponse(v, e, stop)
 			})
 			if e != nil {
@@ -67,7 +68,7 @@ func TestLiveWindowRequestEquivalence(t *testing.T) {
 		if len(new) == 0 || !reflect.DeepEqual(old, new) {
 			t.Fatal("bounded transport changed observations", symbol, old, new)
 		}
-		results = append(results, map[string]any{"symbol": symbol, "date": end.Format("2006-01-02"), "bars": new, "legacy_requested_rows": 800,
+		results = append(results, map[string]any{"symbol": symbol, "date": end.Format("2006-01-02"), "bars": new,
 			"bounded_requested_rows": windowPageSize(start, time.Now()), "legacy_seconds": oldSeconds, "bounded_seconds": newSeconds})
 	}
 	raw, err := json.MarshalIndent(map[string]any{"status": "verified", "data_written": false, "results": results}, "", "  ")

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/injoyai/tdx/protocol"
+	"github.com/injoyai/tdx/v2/protocol"
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
@@ -18,7 +18,7 @@ func (c *Client) StockDailyBars(ctx context.Context, instrumentID int64, symbol 
 
 // StockDailyBarsSince fetches the boundary calendar day again plus all newer
 // bars. The comparison is date-only: SDK Kline.Time is an exchange observation
-// encoded in time.Local, while AlphaLake's canonical TradeDate is always UTC
+// in the market time zone, while AlphaLake's canonical TradeDate is always UTC
 // midnight carrying only the exchange-local Y/M/D fields.
 func (c *Client) StockDailyBarsSince(ctx context.Context, instrumentID int64, symbol string, since time.Time) ([]domain.DailyBar, error) {
 	if c == nil {
@@ -100,19 +100,19 @@ func dailyBarsFromResponse(instrumentID int64, symbol string, resp *protocol.Kli
 		if (since != nil && tradeDate.Before(*since)) || (until != nil && tradeDate.After(*until)) {
 			continue
 		}
-		volume, err := NormalizeStockVolume(k.Volume)
-		if err != nil {
-			return nil, fmt.Errorf("normalize %s %s volume: %w", symbol, tradeDate.Format("2006-01-02"), err)
+		// v2 already supplies shares and yuan, including in StandardResponse.
+		if k.Volume < 0 {
+			return nil, fmt.Errorf("negative volume for %s %s: %d", symbol, tradeDate.Format("2006-01-02"), k.Volume)
 		}
 		bars = append(bars, domain.DailyBar{
 			InstrumentID: instrumentID,
 			TradeDate:    tradeDate,
-			Open:         k.Open.Float64(),
-			High:         k.High.Float64(),
-			Low:          k.Low.Float64(),
-			Close:        k.Close.Float64(),
-			Volume:       volume,
-			Amount:       k.Amount.Float64(),
+			Open:         k.Open,
+			High:         k.High,
+			Low:          k.Low,
+			Close:        k.Close,
+			Volume:       k.Volume,
+			Amount:       k.Amount,
 			UpCount:      int64(k.UpCount),
 			DownCount:    int64(k.DownCount),
 			Source:       Provider,
@@ -122,7 +122,7 @@ func dailyBarsFromResponse(instrumentID int64, symbol string, resp *protocol.Kli
 }
 
 // canonicalTradeDate intentionally copies calendar fields rather than calling
-// t.UTC(). The TDX SDK encodes a market-local observation date using time.Local;
+// t.UTC(). The TDX SDK encodes a market-local observation date in the market time zone;
 // timezone conversion could therefore move the date. Within AlphaLake a DATE is
 // represented in Go as UTC midnight with no instant semantics.
 func canonicalTradeDate(t time.Time) time.Time {

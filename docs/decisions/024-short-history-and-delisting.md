@@ -22,9 +22,9 @@
 
 ## 退市先找TDX，再以正式公告定日
 
-原接口核对基于`github.com/injoyai/tdx v0.0.87`；当前已升级至v1.0.0并复核，以下日期字段边界未变：
+原接口核对基于`github.com/injoyai/tdx v0.0.87`；已按 `github.com/injoyai/tdx/v2` v2.3.0 复核，以下日期字段边界未变：
 
-- `protocol.Code`及`GetCodeAll`提供代码、名称等，没有上市/退市日期；当前`internal/source/tdx/instruments.go`未从此入口填写日期。
+- `tdx.Code`及`GetCodeAll`提供代码、名称等，没有上市/退市日期；当前`internal/source/tdx/instruments.go`未从此入口填写日期。
 - `protocol.FinanceInfo`提供`IPODate`（上市日期），没有退市日期；`UpdatedDate`是更新日期，不是退市日。这是接口结构审查，不是新增真实响应验收，不宣称TDX所有可能渠道都不存在退市信息。
 - 现有两次不同日期完整分区缺失确认，只界定源标识观测区间；名称含“退”、源记录消失、财报缺期或报价取得均不能单独确认是否已摘牌。
 

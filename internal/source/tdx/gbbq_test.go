@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/injoyai/tdx/protocol"
+	"github.com/injoyai/tdx/v2/protocol"
 )
 
 type fakeGBBQClient struct {
@@ -21,8 +21,8 @@ func (f *fakeGBBQClient) GetGbbq(code string) (*protocol.GbbqResp, error) {
 func TestFetchCorporateActionsNormalizesGBBQ(t *testing.T) {
 	day := time.Date(2026, 6, 30, 15, 0, 0, 0, time.Local)
 	fake := &fakeGBBQClient{resp: &protocol.GbbqResp{Count: 2, List: []*protocol.Gbbq{
-		{Code: "sh600519", Time: day, Category: 1, C1: 10.5, C2: 0, C3: 2, C4: 0},
-		{Code: "sh600519", Time: day.AddDate(0, 1, 0), Category: 5, C3: 123456789, C4: 200000000},
+		{Code: "sh.600519", Time: day, Category: 1, C1: 10.5, C2: 0, C3: 2, C4: 0},
+		{Code: "sh.600519", Time: day.AddDate(0, 1, 0), Category: 5, C3: 123456789, C4: 200000000},
 	}}}
 
 	observations, err := fetchCorporateActions(context.Background(), fake, "SH600519")
@@ -47,9 +47,9 @@ func TestFetchCorporateActionsNormalizesGBBQ(t *testing.T) {
 }
 
 func TestGBBQRejectsIncompleteOrMismatchedHistory(t *testing.T) {
-	valid := &protocol.Gbbq{Code: "sh600519", Time: time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), Category: 1}
+	valid := &protocol.Gbbq{Code: "sh.600519", Time: time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), Category: 1}
 	wrong := *valid
-	wrong.Code = "sz000001"
+	wrong.Code = "sz.000001"
 	for _, resp := range []*protocol.GbbqResp{
 		nil, {Count: 2, List: []*protocol.Gbbq{valid}},
 		{Count: 2, List: []*protocol.Gbbq{valid, nil}},

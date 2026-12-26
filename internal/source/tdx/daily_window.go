@@ -5,15 +5,16 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/injoyai/tdx/protocol"
+	tdxlib "github.com/injoyai/tdx/v2"
+	"github.com/injoyai/tdx/v2/protocol"
 )
 
 type dailyPageClient interface {
-	GetKlineDay(string, uint16, uint16) (*protocol.KlineResp, error)
+	GetKlineDay(string, uint16, uint16) (*tdxlib.KlineResp, error)
 }
 
 // Daily dates are unique. Calendar distance plus a boundary row suffices for
-// recent windows; older history keeps the SDK's 800-row page size.
+// recent windows; older windows use the standard protocol limit of 800 rows.
 func windowPageSize(start, now time.Time) uint16 {
 	days := int(canonicalTradeDate(now).Sub(canonicalTradeDate(start)) / (24 * time.Hour))
 	return uint16(min(800, max(16, days+2)))
@@ -28,7 +29,7 @@ func klineDayUntil(ctx context.Context, client dailyPageClient, code string, siz
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		page, err := client.GetKlineDay(code, uint16(offset), size)
+		page, err := standardDaily(client.GetKlineDay(code, uint16(offset), size))
 		if err != nil {
 			return nil, err
 		}

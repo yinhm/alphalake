@@ -6,12 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/injoyai/tdx/protocol"
+	tdxlib "github.com/injoyai/tdx/v2"
+	"github.com/injoyai/tdx/v2/protocol"
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
 type fakeCodeListClient struct {
-	responses map[protocol.Exchange]*protocol.CodeResp
+	responses map[protocol.Exchange]*tdxlib.CodeResp
 	errors    map[protocol.Exchange]error
 }
 
@@ -28,20 +29,33 @@ func TestSZSubscriptionAndRightsAreNotCompanyEquity(t *testing.T) {
 	}
 }
 
-func (f fakeCodeListClient) GetCodeAll(exchange protocol.Exchange) (*protocol.CodeResp, error) {
+func (f fakeCodeListClient) GetCodeAll(exchange protocol.Exchange) (*tdxlib.CodeResp, error) {
 	if err := f.errors[exchange]; err != nil {
 		return nil, err
 	}
 	return f.responses[exchange], nil
 }
 
+func TestCodeListRejectsForeignExchangeInPartition(t *testing.T) {
+	fake := fakeCodeListClient{responses: map[protocol.Exchange]*tdxlib.CodeResp{
+		protocol.ExchangeSH: {List: []tdxlib.Code{
+			{Instrument: protocol.Instrument{Exchange: protocol.ExchangeSH, Code: "600519"}},
+			{Instrument: protocol.Instrument{Exchange: protocol.ExchangeSZ, Code: "000001"}},
+		}},
+	}}
+	s, err := loadInstrumentSnapshot(t.Context(), fake, []protocol.Exchange{protocol.ExchangeSH}, time.Now())
+	if err != nil || len(s.Observations) != 1 || s.Observations[0].Identifier.Value != "sh600519" || s.Partitions[0].Complete {
+		t.Fatal(s, err)
+	}
+}
+
 func TestListInstrumentsNormalizesTDXCodeList(t *testing.T) {
-	fake := fakeCodeListClient{responses: map[protocol.Exchange]*protocol.CodeResp{
-		protocol.ExchangeSH: {List: []*protocol.Code{
-			{Code: "600519", Name: "贵州茅台"},
-			{Code: "510300", Name: "沪深300ETF"},
-			{Code: "113001", Name: "转债样例"},
-			{Code: "000001", Name: "上证指数"},
+	fake := fakeCodeListClient{responses: map[protocol.Exchange]*tdxlib.CodeResp{
+		protocol.ExchangeSH: {List: []tdxlib.Code{
+			{Instrument: protocol.Instrument{Exchange: protocol.ExchangeSH, Code: "600519"}, Name: "贵州茅台"},
+			{Instrument: protocol.Instrument{Exchange: protocol.ExchangeSH, Code: "510300"}, Name: "沪深300ETF"},
+			{Instrument: protocol.Instrument{Exchange: protocol.ExchangeSH, Code: "113001"}, Name: "转债样例"},
+			{Instrument: protocol.Instrument{Exchange: protocol.ExchangeSH, Code: "000001"}, Name: "上证指数"},
 		}},
 	}}
 
@@ -77,8 +91,8 @@ func TestListInstrumentsNormalizesTDXCodeList(t *testing.T) {
 }
 
 func TestInstrumentSnapshotUsesChinaCalendarDate(t *testing.T) {
-	fake := fakeCodeListClient{responses: map[protocol.Exchange]*protocol.CodeResp{
-		protocol.ExchangeSH: {List: []*protocol.Code{{Code: "600519", Name: "贵州茅台"}}},
+	fake := fakeCodeListClient{responses: map[protocol.Exchange]*tdxlib.CodeResp{
+		protocol.ExchangeSH: {List: []tdxlib.Code{{Instrument: protocol.Instrument{Exchange: protocol.ExchangeSH, Code: "600519"}, Name: "贵州茅台"}}},
 	}}
 	observedAt := time.Date(2026, 9, 3, 16, 30, 0, 0, time.UTC) // 2026-09-04 in China.
 	snapshot, err := loadInstrumentSnapshot(context.Background(), fake, []protocol.Exchange{protocol.ExchangeSH}, observedAt)
@@ -95,8 +109,8 @@ func TestInstrumentSnapshotUsesChinaCalendarDate(t *testing.T) {
 }
 
 func TestInstrumentSnapshotKeepsHealthyPartitionWhenAnotherIsEmpty(t *testing.T) {
-	fake := fakeCodeListClient{responses: map[protocol.Exchange]*protocol.CodeResp{
-		protocol.ExchangeSH: {List: []*protocol.Code{{Code: "600519", Name: "贵州茅台"}}},
+	fake := fakeCodeListClient{responses: map[protocol.Exchange]*tdxlib.CodeResp{
+		protocol.ExchangeSH: {List: []tdxlib.Code{{Instrument: protocol.Instrument{Exchange: protocol.ExchangeSH, Code: "600519"}, Name: "贵州茅台"}}},
 		protocol.ExchangeBJ: {List: nil},
 	}}
 	snapshot, err := loadInstrumentSnapshot(
@@ -117,8 +131,8 @@ func TestInstrumentSnapshotKeepsHealthyPartitionWhenAnotherIsEmpty(t *testing.T)
 
 func TestInstrumentSnapshotKeepsHealthyPartitionWhenAnotherFetchFails(t *testing.T) {
 	fake := fakeCodeListClient{
-		responses: map[protocol.Exchange]*protocol.CodeResp{
-			protocol.ExchangeSH: {List: []*protocol.Code{{Code: "600519", Name: "贵州茅台"}}},
+		responses: map[protocol.Exchange]*tdxlib.CodeResp{
+			protocol.ExchangeSH: {List: []tdxlib.Code{{Instrument: protocol.Instrument{Exchange: protocol.ExchangeSH, Code: "600519"}, Name: "贵州茅台"}}},
 		},
 		errors: map[protocol.Exchange]error{protocol.ExchangeBJ: errors.New("server unsupported")},
 	}
@@ -129,7 +143,7 @@ func TestInstrumentSnapshotKeepsHealthyPartitionWhenAnotherFetchFails(t *testing
 }
 
 func TestInstrumentSnapshotFailsOnlyWhenNoPartitionUsable(t *testing.T) {
-	fake := fakeCodeListClient{responses: map[protocol.Exchange]*protocol.CodeResp{
+	fake := fakeCodeListClient{responses: map[protocol.Exchange]*tdxlib.CodeResp{
 		protocol.ExchangeSH: {List: nil},
 		protocol.ExchangeBJ: {List: nil},
 	}}

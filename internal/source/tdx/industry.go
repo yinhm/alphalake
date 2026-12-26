@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/injoyai/tdx/protocol"
+	"github.com/injoyai/tdx/v2/protocol"
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
@@ -99,7 +99,7 @@ func fetchIndustrySnapshotResults(ctx context.Context, c industrySnapshotClient)
 // parseInconNames parses incon.dat (GBK text). Lines beginning with # are
 // section metadata; data lines are `code|name`.
 func parseInconNames(data []byte) map[string]string {
-	decoded := string(protocol.UTF8ToGBK(data))
+	decoded := string(protocol.GBKToUTF8(data))
 	out := make(map[string]string)
 	for _, line := range strings.Split(decoded, "\n") {
 		line = strings.TrimSpace(strings.TrimRight(line, "\r"))

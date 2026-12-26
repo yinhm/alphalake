@@ -12,7 +12,7 @@ import (
 const Provider = "tdx"
 
 // InstrumentKey is AlphaLake's provider-neutral bootstrap description for one
-// TDX symbol. It deliberately does not expose github.com/injoyai/tdx types.
+// TDX symbol. It deliberately does not expose github.com/injoyai/tdx/v2 types.
 type InstrumentKey struct {
 	ProviderSymbol string
 	Ticker         string
@@ -42,19 +42,6 @@ func NormalizeSymbol(symbol string) (InstrumentKey, error) {
 		return InstrumentKey{}, fmt.Errorf("unsupported TDX market prefix %q", prefix)
 	}
 	return InstrumentKey{ProviderSymbol: prefix + ticker, Ticker: ticker, ExchangeMIC: mic}, nil
-}
-
-// NormalizeStockVolume converts TDX SDK stock volume expressed in hands into
-// AlphaLake's canonical share/unit count. Index volume semantics are source-
-// specific and must not pass through this helper.
-func NormalizeStockVolume(hands int64) (int64, error) {
-	if hands < 0 {
-		return 0, fmt.Errorf("negative volume: %d", hands)
-	}
-	if hands > (1<<63-1)/100 {
-		return 0, fmt.Errorf("volume overflows int64: %d hands", hands)
-	}
-	return hands * 100, nil
 }
 
 // ActionFromGBBQ keeps the source category and raw fields losslessly. Higher
@@ -150,9 +137,9 @@ func GBBQObservation(symbol string, eventDate time.Time, category int, c1, c2, c
 			EffectiveDate:  eventDate,
 			FloatShares:    floatShares,
 			TotalShares:    totalShares,
-			Source:          Provider,
+			Source:         Provider,
 			SourceCategory: category,
-			SourceRecordID:  recordID,
+			SourceRecordID: recordID,
 		}
 	}
 	return observation, nil

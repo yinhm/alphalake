@@ -48,11 +48,11 @@
 
 ## TDX已有接口与本地链路
 
-上游[injoyai/tdx接口说明](https://github.com/injoyai/tdx/blob/master/README.md)，当前依赖v1.0.0接口复核（既有分类事实保留，不代表本轮重新采集）：
+按[上游 v2.3.0 标准行情接口](https://github.com/injoyai/tdx/blob/v2.3.0/conn_st.go)核对。以下能力按来源分别验收。
 
 - `GetTdxHy()`下载`tdxhy.cfg`，一次返回逐证券的通达信行业`TdxHy`及申万行业`SwHy`，无需逐家公司请求。
-- `GetZHBFiles()`取得`zhb.zip`，其中`incon.dat`提供行业代码、名称及可解析层级。不能只拿代码当行业名称，也不猜缺失的中间层。
-- `GetBlockData`/`GetBlockDataWithIndex`提供概念、风格、指数等板块；它们常多重重叠，不作为主营行业替代。
+- `GetZHBFiles()`取得`zhb.zip`，其中`incon.dat`提供行业代码、名称及可解析层级。目录缺名（如 `T00`）时拒绝受影响的体系，申万仍可独立取得。
+- `GetBlockData`/`GetBlockDataWithIndex`提供概念、风格、指数等板块；成员须带市场位。实测存在仅六位的代码，不能猜交易所或以此发布不完整成员。板块不作为主营行业替代。
 - `GetFinanceInfo()`有基础行业编号，但不是同一份申万分类目录；未核实编号词典前不能替代`SwHy`。
 
 `sync-industries`现在只刷新行业，按主库已有证券身份关联；需要新证券身份时先单独运行`sync-instruments`。未知成员留诊断，部分快照不关闭旧历史。既有链路为`sync-industries`→`classification.taxonomy/node/membership`，TDX与申万分别成体系，成功体系可独立提交。`valuation-readiness`已有行业成员及来源输出，`audit_reference_coverage`可检查关联与候选；无需再建第二套行业采集器。原生估值默认仍从已核验的达摩达兰参考取数，没有因为数据库存在申万就自动使用它选Beta。

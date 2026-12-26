@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/injoyai/tdx/protocol"
+	"github.com/injoyai/tdx/v2/protocol"
 	"github.com/yinhm/alphalake/internal/domain"
 )
 

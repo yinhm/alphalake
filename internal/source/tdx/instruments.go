@@ -6,7 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/injoyai/tdx/protocol"
+	tdxlib "github.com/injoyai/tdx/v2"
+	"github.com/injoyai/tdx/v2/protocol"
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
@@ -18,7 +19,7 @@ var aShareExchanges = []protocol.Exchange{
 var tdxMarketZone = time.FixedZone("Asia/Shanghai", 8*60*60)
 
 type codeListClient interface {
-	GetCodeAll(exchange protocol.Exchange) (*protocol.CodeResp, error)
+	GetCodeAll(exchange protocol.Exchange) (*tdxlib.CodeResp, error)
 }
 
 // InstrumentSnapshot returns the current TDX security master with independent
@@ -71,10 +72,12 @@ func loadInstrumentSnapshot(ctx context.Context, c codeListClient, exchanges []p
 			if err := ctx.Err(); err != nil {
 				return domain.InstrumentMasterSnapshot{}, err
 			}
-			if item == nil || strings.TrimSpace(item.Code) == "" {
+			if item.Instrument.Exchange != exchange {
+				partition.Complete = false
+				partitionErrors = append(partitionErrors, fmt.Sprintf("unexpected exchange for %s", item.Instrument))
 				continue
 			}
-			symbol := exchange.String() + item.Code
+			symbol := exchange.String() + item.Instrument.Code
 			key, err := NormalizeSymbol(symbol)
 			if err != nil {
 				partition.Complete = false

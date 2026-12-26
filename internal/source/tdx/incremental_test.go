@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/injoyai/tdx/protocol"
+	"github.com/injoyai/tdx/v2/protocol"
 )
 
 type fakeDailySinceClient struct {
@@ -28,17 +28,17 @@ func TestFetchStockDailyBarsSinceUsesCalendarDateAndKeepsBoundary(t *testing.T) 
 	loc := time.FixedZone("UTC-10", -10*60*60)
 	sdkBoundary := time.Date(2026, 9, 2, 15, 0, 0, 0, loc)
 	since := time.Date(2026, 9, 2, 0, 0, 0, 0, time.UTC)
-	bar := func(day time.Time, close int64) *protocol.Kline {
+	bar := func(day time.Time, close float64) *protocol.Kline {
 		return &protocol.Kline{
-			Open: protocol.Price(close - 10), High: protocol.Price(close + 10),
-			Low: protocol.Price(close - 20), Close: protocol.Price(close),
-			Volume: 100, Amount: protocol.Price(1000000), Time: day,
+			Open: close - 0.01, High: close + 0.01,
+			Low: close - 0.02, Close: close,
+			Volume: 100, Amount: 1000, Time: day,
 		}
 	}
 	fake := &fakeDailySinceClient{resp: &protocol.KlineResp{List: []*protocol.Kline{
-		bar(sdkBoundary.AddDate(0, 0, -1), 10000),
-		bar(sdkBoundary, 10100),
-		bar(sdkBoundary.AddDate(0, 0, 1), 10200),
+		bar(sdkBoundary.AddDate(0, 0, -1), 10),
+		bar(sdkBoundary, 10.1),
+		bar(sdkBoundary.AddDate(0, 0, 1), 10.2),
 	}}}
 
 	bars, err := fetchStockDailyBarsSince(context.Background(), fake, 7, "sh600519", since)

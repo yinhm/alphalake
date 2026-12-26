@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/injoyai/tdx/protocol"
+	"github.com/injoyai/tdx/v2/protocol"
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
@@ -39,12 +39,13 @@ func fetchCorporateActions(ctx context.Context, c gbbqClient, symbol string) ([]
 		return nil, fmt.Errorf("empty or incomplete GBBQ response for %s", key.ProviderSymbol)
 	}
 
+	sdkCode := key.ProviderSymbol[:2] + "." + key.Ticker
 	observations := make([]domain.CorporateActionObservation, 0, len(resp.List))
 	for _, event := range resp.List {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if event == nil || event.Code != key.ProviderSymbol {
+		if event == nil || event.Code != sdkCode {
 			return nil, fmt.Errorf("invalid GBBQ record identity for %s", key.ProviderSymbol)
 		}
 		observation, err := GBBQObservation(

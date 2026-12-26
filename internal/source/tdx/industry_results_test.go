@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/injoyai/tdx/protocol"
+	"github.com/injoyai/tdx/v2/protocol"
 )
 
 type fakeIndustryResultClient struct {
@@ -12,7 +12,7 @@ type fakeIndustryResultClient struct {
 	files       map[string][]byte
 }
 
-func (f fakeIndustryResultClient) GetTdxHy() ([]*protocol.TdxHy, error) { return f.assignments, nil }
+func (f fakeIndustryResultClient) GetTdxHy() ([]*protocol.TdxHy, error)    { return f.assignments, nil }
 func (f fakeIndustryResultClient) GetZHBFiles() (map[string][]byte, error) { return f.files, nil }
 
 func TestFetchIndustrySnapshotResultsKeepsShenwanWhenTDXBuildFails(t *testing.T) {
@@ -27,8 +27,12 @@ func TestFetchIndustrySnapshotResultsKeepsShenwanWhenTDXBuildFails(t *testing.T)
 		},
 	}
 	results, err := fetchIndustrySnapshotResults(context.Background(), client)
-	if err != nil { t.Fatal(err) }
-	if len(results) != 2 { t.Fatalf("len(results)=%d, want 2", len(results)) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("len(results)=%d, want 2", len(results))
+	}
 	if results[0].Code != ClassificationTDXIndustry || results[0].Error == "" || results[0].Snapshot != nil {
 		t.Fatalf("TDX result=%#v, want isolated build failure", results[0])
 	}

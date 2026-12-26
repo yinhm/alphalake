@@ -25,16 +25,6 @@ func TestNormalizeSymbol(t *testing.T) {
 	}
 }
 
-func TestNormalizeStockVolume(t *testing.T) {
-	got, err := NormalizeStockVolume(12345)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != 1234500 {
-		t.Fatalf("got %d shares", got)
-	}
-}
-
 func TestActionFromGBBQPreservesETFScale(t *testing.T) {
 	a := ActionFromGBBQ(1, 11, 0, 0, 2.0, 0)
 	if a.ActionType != "scale" || a.ScaleFactor != 2.0 || a.SourceCategory != 11 {

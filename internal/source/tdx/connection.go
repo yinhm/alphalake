@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/injoyai/ios"
-	tdxlib "github.com/injoyai/tdx"
+	"github.com/injoyai/ios/v2"
+	tdxlib "github.com/injoyai/tdx/v2"
 )
 
 const maxServerAttempts = 3
@@ -21,7 +21,7 @@ const financialNodeAttemptTimeout = 15 * time.Minute
 const financialFrameTimeout = 60 * time.Second
 
 type nodeSession struct {
-	sdk  *tdxlib.Client
+	sdk  *tdxlib.StConn
 	stop func()
 	once sync.Once
 }
@@ -135,7 +135,7 @@ func (c *Client) disconnect() {
 
 // withNode retries the whole SDK operation, discarding partial results. Local
 // domain validation happens outside this boundary, not by changing providers.
-func withNode[T any](ctx context.Context, c *Client, operation string, call func(*tdxlib.Client) (T, error)) (T, error) {
+func withNode[T any](ctx context.Context, c *Client, operation string, call func(*tdxlib.StConn) (T, error)) (T, error) {
 	var zero T
 	if c == nil {
 		return zero, errors.New("TDX client is not initialized")

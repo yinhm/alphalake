@@ -2,10 +2,12 @@ package tdx
 
 import (
 	"context"
-	"github.com/injoyai/tdx/protocol"
 	"reflect"
 	"testing"
 	"time"
+
+	tdxlib "github.com/injoyai/tdx/v2"
+	"github.com/injoyai/tdx/v2/protocol"
 )
 
 type pageFixture struct {
@@ -14,14 +16,21 @@ type pageFixture struct {
 	malformed *protocol.KlineResp
 }
 
-func (f *pageFixture) GetKlineDay(_ string, offset, count uint16) (*protocol.KlineResp, error) {
+func (f *pageFixture) GetKlineDay(_ string, offset, count uint16) (*tdxlib.KlineResp, error) {
 	f.calls = append(f.calls, count)
-	if f.malformed != nil {
-		return f.malformed, nil
-	}
+
 	end := max(0, len(f.rows)-int(offset))
 	start := max(0, end-int(count))
-	return &protocol.KlineResp{Count: uint16(end - start), List: f.rows[start:end]}, nil
+	resp := &tdxlib.KlineResp{Instrument: protocol.Instrument{Exchange: protocol.ExchangeSH, Code: "600004"}, Category: protocol.TypeKlineDay, Count: end - start}
+	rows := f.rows[start:end]
+	if f.malformed != nil {
+		resp.Count = int(f.malformed.Count)
+		rows = f.malformed.List
+	}
+	for _, row := range rows {
+		resp.List = append(resp.List, tdxlib.Kline{Standard: row})
+	}
+	return resp, nil
 }
 func TestDailyWindowUsesBoundedPagesWithoutChangingBars(t *testing.T) {
 	now := time.Date(2026, 10, 17, 0, 0, 0, 0, time.UTC)

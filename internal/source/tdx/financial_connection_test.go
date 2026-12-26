@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	tdxlib "github.com/injoyai/tdx"
-	"github.com/injoyai/tdx/protocol"
+	tdxlib "github.com/injoyai/tdx/v2"
+	"github.com/injoyai/tdx/v2/protocol"
 	"github.com/yinhm/alphalake/internal/source/tdx/financial"
 )
 
@@ -66,10 +66,10 @@ func TestQuoteAndFinancialRequestsUseSeparateConnections(t *testing.T) {
 	defer c.Close()
 	c.financial.hosts = []string{financialHost}
 	for range 100 {
-		count, err := withNode(t.Context(), c, "count", func(sdk *tdxlib.Client) (*protocol.CountResp, error) {
+		count, err := withNode(t.Context(), c, "count", func(sdk *tdxlib.StConn) (int, error) {
 			return sdk.GetCount(protocol.ExchangeSH)
 		})
-		if err != nil || count.Count != 7 {
+		if err != nil || count != 7 {
 			t.Fatal(count, err)
 		}
 		entries, _, err := c.ProfessionalFinancialFileList(t.Context())
@@ -82,50 +82,39 @@ func TestQuoteAndFinancialRequestsUseSeparateConnections(t *testing.T) {
 	}
 }
 
-func TestSDKFailedFrameClearsWaiter(t *testing.T) {
-	for _, closed := range []bool{false, true} {
-		host := reportTestServer(t, protocol.TypeCount, []byte{7, 0}, 50*time.Millisecond)
-		c, err := DialHosts([]string{host})
+func TestSDKCloseAfterDial(t *testing.T) {
+	for range 10 {
+		s, err := dialNode(t.Context(), reportTestServer(t, protocol.TypeCount, nil, 0))
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = withNode(t.Context(), c, "failed-frame", func(sdk *tdxlib.Client) (*protocol.CountResp, error) {
-			sdk.SetTimeout(10 * time.Millisecond)
-			if closed {
-				sdk.Close()
-			}
-			value, err := sdk.GetCount(protocol.ExchangeSH)
-			if err == nil || sdk.Wait.IsWait("1") {
-				t.Error("failed frame retained its waiter", closed, err)
-			}
-			return value, err
-		})
-		c.Close()
-		if err == nil {
-			t.Fatal("failed frame unexpectedly succeeded")
-		}
+		s.close()
 	}
 }
 
-func TestSDKRegistersWaiterBeforeWriting(t *testing.T) {
-	host := reportTestServer(t, protocol.TypeCount, []byte{7, 0}, 0)
-	c, err := DialHosts([]string{host})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	_, err = withNode(t.Context(), c, "early-response", func(sdk *tdxlib.Client) (*protocol.CountResp, error) {
-		sdk.Event.OnWriteWith = func(frame []byte) ([]byte, error) {
-			id := binary.LittleEndian.Uint32(frame[1:5])
-			if !sdk.Wait.IsWait(fmt.Sprint(id)) {
-				return nil, fmt.Errorf("request %d was written before its waiter existed", id)
-			}
-			return frame, nil
+func TestSDKFailedFrameDiscardsSession(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		slow := reportTestServer(t, protocol.TypeCount, []byte{7, 0}, 50*time.Millisecond)
+		next := reportTestServer(t, protocol.TypeCount, []byte{9, 0}, 0)
+		c, err := DialHosts([]string{slow, next})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return sdk.GetCount(protocol.ExchangeSH)
-	})
-	if err != nil {
-		t.Fatal(err)
+		defer c.Close()
+		attempts := 0
+		n, err := withNode(t.Context(), c, "failed-frame", func(sdk *tdxlib.StConn) (int, error) {
+			attempts++
+			if attempts == 1 {
+				sdk.SetTimeout(10 * time.Millisecond)
+				if closed {
+					sdk.Close()
+				}
+			}
+			return sdk.GetCount(protocol.ExchangeSH)
+		})
+		if err != nil || attempts != 2 || n != 9 {
+			t.Fatal("failed frame contaminated next session", closed, attempts, n, err)
+		}
 	}
 }
 

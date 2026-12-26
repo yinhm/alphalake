@@ -3,10 +3,11 @@ package tdx
 import (
 	"context"
 	"errors"
-	tdxlib "github.com/injoyai/tdx"
 	"slices"
 	"strings"
 	"testing"
+
+	tdxlib "github.com/injoyai/tdx/v2"
 )
 
 func TestNodeRecoveryAndThreeServerLimit(t *testing.T) {
@@ -22,10 +23,10 @@ func TestNodeRecoveryAndThreeServerLimit(t *testing.T) {
 		if host == "127.0.0.1:7709" {
 			return nil, errors.New("connect refused")
 		}
-		return &nodeSession{sdk: &tdxlib.Client{}, stop: func() { closed++ }}, nil
+		return &nodeSession{sdk: &tdxlib.StConn{}, stop: func() { closed++ }}, nil
 	}
 	calls := 0
-	value, e := withNode(context.Background(), c, "test", func(*tdxlib.Client) (string, error) {
+	value, e := withNode(context.Background(), c, "test", func(*tdxlib.StConn) (string, error) {
 		calls++
 		if calls == 1 {
 			return "partial", errors.New("request timeout")
@@ -35,13 +36,13 @@ func TestNodeRecoveryAndThreeServerLimit(t *testing.T) {
 	if e != nil || value != "complete" || calls != 2 || len(dials) != 3 || closed != 1 {
 		t.Fatal(value, e, calls, dials, closed)
 	}
-	_, e = withNode(context.Background(), c, "reuse", func(*tdxlib.Client) (string, error) { return "ok", nil })
+	_, e = withNode(context.Background(), c, "reuse", func(*tdxlib.StConn) (string, error) { return "ok", nil })
 	if e != nil || len(dials) != 3 {
 		t.Fatal("healthy node not retained", e, dials)
 	}
 	dials = nil
 	sentinel := errors.New("request failed")
-	value, e = withNode(context.Background(), c, "limit", func(*tdxlib.Client) (string, error) { return "partial", sentinel })
+	value, e = withNode(context.Background(), c, "limit", func(*tdxlib.StConn) (string, error) { return "partial", sentinel })
 	if value != "" || !errors.Is(e, sentinel) || len(dials) != 2 {
 		t.Fatal(value, e, dials)
 	}
@@ -66,12 +67,12 @@ func TestNodeCancellationClosesAndStops(t *testing.T) {
 		dials++
 		return &nodeSession{stop: func() { close(stopped) }}, nil
 	}
-	v, e := withNode(ctx, c, "cancel", func(*tdxlib.Client) (string, error) { cancel(); <-stopped; return "partial", nil })
+	v, e := withNode(ctx, c, "cancel", func(*tdxlib.StConn) (string, error) { cancel(); <-stopped; return "partial", nil })
 	if v != "" || !errors.Is(e, context.Canceled) || dials != 1 {
 		t.Fatal(v, e, dials)
 	}
 	c.Close()
-	_, e = withNode(context.Background(), c, "closed", func(*tdxlib.Client) (int, error) { t.Fatal("closed client called"); return 0, nil })
+	_, e = withNode(context.Background(), c, "closed", func(*tdxlib.StConn) (int, error) { t.Fatal("closed client called"); return 0, nil })
 	if e == nil {
 		t.Fatal("closed client accepted")
 	}

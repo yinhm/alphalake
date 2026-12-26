@@ -73,6 +73,8 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 ./alphalake materialize-fundamentals "$ALPHALAKE_DB"
 ```
 
+升级 SDK 后用 `go version -m ./alphalake` 对照 `go.mod`，确认使用 `github.com/injoyai/tdx/v2`。沪深股票／ETF 日线成交量已是股／份，核对时不再乘 100。港股扩展行情不在日常刷新范围。
+
 在线优先校验`tdx-cache/gpcw.txt`及本地ZIP；清单未变不重复下载。专业财务使用已批准的计算服务器独立连接，行情／分类仍按上游`tdx.Hosts`顺序；各请求最多三台，专业财务仅用 calc.tdx.com.cn 和 calc2.tdx.com.cn，不足三台不循环。禁止另找HTTP后备、重启或分段重组。上游失败可以明确使用可信缓存，不称最新；显式离线加`--offline`，不触网。只有确实要处理全部缓存时才用`--all`。
 
 源维护收据`alphalake-financial-sync-v1`列运行、缓存回退和错误；partial时先核对哪些范围实际提交，不凭非零退出把全部成功事务丢弃，也不把旧事实冒称本轮完成。标准物化后重开检查增改删及缺项。公告日期／CNINFO关联不足不阻断有效当前数值，单位、身份、期间及语义冲突仍拒绝。单纯财务刷新不代表网页更新。
