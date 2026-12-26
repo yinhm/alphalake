@@ -16,6 +16,19 @@ type fakeCodeListClient struct {
 	errors    map[protocol.Exchange]error
 }
 
+func TestTDXFundClassification(t *testing.T) {
+	for _, symbol := range []string{"sh508000", "sh508099", "sh508600", "sh508799", "sz180101", "sz180999", "sz181001", "sz181999"} {
+		if got := classifyInstrument(symbol); got != domain.InstrumentFund {
+			t.Errorf("REIT %s classified as %s", symbol, got)
+		}
+	}
+	for _, symbol := range []string{"sh510300", "sh551000", "sz159919"} {
+		if got := classifyInstrument(symbol); got != domain.InstrumentETF {
+			t.Errorf("ETF %s classified as %s", symbol, got)
+		}
+	}
+}
+
 func TestSZSubscriptionAndRightsAreNotCompanyEquity(t *testing.T) {
 	for _, symbol := range []string{"sz030001", "sz033001", "sz034001", "sz036001", "sz037001", "sz038043", "sz039999", "sz070001", "sz080001"} {
 		if got := classifyInstrument(symbol); got != domain.InstrumentUnknown {

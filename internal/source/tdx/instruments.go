@@ -143,6 +143,12 @@ func classifyInstrument(symbol string) domain.InstrumentType {
 	}
 	switch {
 	case protocol.IsETF(symbol):
+		// SDK v2 groups REITs with ETFs. Use the exchange allocations in ADR 001.
+		code := strings.ToLower(symbol)
+		if (code >= "sh508000" && code <= "sh508099") || (code >= "sh508600" && code <= "sh508799") ||
+			(code >= "sz180101" && code <= "sz180999") || (code >= "sz181001" && code <= "sz181999") {
+			return domain.InstrumentFund
+		}
 		return domain.InstrumentETF
 	case protocol.IsConvertibleBond(symbol):
 		return domain.InstrumentBond

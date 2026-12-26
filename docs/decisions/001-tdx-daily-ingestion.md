@@ -44,7 +44,9 @@ TDX 增量抓取到达最新已存储日时停止，但保留该边界记录并�
 初始全市场循环采集：
 
 - A 股股票；
-- TDX SDK 分类为 ETF 的 ETF/LOF。
+- ETF/LOF，排除被 SDK 的 `IsETF` 一并识别的公募 REITs。
+
+上游 v2 的 `IsETF` 按沪深基金大类判断。按[上交所证券代码段分配指南](https://www.sse.com.cn/lawandrules/guide2025/stock/jyglywznylc/zn/c/c_20261217_10841120.shtml)和[深交所不动产基金代码通知](https://investor.szse.cn/marketServices/technicalservice/notice/t20260306_619323.html)，沪市 508000–508099、508600–508799，深市 180101–180999、181001–181999 归入 `fund`。主档保留，股票及 ETF 日线、股本变迁、复权批次排除，已有历史不删除。沪市 551 开头的债券 ETF 仍属于 `etf`。
 
 暂时跳过指数与可转债。
 
