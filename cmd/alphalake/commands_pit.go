@@ -26,6 +26,8 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 		return true, errHelp
 	}
 	switch args[0] {
+	case "lixinger":
+		return true, runLixinger(ctx, args[1:], os.Stdout)
 	case "sync-macro", "macro-series", "macro-data", "export-macro", "upgrade-macro-data":
 		return true, runMacroData(ctx, args[0], args[1:])
 	case "sync-earnings-guidance", "earnings-guidance", "upgrade-earnings-guidance":

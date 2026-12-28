@@ -35,7 +35,7 @@ func isHelpFlag(arg string) bool {
 	return false
 }
 
-// 每个命令的第一个位置参数都是 db-path，帮助标志落在命令名或该位置必是误用
+// 帮助标志出现在命令名或第一个位置参数时，不启动采集
 // （alphalake --help / alphalake sync-filings --help）。
 func helpRequested(args []string) bool {
 	if len(args) == 0 {
@@ -67,6 +67,8 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  upgrade-earnings-guidance <unpublished-schema57-copy>")
 	fmt.Fprintln(os.Stderr, "usage: alphalake <command> [args] [--include-bse] (default: Shanghai/Shenzhen)")
 	fmt.Fprintln(os.Stderr, "commands:")
+	fmt.Fprintln(os.Stderr, `  lixinger <hk/company|hk/industry|hk/index 及子路径，或 macro/currency-exchange-rate> --params '<JSON>'`)
+	fmt.Fprintln(os.Stderr, `    例: alphalake lixinger hk/company --params '{"stockCodes":["00700"]}' (只读，凭据见 config/lixinger.json)`)
 	fmt.Fprintln(os.Stderr, "  financial-statements <db-path> <code> --period YYYY-MM-DD --as-of RFC3339 [--include-evidence]")
 	fmt.Fprintln(os.Stderr, "  tdx-financial-fields (source dictionary, not valuation eligibility)")
 	fmt.Fprintln(os.Stderr, "  export-financial-source <db-path> <six-digit-code> --period YYYY-MM-DD")

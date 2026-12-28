@@ -1,4 +1,6 @@
 /alphalake
+# Local credentials (including editor backups).
+/config/
 /data/
 /workspace/
 *.duckdb
