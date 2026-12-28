@@ -67,6 +67,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  upgrade-earnings-guidance <unpublished-schema57-copy>")
 	fmt.Fprintln(os.Stderr, "usage: alphalake <command> [args] [--include-bse] (default: Shanghai/Shenzhen)")
 	fmt.Fprintln(os.Stderr, "commands:")
+	fmt.Fprintln(os.Stderr, "  futu permissions (只读查询富途港股行情权限和总额度)")
 	fmt.Fprintln(os.Stderr, `  lixinger <hk/company|hk/industry|hk/index 及子路径，或 macro/currency-exchange-rate> --params '<JSON>'`)
 	fmt.Fprintln(os.Stderr, `    例: alphalake lixinger hk/company --params '{"stockCodes":["00700"]}' (只读，凭据见 config/lixinger.json)`)
 	fmt.Fprintln(os.Stderr, "  financial-statements <db-path> <code> --period YYYY-MM-DD --as-of RFC3339 [--include-evidence]")

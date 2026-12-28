@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/yinhm/alphalake/internal/domain"
 	"github.com/yinhm/alphalake/internal/ingest"
 	"github.com/yinhm/alphalake/internal/source/cninfo"
+	"github.com/yinhm/alphalake/internal/source/futu"
 	duckstore "github.com/yinhm/alphalake/internal/store/duckdb"
 )
 
@@ -26,6 +28,15 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 		return true, errHelp
 	}
 	switch args[0] {
+	case "futu":
+		if len(args) != 2 || args[1] != "permissions" {
+			return true, usageError("futu permissions")
+		}
+		permissions, err := futu.QuotePermissions(ctx)
+		if err != nil {
+			return true, err
+		}
+		return true, json.NewEncoder(os.Stdout).Encode(permissions)
 	case "lixinger":
 		return true, runLixinger(ctx, args[1:], os.Stdout)
 	case "sync-macro", "macro-series", "macro-data", "export-macro", "upgrade-macro-data":

@@ -46,6 +46,7 @@
 - 个股阅读：`workspace/derived/stock/current.json`、`coverage.json`及`api-validation.json`；主库变更须经独立投影发布后才进入Stock。
 - [通达信数据源](guides/tdx-failover.md)使用上游 v2.3.0，已撤销 v1 本地补丁。沪深行情、申万和专业财务沿用既有入口。港股仅做上游只读验证。
 - [理杏仁](guides/lixinger.md)已接入港股公司、行业、指数及汇率的按需只读查询。凭据仅存本机 `config/lixinger.json`。尚未接入主库标准事实、组合记账或估值发布。
+- [富途 REST](guides/futu.md)支持 Ed25519 签名和只读行情授权自检，可查看港股证券档位与总额度。未接入日常同步、估值或交易。
 - 财务历史：普通官方一致定义扩至2015年，已接通批量补源、旧值比较、压实及主库／双SQLite发布；零值与语义限制保留。实际期间、失败包、冲突及网页验收见`workspace/derived/financial-history-fill/current.json`所指运行，不将历史跨度等同于逐期齐全。专业财务沿获批计算服务器同步，节点与文件预算见[连接规则](guides/tdx-failover.md)；新缓存不等于主库或网页更新，旧包与新清单的版本差异须分别核验。十年度／四十季度是显示窗口，上市前／缺源仍留空，不是估值门槛。
 - 历史补齐与资源验收：共享运行血缘及历史映射重建保留在`workspace/derived/financial-history-20261028/`，补包、压实与协调发布收据沿上述当前运行查询；保留来源失败、旧值逐项比较及文件整理结果。这些是数据能力验收，不是新增公司研究。
 
