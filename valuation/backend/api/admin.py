@@ -12,11 +12,9 @@ Endpoints:
   POST /api/admin/upload/markets-dataset    multipart upload of a ginzu_cc_*.xls
   POST /api/admin/upload/damodaran          multipart upload of a Damodaran file
   POST /api/admin/upload/industry-lookup    multipart upload of indname.xlsx
-  POST /api/admin/refresh-database          rebuild SQLite from current .xls files
   POST /api/admin/refresh-knowledge-base    reload DamodaranStore + IndustryMapper
 
-Uploads write atomically (.tmp + rename) and auto-trigger the matching
-refresh. Raw file download is NEVER exposed — confidentiality is
+Uploads write atomically (.tmp + rename). Financial snapshots are published separately. Raw file download is NEVER exposed — confidentiality is
 structural.
 """
 from __future__ import annotations
@@ -25,7 +23,6 @@ from data_sources.paths import workspace_path
 
 import os
 import re
-import shutil
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -132,41 +129,17 @@ def _fmt_bytes(n: int) -> str:
 def dataset_status(_: None = None, x_admin_token: Annotated[str | None, Header()] = None) -> dict:
     require_admin(x_admin_token)
 
-    # Match the ingester's file-discovery pattern exactly (see
-    # `_group_files` in tools/ingest_us_cn_hk_dataset.py) so the UI shows
-    # every file that will actually feed the rebuild — NOT just legacy
-    # `ginzu_cc_*.xls`. Critical: the ingester unioning files the operator
-    # can't see is exactly how stale+current data get silently mixed.
     markets_files = _manifest(MARKETS_DATASET_DIR, "*.xls*")
     damodaran_files = _manifest(DAMODARAN_DIR, "*.xls*")
     lookup_files = _manifest(INDUSTRY_LOOKUP_DIR, "*.xls*")
 
-    # DB state — report both the active (admin-built or seed) and the
-    # shipped seed so the operator can tell which one is live and
-    # whether the seed is stale relative to a recent admin refresh.
     active_path = db.get_db_path()
     db_state: dict = {
         "path": str(active_path),
         "exists": active_path.exists(),
-        "is_seed": active_path == db.SEED_DB_PATH,
     }
     db_state["size_bytes"] = active_path.stat().st_size if db_state["exists"] else None
     db_state["size_human"] = _fmt_bytes(db_state["size_bytes"]) if db_state["exists"] else None
-
-    # Seed status — shipped to the public repo
-    db_state["seed_path"] = str(db.SEED_DB_PATH)
-    db_state["seed_exists"] = db.SEED_DB_PATH.exists()
-    if db_state["seed_exists"]:
-        ss = db.SEED_DB_PATH.stat()
-        db_state["seed_size_human"] = _fmt_bytes(ss.st_size)
-        db_state["seed_mtime"] = datetime.fromtimestamp(ss.st_mtime).isoformat(timespec="seconds")
-    # Admin DB status — private to this instance
-    db_state["admin_db_path"] = str(db.DB_PATH)
-    db_state["admin_db_exists"] = db.DB_PATH.exists()
-    if db_state["admin_db_exists"]:
-        adb_stat = db.DB_PATH.stat()
-        db_state["admin_db_size_human"] = _fmt_bytes(adb_stat.st_size)
-        db_state["admin_db_mtime"] = datetime.fromtimestamp(adb_stat.st_mtime).isoformat(timespec="seconds")
 
     last_ingest = None
     if db_state["exists"]:
@@ -229,8 +202,7 @@ def upload_markets_dataset(
     x_admin_token: Annotated[str | None, Header()] = None,
 ) -> dict:
     """Upload a single ginzu_cc_*.xls file. Validates filename, saves atomically.
-    Does NOT auto-ingest — the client should call /refresh-database once all
-    files for the batch have been uploaded."""
+    Uploads do not replace the published valuation database."""
     require_admin(x_admin_token)
 
     # Save the uploaded file with its original name (minus any path
@@ -259,7 +231,7 @@ def upload_markets_dataset(
         "saved": str(target),
         "filename": name,
         "size_bytes": bytes_written,
-        "next_step": "Call POST /api/admin/refresh-database to rebuild the SQLite from all current files.",
+        "next_step": "Financial snapshots are published separately by AlphaLake.",
     }
 
 
@@ -369,7 +341,7 @@ def clear_section(section: str, x_admin_token: Annotated[str | None, Header()] =
     """Delete every file in the given section folder (markets-dataset,
     damodaran, or industry-lookup). Call BEFORE uploading a fresh batch so
     the next refresh doesn't accidentally union new files with stale ones.
-    Does not touch the SQLite DB — a Rebuild is still needed afterwards."""
+    Does not alter the published snapshot."""
     require_admin(x_admin_token)
     if section not in _SECTION_DIRS:
         raise HTTPException(status_code=400, detail=f"Unknown section {section!r}")
@@ -385,7 +357,7 @@ def clear_section(section: str, x_admin_token: Annotated[str | None, Header()] =
         "section": section,
         "removed": removed,
         "count": len(removed),
-        "next_step": f"Drop a fresh batch into the {section} zone, then click Rebuild.",
+        "next_step": "Financial snapshots are published separately by AlphaLake.",
     }
 
 
@@ -408,58 +380,13 @@ def delete_section_file(
         "status": "ok",
         "section": section,
         "removed": target.name,
-        "next_step": "Click Rebuild to regenerate the database.",
+        "next_step": "Financial snapshots are published separately by AlphaLake.",
     }
 
 
 # ---------------------------------------------------------------------------
 # Refresh endpoints
 # ---------------------------------------------------------------------------
-
-@router.post("/refresh-database")
-def refresh_database(x_admin_token: Annotated[str | None, Header()] = None) -> dict:
-    """Rebuild the local admin SQLite from current ginzu_cc_*.xls files,
-    then regenerate the scrubbed public seed database.
-
-    Two-step atomic refresh:
-      1. ingest()         → backend/data_sources/us_cn_hk.sqlite (admin DB,
-                            gitignored, includes ingest_log)
-      2. build_seed()     → backend/data/valuation_seed.sqlite   (shipped
-                            seed — dropped ingest_log, neutral metadata)
-
-    After this endpoint returns, the operator's next step is a single
-    git command: `git add backend/data/valuation_seed.sqlite && git
-    commit -m "data: refresh seed" && git push`. The UI shows this hint.
-    """
-    require_admin(x_admin_token)
-
-    from tools.ingest_us_cn_hk_dataset import ingest
-    from tools.build_seed_database import build_seed
-
-    try:
-        ingest_report = ingest(MARKETS_DATASET_DIR)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ingest failed: {e}")
-
-    # Rebuild the public seed so the shipped database stays in sync.
-    seed_report: dict | None = None
-    seed_error: str | None = None
-    try:
-        seed_report = build_seed()
-    except Exception as e:
-        seed_error = str(e)
-
-    return {
-        "ingest": ingest_report,
-        "seed": seed_report,
-        "seed_error": seed_error,
-        "publish_hint": (
-            "To publish the rebuilt seed to the public repo, run: "
-            "cd <repo> && git add backend/data/valuation_seed.sqlite && "
-            "git commit -m 'data: refresh seed' && git push"
-        ),
-    }
-
 
 @router.post("/refresh-knowledge-base")
 def refresh_knowledge_base(x_admin_token: Annotated[str | None, Header()] = None) -> dict:
@@ -493,12 +420,3 @@ def refresh_knowledge_base(x_admin_token: Annotated[str | None, Header()] = None
         "refreshed_at": datetime.utcnow().isoformat() + "Z",
         "warnings": warnings,
     }
-
-
-@router.post("/refresh-all")
-def refresh_all(x_admin_token: Annotated[str | None, Header()] = None) -> dict:
-    """Refresh everything (markets DB + knowledge base)."""
-    require_admin(x_admin_token)
-    db_report = refresh_database(x_admin_token)
-    kb_report = refresh_knowledge_base(x_admin_token)
-    return {"database": db_report, "knowledge_base": kb_report}

@@ -1,9 +1,5 @@
 /**
- * Admin Data Sources page — the ONE place an operator uploads new screener
- * files, new Damodaran releases, or a refreshed industry lookup. Refresh
- * buttons trigger deterministic-Python ingest; refresh summary rendered
- * inline so operator can read the report without SSH.
- *
+ * Upload sources and reload reference data. AlphaLake publishes financial snapshots separately.
  * Access: requires AD_CC_ADMIN_TOKEN env var set on the server + the
  * corresponding token stored in localStorage (see setAdminToken). Non-admin
  * users never reach this route — the sidebar hides the link entirely.
@@ -13,7 +9,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import {
-  adminDatasetStatus, adminUploadFile, adminRefreshDatabase, adminRefreshKnowledgeBase,
+  adminDatasetStatus, adminUploadFile, adminRefreshKnowledgeBase,
   adminWhoami, setAdminToken, adminClearSection, adminDeleteFile,
 } from '../api/client';
 import type { DatasetStatus, RefreshReport, FileManifestEntry } from '../api/client';
@@ -120,7 +116,7 @@ export default function AdminDataSources() {
     const label = { 'markets-dataset': 'markets dataset',
                     'damodaran': 'Damodaran reference data',
                     'industry-lookup': 'industry lookup' }[kind];
-    if (!confirm(`Delete ALL files in "${label}"? This cannot be undone. (The database will stay intact until you click Rebuild.)`)) return;
+    if (!confirm(`Delete ALL files in "${label}"? This cannot be undone.`)) return;
     setBusy(`clear-${kind}`);
     try {
       const r = await adminClearSection(kind);
@@ -191,12 +187,11 @@ export default function AdminDataSources() {
     setBusy(null);
   }, [selectedFiles, refreshStatus]);
 
-  const onRefresh = async (which: 'database' | 'knowledge-base') => {
+  const onRefresh = async () => {
+    const which = 'knowledge-base';
     setBusy(`refresh-${which}`);
     try {
-      const r = which === 'database'
-        ? await adminRefreshDatabase()
-        : await adminRefreshKnowledgeBase();
+      const r = await adminRefreshKnowledgeBase();
       setReport({ kind: which, report: r });
       await refreshStatus();
     } catch (e) {
@@ -269,9 +264,7 @@ export default function AdminDataSources() {
       </div>
 
       <p className="text-sm text-slate-600">
-        Upload new data files by dropping them into the relevant section. Files save to
-        the server filesystem; click the refresh button to rebuild the database or reload
-        the in-memory singletons. All operations are deterministic Python — no LLM.
+        Uploads are stored on the server. AlphaLake publishes financial snapshots separately.
       </p>
 
       {/* === SECTION 1 — Markets Dataset === */}
@@ -300,49 +293,8 @@ export default function AdminDataSources() {
               <>
                 <span className="font-mono">{status.database.company_count.toLocaleString()}</span> companies,
                 {' '}<span className="font-mono">{status.database.size_human}</span>
-                {status.database.is_seed ? (
-                  <span className="ml-1 text-amber-700 font-semibold">(serving shipped seed)</span>
-                ) : (
-                  <span className="ml-1 text-emerald-700 font-semibold">(admin-built, local)</span>
-                )}
               </>
-            ) : <span className="text-slate-500">(not built)</span>}
-          </div>
-          <button
-            onClick={() => onRefresh('database')}
-            disabled={busy !== null}
-            className="ml-auto px-3 py-1.5 bg-blue-600 text-white rounded-md text-xs hover:bg-blue-700 disabled:opacity-40"
-          >
-            {busy === 'refresh-database' ? '…' : '↻ Rebuild database + seed'}
-          </button>
-        </div>
-
-        {/* Dual-DB detail block — admin (private) and seed (published). */}
-        <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] font-mono">
-          <div className="bg-slate-50 border border-slate-200 rounded p-2">
-            <div className="text-[10px] uppercase text-slate-500 mb-1">
-              Admin DB (local, gitignored)
-            </div>
-            {status.database.admin_db_exists ? (
-              <>
-                <div className="truncate" title={status.database.admin_db_path}>{status.database.admin_db_path}</div>
-                <div>{status.database.admin_db_size_human} · mtime {status.database.admin_db_mtime?.replace('T', ' ')}</div>
-              </>
-            ) : <div className="text-slate-500">(not built)</div>}
-          </div>
-          <div className="bg-emerald-50 border border-emerald-200 rounded p-2">
-            <div className="text-[10px] uppercase text-emerald-700 mb-1">
-              Public Seed (committed to repo)
-            </div>
-            {status.database.seed_exists ? (
-              <>
-                <div className="truncate" title={status.database.seed_path}>{status.database.seed_path}</div>
-                <div>{status.database.seed_size_human} · mtime {status.database.seed_mtime?.replace('T', ' ')}</div>
-                <div className="text-emerald-700 mt-1 text-[10px]">
-                  After rebuild, git add / commit / push to publish.
-                </div>
-              </>
-            ) : <div className="text-slate-500">(not yet generated)</div>}
+            ) : <span className="text-slate-500">(not published)</span>}
           </div>
         </div>
 
@@ -379,7 +331,7 @@ export default function AdminDataSources() {
         <div className="flex items-center gap-4 pt-2 text-xs">
           <div>{status.knowledge_base_damodaran.files.length} files</div>
           <button
-            onClick={() => onRefresh('knowledge-base')}
+            onClick={onRefresh}
             disabled={busy !== null}
             className="ml-auto px-3 py-1.5 bg-blue-600 text-white rounded-md text-xs hover:bg-blue-700 disabled:opacity-40"
           >
@@ -469,7 +421,7 @@ function DataSourceSection({
                 onClick={() => onDeleteSelected(kind)}
                 disabled={busy !== null}
                 className="text-red-700 hover:text-red-800 font-semibold hover:underline disabled:opacity-40"
-                title="Delete the checked files. Database stays intact until you click Rebuild."
+                title="Delete the checked files. This leaves the published snapshot intact."
               >
                 {busy === `delete-selected-${kind}` ? 'Deleting…' : `🗑 Delete selected (${selected.size})`}
               </button>

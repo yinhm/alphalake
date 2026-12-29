@@ -62,17 +62,9 @@ markets_dataset/
 ginzu_cc_*.xls
 ginzu_cc_*.xlsx
 
-# Admin-built local database (derived from raw screener files via the
-# admin refresh endpoint). Contains operator's upload manifest in
-# ingest_log — kept local-only. The scrubbed distribution form lives
-# at backend/data/valuation_seed.sqlite (COMMITTED to the repo).
-backend/data_sources/*.sqlite
-backend/data_sources/*.sqlite-journal
-backend/data_sources/*.sqlite-wal
-backend/data_sources/*.sqlite-shm
-
-# (backend/data/valuation_seed.sqlite is explicitly NOT gitignored —
-#  it's the public seed that clones load on first run.)
+# Local databases and transient journals
+backend/data/*.sqlite*
+backend/data_sources/*.sqlite*
 
 # Aswath Damodaran's reference workbooks and datasets — SHIPPED with
 # the repo so clone-and-run works out of the box. Sourced from
