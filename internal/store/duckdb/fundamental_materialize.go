@@ -17,7 +17,7 @@ import (
 type CanonicalFundamentalResult struct{ Candidates, Materialized, Inserted, Updated, Removed, Rejected int }
 
 // FinancialArchiveRoot uses the caller's explicit workspace or the database's
-// directory. A moved database must be accompanied by its immutable evidence.
+// directory for ingestion or explicit source audits. Consumers need only the database.
 func FinancialArchiveRoot(ctx context.Context, db *sql.DB) (string, error) {
 	if root := os.Getenv("ALPHALAKE_WORKSPACE"); root != "" {
 		return filepath.Abs(root)

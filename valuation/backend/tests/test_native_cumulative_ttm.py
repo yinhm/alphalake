@@ -73,7 +73,7 @@ def snapshot(monkeypatch):
     def build(rows):
         conn=sqlite3.connect(':memory:'); conn.row_factory=sqlite3.Row
         def fetch(code,end):
-            return dict(contract_version='alphalake-valuation-v2',code=code,report_period=end.isoformat(),
+            return dict(contract_version='alphalake-valuation-v3',code=code,report_period=end.isoformat(),
                 information_as_of=asof.isoformat(),facts=[r for r in rows if r['period']<=end.isoformat()],source_conflicts=[])
         export_snapshot(conn,[company],fetch,date(2026,6,30),asof,years=6)
         conn.executemany('INSERT OR REPLACE INTO metadata VALUES(?,?)', dict(report_period='2026-06-30',

@@ -124,12 +124,16 @@ func TestReviewedSourceZeroExportAndRevocation(t *testing.T) {
 	check(err)
 	export(1)
 	check(os.WriteFile(filepath.Join(root, "annual.pdf"), []byte("%PDF-corrupt"), 0600))
-	if e := ExportFinancialSQLiteRows(ctx, db, filepath.Join(t.TempDir(), "bad-pdf"), []string{"300866"}, []string{"bonds_payable"}, period, period, time.Now(), nil, nil); e == nil {
-		t.Fatal("corrupt PDF accepted")
+	raw, _ = json.Marshal(restore)
+	recheck := restore
+	recheck.SupersedesSHA256 = fmt.Sprintf("%x", sha256.Sum256(raw))
+	if _, e := ImportReviewedSupplements(ctx, db, []ReviewedSupplement{recheck}); e == nil || !strings.Contains(e.Error(), "review PDF integrity failure") {
+		t.Fatal("corrupt PDF accepted at import", e)
 	}
-	check(os.WriteFile(filepath.Join(root, "annual.pdf"), pdf, 0600))
-	check(os.WriteFile(sourcePath, []byte("corrupt"), 0600))
-	if e := ExportFinancialSQLiteRows(ctx, db, filepath.Join(t.TempDir(), "bad"), []string{"300866"}, []string{"bonds_payable"}, period, period, time.Now(), nil, nil); e == nil {
-		t.Fatal("corrupt source accepted")
-	}
+	check(os.Remove(sourcePath))
+	check(os.Remove(filepath.Join(root, "annual.pdf")))
+	export(1)
+	_, err = db.ExecContext(ctx, `UPDATE fundamental.reviewed_supplement SET reviewed_record=replace(reviewed_record,'review restored','modified')`)
+	check(err)
+	export(0)
 }

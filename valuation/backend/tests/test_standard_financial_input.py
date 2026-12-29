@@ -26,7 +26,7 @@ def sample():
                 statement_scope='provider_default',fact_id=end+'/'+field,available_at='2026-08-31T00:00:00Z',artifact_sha256='raw'))
     asof=datetime.fromisoformat('2026-09-26T00:00:00+00:00')
     def fetch(code,end):
-        return dict(contract_version='alphalake-valuation-v2',code=code,report_period=end.isoformat(),information_as_of=asof.isoformat(),facts=[r for r in facts if r['period']<=end.isoformat()],source_conflicts=[])
+        return dict(contract_version='alphalake-valuation-v3',code=code,report_period=end.isoformat(),information_as_of=asof.isoformat(),facts=[r for r in facts if r['period']<=end.isoformat()],source_conflicts=[])
     export_snapshot(conn,[dict(symbols=['sz300866'],symbol_count=1,identifier_count=1,exchange_mic='XSHE',instrument_id=7,name='样本')],fetch,date(2026,6,30),asof)
     conn.execute("INSERT OR REPLACE INTO metadata VALUES('report_period','2026-06-30')")
     yield conn

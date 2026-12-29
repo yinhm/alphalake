@@ -1,4 +1,4 @@
-"""AlphaLake v1 输入适配：标准查询优先，显式附注独立供给，政策不回写源事实。"""
+"""AlphaLake 标准财务输入适配：标准查询优先，显式附注独立供给，政策不回写源事实。"""
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 import hashlib
@@ -17,9 +17,18 @@ from engine.data_dictionary import (CompanyValuationInput, PreparedTTM, RawFinan
     MacroInputs, IndustryData, MethodologyChoices, ValuationAssumptions, EquityBridgeInputs, ForecastYear, ConvertibleDebt)
 
 
+def fact_digest(f):
+    """与 DuckDB 导出共用字段顺序。摘要用于核对传输一致性，不认证原始来源。"""
+    keys = ('fact_id', 'instrument_id', 'code', 'period', 'field', 'unit', 'period_type',
+            'statement_scope', 'multiplier', 'value', 'artifact_sha256')
+    if any(f.get(k) is None or '|' in str(f[k]) for k in keys):
+        raise ValueError('missing or invalid standard fact component')
+    return hashlib.sha256('|'.join(str(f[k]) for k in keys).encode()).hexdigest()
+
+
 class Snapshot(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    contract_version: Literal['alphalake-valuation-v2']
+    contract_version: Literal['alphalake-valuation-v3']
     code: str = Field(pattern=r'^\d{6}$')
     report_period: date
     information_as_of: datetime
@@ -37,6 +46,11 @@ class Snapshot(BaseModel):
         for row in self.facts + self.windows:
             if not re.fullmatch(r'[a-z][a-z0-9_]*', row.get('field', '')) or row.get('canonical_field') != row['field']:
                 raise ValueError('standard field identity required; source codes belong in lineage')
+        for fact in self.facts:
+            if fact.get('fact_sha256') != fact_digest(fact):
+                raise ValueError('standard fact digest differs')
+            if not isinstance(fact['value'], str) or not re.fullmatch(r'-?[0-9]{1,28}(?:\.[0-9]{1,10})?', fact['value']):
+                raise ValueError('invalid standard decimal')
         identities = set()
         for r in self.facts + self.windows + self.supplements + self.source_conflicts:
             if r.get('code') != self.code:
@@ -284,23 +298,18 @@ def amount(r):
     return float(v / (1 if r['unit'] == 'CNY/share' else 1000000))
 
 
-def validated_source_value(f):
+def validated_standard_value(f):
     if not f.get('artifact_sha256') or not f.get('announcement_id'):
         raise ValueError('missing standard provenance')
     if f.get('available_at') is None:
         raise ValueError('missing fact announcement time')
     if f.get('multiplier') not in (1,10000):
         raise ValueError('unreviewed source multiplier')
-    if not isinstance(f.get('bits'),int) or not 0 <= f['bits'] <= 0xffffffff:
-        raise ValueError('invalid float32 source bits')
-    raw = struct.unpack('<f',struct.pack('<I',f['bits']))[0]
-    if not math.isfinite(raw) or abs(Decimal.from_float(raw)*Decimal(f['multiplier'])-Decimal(f['value'])) > Decimal('.0000001'):
-        raise ValueError('standard value differs from preserved source bits')
     return Decimal(f['value'])
 
 
 def standard_window_reader(d: Snapshot):
-    """消费标准窗口前核验源位、期间、单位及完整血缘；供各估值政策复用。"""
+    """消费标准窗口前核验标准金额、期间、单位及完整血缘；供各估值政策复用。"""
     end = d.report_period.isoformat()
     prior = d.report_period.replace(year=d.report_period.year-1).isoformat()
     annual = f'{d.report_period.year-1}-12-31'
@@ -351,7 +360,7 @@ def standard_window_reader(d: Snapshot):
                              {3:'Q1',6:'H1',9:'9M' if basis == 'ytd' else 'Q3',12:'FY'}[month])
             if f['period_type'] != expected_type or r['period_type'] != ('instant' if basis == 'instant' else 'TTM'):
                 raise ValueError('incorrect financial period basis: '+field)
-            validated_source_value(f)
+            validated_standard_value(f)
             total += Decimal(f['value'])*coefficient
         if abs(total-Decimal(r['value'])) > Decimal('.0000001'):
             raise ValueError('window differs from source components: '+field)
@@ -726,7 +735,7 @@ def build_historical_dcf_inputs(d, policy):
         if period.month%3 or (period+timedelta(days=1)).day!=1 or f['period_type']!=f'Q{period.month//3}' or f['unit']!='CNY' or f['statement_scope']!='provider_default':
             raise ValueError('invalid quarterly revenue history')
         if period in quarters:raise ValueError('duplicate quarterly revenue history')
-        quarters[period]=(validated_source_value(f),f['fact_id'])
+        quarters[period]=(validated_standard_value(f),f['fact_id'])
     annual,evidence=historical_forecast(revenue,ebit,quarters,d.report_period,policy)
     parameters=policy.model_dump(exclude={'policy_id','annual_forecast','growth_floor','growth_ceiling','growth_shift','margin_shift','calibration','code','reviewed_at','valid_until','asset_addbacks','disposal_cash_zeros'})
     if isinstance(policy, ReviewedHistoricalDCFPolicy):
@@ -785,8 +794,8 @@ def apply_reviewed_assets(d, policy, inputs, audit):
         reported = Decimal(r['value'])
         if not reported.is_finite() or reported < 0:
             raise ValueError('invalid reviewed asset amount')
-        bits = struct.unpack('<I', struct.pack('<f', float(reported/Decimal(f['multiplier']))))[0]
-        if bits != f['bits']:
+        scale = Decimal(f['multiplier'])
+        if struct.pack('<f', float(reported/scale)) != struct.pack('<f', float(Decimal(f['value'])/scale)):
             raise ValueError('asset review total differs from standard source precision')
         restricted = reviewed_note(rule.restricted_component) if rule.restricted_component else None
         restricted_value = Decimal(restricted['value']) if restricted else Decimal(0)
@@ -840,7 +849,7 @@ def apply_reviewed_disposal_zeros(d, policy, audit):
             if len(facts) != 1 or facts[0]['fact_id'] != fid:
                 raise ValueError('disposal standard lineage differs')
             f = facts[0]
-            validated_source_value(f)
+            validated_standard_value(f)
             basis = {3:'Q1', 6:'H1', 9:'9M', 12:'FY'}[int(period[5:7])]
             if (f['unit'], f['statement_scope'], f['period_type'], f['multiplier']) != ('CNY','provider_default',basis,1):
                 raise ValueError('incompatible disposal source scope')
@@ -856,12 +865,12 @@ def apply_reviewed_disposal_zeros(d, policy, audit):
         if len(notes) != 1:
             raise ValueError('ambiguous disposal zero review')
         note = notes[0]
-        # 同期购建现金事实作为公告和源包锚点，不用另一期PDF补零。
+        # 同期购建现金事实作为公告和来源版本锚点，不用另一期PDF补零。
         anchors = [f for f in d.facts if f['period'] == period and f['field'] == 'capital_expenditure_cash']
         if len(anchors) != 1:
             raise MissingInputs(['TDX/'+period+'/capital_expenditure_cash'])
         anchor = anchors[0]
-        validated_source_value(anchor)
+        validated_standard_value(anchor)
         if (note['unit'],note['period_basis'],note['scope']) != ('CNY','ytd','consolidated_note_component') or Decimal(note['value']) != 0:
             raise ValueError('only explicitly reviewed zero disposal cash supported')
         if (content_hash(note) != binding.evidence_sha256 or note['import_sha256'] != binding.import_sha256

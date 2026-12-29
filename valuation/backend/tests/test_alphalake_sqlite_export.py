@@ -20,7 +20,7 @@ def test_frozen_company_keeps_null_inputs_instead_of_disappearing(source_status)
     calls=[]
     def fetch(code,end):
         calls.append(code)
-        return dict(contract_version='alphalake-valuation-v2',code=code,report_period=end.isoformat(),
+        return dict(contract_version='alphalake-valuation-v3',code=code,report_period=end.isoformat(),
                     information_as_of=asof.isoformat(),facts=[],source_conflicts=[],reviewed_zeros=[])
     with sqlite3.connect(':memory:') as db:
         assert exporter.export_snapshot(db,[company],fetch,period,asof,1,1)==1
@@ -124,7 +124,7 @@ class SQLiteExportTest(unittest.TestCase):
                           canonical_field='other_noncurrent_financial_assets', period_type='instant', value='-1'))
 
         def fetch(code, end):
-            return dict(contract_version='alphalake-valuation-v2', code=code,
+            return dict(contract_version='alphalake-valuation-v3', code=code,
                         report_period=end.isoformat(), information_as_of=asof.isoformat(),
                         windows=[], supplements=[{'item': 'not_exported'}], facts=[r for r in facts if end.year-1 <= int(r['period'][:4]) and r['period'] <= end.isoformat()],
                         source_conflicts=[])
@@ -331,7 +331,7 @@ def test_standard_bridge_components_and_market_proxy():
     facts=[fact(f,1000000) for f in exporter.DEBT_COMPONENTS]+[
         fact('cash_and_cash_equivalents',2000000),fact('long_term_equity_investments',3000000),fact('total_shares',1000000,'share')]
     def fetch(code,end):
-        return dict(contract_version='alphalake-valuation-v2',code=code,report_period=end.isoformat(),information_as_of=asof.isoformat(),facts=facts,source_conflicts=[])
+        return dict(contract_version='alphalake-valuation-v3',code=code,report_period=end.isoformat(),information_as_of=asof.isoformat(),facts=facts,source_conflicts=[])
     indexed={(r['period'],r['field']):r for r in facts}
     assert exporter.cell(indexed,set(),7,period,'bv_debt',False)[:2]==(5,'available')
     assert exporter.cell(indexed,set(),7,period,'cash_and_marketable_securities',False)[:2]==(2,'estimated_partial_scope')
@@ -453,7 +453,7 @@ def test_reviewed_source_zero_is_separate_revocable_evidence():
                                 field='bonds_payable', conclusion='explicit_zero_balance', artifact_sha256='a'*64)))
     payload = dict(facts=facts, reviewed_zeros=[zero], source_conflicts=[])
     def fetch(code, end):
-        return dict(contract_version='alphalake-valuation-v2', code=code, report_period=end.isoformat(),
+        return dict(contract_version='alphalake-valuation-v3', code=code, report_period=end.isoformat(),
                     information_as_of=asof.isoformat(), **payload)
     def run(want):
         with sqlite3.connect(':memory:') as db:

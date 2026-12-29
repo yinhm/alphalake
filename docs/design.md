@@ -57,7 +57,7 @@ AlphaLake交付事实、参考、确定性派生及显式假设，valuation消�
 
 独立宏观页面沿同一只读事务导出的紧凑系列／观测及共享来源版本发布，点评绑定精确证据；`workspace/macro`保存不可变期次与原子索引。FastAPI仅读文件，`/macro`及历史页不启动Go、访问DuckDB或修改估值参数；不是把宏观治理库塞进财务SQLite。见[阅读契约](guides/macro-pages.md)。
 
-财务源层`fundamental.source_record`只保存归档、原行和身份定位；`statement_snapshot`按来源记录宽行存标准列，金额采用`DECIMAL(38,10)`，不恢复float32已经丢失的精度。拒绝按记录/规则归并，字段运行血缘只在内容变化时更新。批量查询先限定证券、期间和标准列，禁止逐字段入库或逐公司启动导出进程。基准及发布门槛见[财务存储约束](guides/financial-storage-redesign-20260925.md)。
+财务源层`fundamental.source_record`只保存归档、原行和身份定位；`statement_snapshot`按来源记录宽行存标准列，金额采用`DECIMAL(38,10)`，不恢复float32已经丢失的精度。拒绝按记录/规则归并，字段运行血缘只在内容变化时更新。批量查询先限定证券、期间和标准列，禁止逐字段入库或逐公司启动导出进程。标准财务消费只依赖 DuckDB。原包验收属于同步入库，重建或源审计显式执行，导出不查原件。见[估值数据契约](valuation/data-contract.md)。基准及发布门槛见[财务存储约束](guides/financial-storage-redesign-20260925.md)。
 
 ## 语义与治理
 

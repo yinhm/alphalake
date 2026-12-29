@@ -11,7 +11,7 @@ from data_sources.alphalake import AlphaLakeRequest
 from tools.verify_nonfinancial_dcf import verify
 
 ARCHIVES = Path(__file__).resolve().parents[3]/'valuation/research'
-ROOT = ARCHIVES/'current-references-20260930/method-closure-20260912'
+ROOT = ARCHIVES/'standard-facts-v3/method-closure-20260912'
 
 
 @pytest.mark.parametrize('code', ['300866','002032'])
@@ -169,7 +169,7 @@ def test_partial_asset_policy_with_explicit_synthetic_archive(tmp_path, monkeypa
 
 def test_supor_real_mirror_export_replay(tmp_path, monkeypatch):
     monkeypatch.setenv('ALPHALAKE_VALUATION_RUN_DIR', str(tmp_path))
-    directory = ARCHIVES/'current-contract-20260919/reviewed-assets-20260917/supor'
+    directory = ARCHIVES/'standard-facts-v3/reviewed-assets-20260917/supor'
     requests = [json.loads(gzip.decompress((directory/(name+'-request.json.gz')).read_bytes())) for name in ('before','after')]
     before, after = [evaluate(AlphaLakeRequest.model_validate(r)) for r in requests]
     verify(before)
@@ -235,3 +235,38 @@ def test_research_models_use_canonical_field_keys():
         forbidden = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)
                      and isinstance(n.value, str) and re.fullmatch(r'FN[0-9]+', n.value)]
         assert not forbidden, (path, forbidden)
+
+
+def test_standard_fact_receipts_preserve_inputs_and_reject_tampering():
+    import struct
+    from decimal import Decimal
+    from data_sources.alphalake import Snapshot
+
+    records = json.loads((ROOT.parent/'receipt.json').read_text())
+    assert len(records) == 9
+    for item in records:
+        source = (ARCHIVES.parents[1]/item['source']).read_bytes()
+        target = (ROOT.parent/item['file']).read_bytes()
+        assert hashlib.sha256(source).hexdigest() == item['source_sha256']
+        assert hashlib.sha256(target).hexdigest() == item['sha256']
+        old, new = (json.loads(gzip.decompress(raw)) for raw in (source, target))
+        previous, current = (x.get('data', x) for x in (old, new))
+        with pytest.raises(ValueError, match='contract_version'):
+            Snapshot.model_validate(previous)
+        Snapshot.model_validate(current)
+        assert len(current['facts']) == item['facts']
+        assert current.pop('contract_version') == 'alphalake-valuation-v3'
+        assert previous.pop('contract_version') == 'alphalake-valuation-v2'
+        for a, b in zip(previous['facts'], current['facts'], strict=True):
+            encoded = struct.unpack('<f', struct.pack('<I', a.pop('bits')))[0]
+            assert abs(Decimal.from_float(encoded)*a['multiplier'] - Decimal(b['value'])) <= Decimal('.0000001')
+            b.pop('fact_sha256')
+        assert old == new
+
+    request = json.loads(gzip.decompress((ROOT/'300866-request.json.gz').read_bytes()))
+    for key, value in [('value', '1'), ('multiplier', 10000), ('artifact_sha256', '0'*64)]:
+        changed = deepcopy(request['data'])
+        fact = next(f for f in changed['facts'] if f['field']=='revenue' and f['period']=='2025-03-31')
+        fact[key] = value
+        with pytest.raises(ValueError, match='standard fact digest'):
+            Snapshot.model_validate(changed)

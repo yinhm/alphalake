@@ -356,7 +356,7 @@ def export_snapshot(connection, companies, fetch, period, asof, years=10, quarte
             if company.get('financial_status') == 'blocked_security_identity':
                 return
             payload = fetch(code, end)
-            if (payload.get('contract_version'), payload.get('code'), payload.get('report_period')) != ('alphalake-valuation-v2', code, end.isoformat()):
+            if (payload.get('contract_version'), payload.get('code'), payload.get('report_period')) != ('alphalake-valuation-v3', code, end.isoformat()):
                 raise ValueError('unexpected standard export identity')
             if datetime.fromisoformat(payload['information_as_of']) != asof:
                 raise ValueError('information cutoff differs')
@@ -631,7 +631,7 @@ def main():
                         while current and current[0] < code:
                             current = next(groups, None)
                         facts = list(current[1]) if current and current[0] == code else []
-                        return dict(contract_version='alphalake-valuation-v2', code=code,
+                        return dict(contract_version='alphalake-valuation-v3', code=code,
                             report_period=end.isoformat(), information_as_of=args.as_of.isoformat(),
                             facts=facts, source_conflicts=conflicts.get(code, []), reviewed_zeros=reviewed_zeros.get(code, []))
                     count = export_snapshot(connection, companies, fetch, args.period, args.as_of, args.years, args.quarters)

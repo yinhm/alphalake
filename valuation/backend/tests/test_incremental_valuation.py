@@ -7,7 +7,7 @@ from pathlib import Path
 from tools.batch_valuate_alphalake import BatchPolicy
 from tools.incremental_valuation import run_incremental_batch
 
-ROOT = Path(__file__).resolve().parents[2]/'research/current-references-20260930/method-closure-20260912'
+ROOT = Path(__file__).resolve().parents[2]/'research/standard-facts-v3/method-closure-20260912'
 
 
 def test_revaluation_changes_failures_and_recovery(tmp_path, monkeypatch):
@@ -70,7 +70,7 @@ def test_revaluation_changes_failures_and_recovery(tmp_path, monkeypatch):
 
 def test_cutoff_only_reuse_rechecks_asset_review_expiry(tmp_path, monkeypatch):
     monkeypatch.setenv('ALPHALAKE_VALUATION_RUN_DIR', str(tmp_path))
-    p = ROOT.parents[1]/'current-contract-20260919/reviewed-assets-20260917/after-request.json.gz'
+    p = ROOT.parents[1]/'standard-facts-v3/reviewed-assets-20260917/after-request.json.gz'
     request = json.loads(gzip.decompress(p.read_bytes()))
     data = request.pop('data')
     policy = BatchPolicy(policy_version='reviewed', review_note='real reviewed archive', assignments={'300866':request})
@@ -94,7 +94,7 @@ def test_cutoff_only_reuse_rechecks_asset_review_expiry(tmp_path, monkeypatch):
 
 
 def test_financial_and_reference_changes_trigger_revaluation(tmp_path, monkeypatch):
-    import struct
+    from data_sources.alphalake import fact_digest
     from decimal import Decimal
     monkeypatch.setenv('ALPHALAKE_VALUATION_RUN_DIR', str(tmp_path))
     request = json.loads(gzip.decompress((ROOT/'300866-request.json.gz').read_bytes()))
@@ -108,8 +108,8 @@ def test_financial_and_reference_changes_trigger_revaluation(tmp_path, monkeypat
     # 人工财务更新事件，仅验证触发与归因，不声称是真实新财报。
     changed = deepcopy(data)
     f = next(f for f in changed['facts'] if f['field'] == 'operating_profit_cumulative' and f['period'] == changed['report_period'])
-    f['bits'] = struct.unpack('<I',struct.pack('<f',float(f['value'])+1000000))[0]
-    f['value'] = str(Decimal.from_float(struct.unpack('<f',struct.pack('<I',f['bits']))[0]))
+    f['value'] = str(Decimal(f['value']) + 1000000)
+    f['fact_sha256'] = fact_digest(f)
     facts = {f['fact_id']: f for f in changed['facts']}
     row = next(w for w in changed['windows'] if w['field'] == 'operating_profit_cumulative')
     row['value'] = str(sum(Decimal(facts[i]['value'])*c for i,c in zip(row['source_fact_ids'],row['input_coefficients'])))

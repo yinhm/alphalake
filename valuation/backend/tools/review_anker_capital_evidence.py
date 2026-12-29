@@ -155,7 +155,7 @@ def verify_opening_2024():
     after_raw = gzip.decompress((directory/'schema40-export.json.gz').read_bytes())
     after_receipt = json.loads((directory/'schema40-acceptance.json').read_bytes())
     assert hashlib.sha256(after_raw).hexdigest() == after_receipt['export_sha256']
-    after = json.loads(gzip.decompress((ROOT/'valuation/research/current-contract-20260919/company-inputs-20260917/anker-opening-2024/schema40-export.json.gz').read_bytes()))
+    after = json.loads(gzip.decompress((ROOT/'valuation/research/standard-facts-v3/company-inputs-20260917/anker-opening-2024/schema40-export.json.gz').read_bytes()))
     from data_sources.alphalake import Snapshot, standard_window_reader
     window, _ = standard_window_reader(Snapshot.model_validate(after))
     assert Decimal(str(window('other_receivables')))*1000000 == Decimal('126612168')
@@ -176,7 +176,7 @@ def verify_identified_capital():
     from data_sources.alphalake import Snapshot, standard_window_reader
     directory = ROOT/'valuation/research/company-inputs-20260917'
     raw = gzip.decompress((directory/'anker-capital-standard.json.gz').read_bytes())
-    data = json.loads(gzip.decompress((ROOT/'valuation/research/current-contract-20260919/company-inputs-20260917/anker-capital-standard.json.gz').read_bytes()))
+    data = json.loads(gzip.decompress((ROOT/'valuation/research/standard-facts-v3/company-inputs-20260917/anker-capital-standard.json.gz').read_bytes()))
     assert data['code'] == '300866' and data['report_period'] == '2026-06-30'
     window, _ = standard_window_reader(Snapshot.model_validate(data))
     notes = json.loads((directory/'anker-lease-supplements.json').read_bytes())

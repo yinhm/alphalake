@@ -87,10 +87,6 @@ func ExportFinancialSQLiteRows(ctx context.Context, db *sql.DB, dir string, code
 	if err = os.Mkdir(dir, 0700); err != nil {
 		return err
 	}
-	root, err := FinancialArchiveRoot(ctx, db)
-	if err != nil {
-		return err
-	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -254,7 +250,7 @@ func ExportFinancialSQLiteRows(ctx context.Context, db *sql.DB, dir string, code
 	if err = copyQuery("conflicts.jsonl", `SELECT provider_code AS code,CAST(report_period AS VARCHAR) AS period,reason,artifact_sha256 FROM fundamental.provider_conflicts_asof(current_timestamp) WHERE provider_code IN (SELECT right(unnest(symbols),6) FROM _sqlite_universe) AND report_period BETWEEN `+start+` AND `+finish+strings.ReplaceAll(periodFilter, "r.report_period", "report_period")+` ORDER BY provider_code,report_period,artifact_sha256,reason`); err != nil {
 		return err
 	}
-	if err = exportReviewedSourceZeros(ctx, tx, root, dir, fields, from, end, asof); err != nil {
+	if err = exportReviewedSourceZeros(ctx, tx, dir, fields, from, end, asof); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `DROP TABLE _sqlite_universe`); err != nil {

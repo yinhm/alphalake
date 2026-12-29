@@ -23,9 +23,11 @@ FN是TDX的数据源标识，不是应用财务字段。标准事实已有`canon
 
 迁移046明确原八项单季度映射为`quarter`、股本为`instant`，建立通用目录，并将非legacy股本标准事实的旧Q1/H1/Q3/FY标签改为`instant`。金额、股数、源位、事实ID、公告与原始证据不改。已有错误来源映射不能单独改写标准期间定义。
 
-`export-valuation`升级为`alphalake-valuation-v2`，就绪度为`alphalake-readiness-v2`。事实及窗口的`field`等于`canonical_field`；事实另保留`source`、`source_provider_field`。标准窗口只将源事实ID用于血缘，应用不通过源编号选择分量。API拒绝旧v1或把FN冒充v2字段；该次只读财务出口要求schema46（当前基线见README），不能静默迁移原库。
+迁移046时，`export-valuation`升级为`alphalake-valuation-v2`，就绪度为`alphalake-readiness-v2`。事实及窗口的`field`等于`canonical_field`；事实另保留`source`、`source_provider_field`。标准窗口只将源事实ID用于血缘，应用不通过源编号选择分量。API拒绝旧v1或把FN冒充v2字段；该次只读财务出口要求schema46（当前基线见README），不能静默迁移原库。
 
-旧冻结证据不重写。2026-09-19已完成当前回归所需输入的一次性转换，见[当前契约输入及来源收据](../../valuation/research/current-contract-20260919/README.md)。当前代码只接受v2，不再提供旧请求转换器或测试运行时升级；仍需转换其他旧输入时，可从历史提交 `abe245a` 取回当时工具在独立工作区操作，不能恢复到当前运行路径。
+旧冻结证据不重写。2026-09-19已完成当前回归所需输入的一次性转换，见[当前契约输入及来源收据](../../valuation/research/current-contract-20260919/README.md)。当时的代码只接受v2，不再提供旧请求转换器或测试运行时升级；仍需转换其他旧输入时，可从历史提交 `abe245a` 取回当时工具在独立工作区操作，不能恢复到当前运行路径。
+
+当前 `export-valuation` 仅提供[标准事实 v3](../valuation/data-contract.md)，取消源位交付，保留标准金额、倍率及血缘。新版回归输入与原件逐份绑定，见[转换收据](../../valuation/research/standard-facts-v3/receipt.json)。
 
 完整旧运行及索引仍保留，严格重放使用原实现提交。当前输入另存且不携带旧run ID，重新估值生成新运行与索引；源文件和新输入分别锁定哈希，标准财务内容及政策参数保持一致。源编码与标准含义矛盾不能靠重命名修复。
 

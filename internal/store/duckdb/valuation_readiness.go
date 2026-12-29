@@ -133,8 +133,7 @@ func exportValuationReadiness(ctx context.Context, db *sql.DB, end, asof time.Ti
 		"fundamental.financial_observations_asof", "_readiness_observations_asof",
 		"fundamental.financial_observations", "_readiness_observations",
 		"fundamental.ttm_asof", "_readiness_ttm")
-	ttm, _, _ := strings.Cut(financialQueriesSQL, ";")
-	if _, err = tx.ExecContext(ctx, renames.Replace(query+ttm+";")); err != nil {
+	if _, err = tx.ExecContext(ctx, renames.Replace(query+ttmSQL)); err != nil {
 		return nil, err
 	}
 	// 单个全市场 TTM 分组在真实库超过1 GiB；同一事务中分批限制聚合规模。

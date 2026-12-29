@@ -17,7 +17,7 @@ Go的`full`构建标签才包含重型测试；`-run`不代替标签，遗漏标
 
 测试取消`ALPHALAKE_WORKSPACE`覆盖；显式设置`GOPATH/GOCACHE`，跨语言验收设置`ALPHALAKE_TEST_PYTHON`。本地默认测试勿继承`CI=true`。结果区分通过、跳过和未选择，不把默认组称全局通过。
 
-跨语言夹具把数据库及ZIP证据复制到临时输出根后，后续Python／CLI消费必须在子进程环境显式设置`ALPHALAKE_WORKSPACE`为该输出根；Go测试内的`t.Setenv`不会回传给父进程。现金核对回归故意设置无关的空外层工作区，验证基线估值、`--cash-check`及来源回读均使用夹具归档，且不写入外层目录，避免本机真实缓存偶然掩盖隔离缺陷。
+跨语言夹具入库时将 `ALPHALAKE_WORKSPACE` 指向测试归档。现金核对回归在入库后仅把 DuckDB 移到空目录，消费进程的工作区也指向该目录。基线估值与 `--cash-check` 必须独立读库，保持目录只有数据库。原包损坏应由同步、重建或显式源审计的负例捕获。
 
 研究阅读链的轻量回归为`pytest valuation/backend/tests/test_research_reports.py`及前端`npx playwright test tests/research.spec.ts`；后者覆盖无需公司加载、表格／公式、附件、搜索筛选与移动端。现有`npm run test:knowledge`执行全部前端浏览器测试，包含research与原估值页面回归。新增`remark-gfm`只为研究Markdown正确呈现表格，不变更KB或估值计算。
 

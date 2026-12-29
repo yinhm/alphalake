@@ -7,7 +7,7 @@ import pytest
 from data_sources.alphalake import AlphaLakeRequest
 from tools.review_company_inputs import review
 
-ROOT = Path(__file__).resolve().parents[2]/'research/current-references-20260930/method-closure-20260912'
+ROOT = Path(__file__).resolve().parents[2]/'research/standard-facts-v3/method-closure-20260912'
 
 
 @pytest.mark.parametrize('code', ['300866', '002032'])
@@ -66,7 +66,7 @@ def test_anker_asset_amounts_against_existing_pdf_ledger():
         assert fact['announcement_id'] == original['pdf_id'] == '1225533054'
         assert fact['pdf_url'] == manifest['url']
         assert fact['period'] == original['period'] == '2026-06-30'
-        assert struct.unpack('<I', struct.pack('<f', float(original['value'])))[0] == fact['bits']
+        assert struct.pack('<f', float(original['value'])) == struct.pack('<f', float(fact['value']))
 
 
 def test_anker_capital_evidence_does_not_approve_incomplete_ratio():
@@ -103,7 +103,7 @@ def test_anker_lease_additions_tamper_rejected(tmp_path, monkeypatch):
     (tmp_path/directory).mkdir(parents=True)
     for name in ('anker-capital-standard.json.gz', 'anker-lease-supplements.json'):
         shutil.copyfile(module.ROOT/directory/name, tmp_path/directory/name)
-    current = Path('valuation/research/current-contract-20260919/company-inputs-20260917')
+    current = Path('valuation/research/standard-facts-v3/company-inputs-20260917')
     shutil.copytree(module.ROOT/current, tmp_path/current)
     reports = Path('internal/ingest/testdata/anker-valuation-2026')
     (tmp_path/reports).parent.mkdir(parents=True)

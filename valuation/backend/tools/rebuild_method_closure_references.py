@@ -6,7 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from data_sources.alphalake import AlphaLakeRequest
+from data_sources.alphalake_wacc import WACCBinding
 from data_sources.damodaran_parsers import country_risk_parser
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -77,7 +77,7 @@ def rebuild(output, recorded_at):
             rows.append(dict(row, observation_id=next_id+offset, release_id=new_release_id,
                              artifact_id=release['artifact_id'], observation_date=packet['observation_date'],
                              method_code='rating', raw_unit='fraction', value_status='reported'))
-        AlphaLakeRequest.model_validate(rebuilt)
+        WACCBinding.model_validate(rebuilt['wacc_binding'])
         body = gzip.compress(encode(rebuilt), mtime=0)
         prepared.append((relative, body))
         records.append(dict(source=(SOURCE/relative).as_posix(), source_sha256=sha256(raw),

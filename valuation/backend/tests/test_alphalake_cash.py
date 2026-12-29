@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from data_sources.alphalake import AlphaLakeRequest
+from data_sources.alphalake import AlphaLakeRequest, fact_digest
 from data_sources.alphalake_cash import cash_crosscheck,VALIDATION,SCOPE_AUDIT,UNCERTAINTY,REPLICATION
 from tools.backtest_tdx_history import quarter_periods
 from tools.tdx_research_source import source_value as value
@@ -25,7 +25,8 @@ def fixture():
             facts.append(dict(code='002613',instrument_id=1,period=row['period'],field=names[field],canonical_field=names[field],source='tdx',source_provider_field=field,value=str(value(row,field)),unit='CNY',
                 period_type=({1:'Q1',2:'H1',3:'9M',4:'FY'}[quarter] if field=='FN114' else f'Q{quarter}'),statement_scope='provider_default',
                 fact_id=len(facts)+1,artifact_sha256='synthetic_standard_provenance',announcement_id='synthetic_filing',available_at='2026-09-01T00:00:00+08:00',
-                bits=row['bits'][field],multiplier=1))
+                multiplier=1))
+            facts[-1]['fact_sha256'] = fact_digest(facts[-1])
     def snapshot(year):
         end=date(year,6,30);windows=[]
         included=[f for f in facts if f'{year-1}-01-01'<=f['period']<=end.isoformat()]
@@ -36,7 +37,7 @@ def fixture():
             windows.append(dict(code='002613',instrument_id=1,field=field,canonical_field=field,coverage_status='complete',unit='CNY',statement_scope='provider_default',period_type='TTM',
                 calculation_basis='ytd' if field=='capital_expenditure_cash' else 'quarter',value=str(sum(Decimal(f['value'])*c for f,(p,c) in zip(used,periods))),
                 required_inputs=len(used),available_inputs=len(used),source_fact_ids=[f['fact_id'] for f in used],input_periods=[p for p,c in periods],input_coefficients=[c for p,c in periods]))
-        return dict(contract_version='alphalake-valuation-v2',code='002613',report_period=end.isoformat(),information_as_of='2026-09-10T00:00:00+08:00',facts=included,windows=windows,supplements=[])
+        return dict(contract_version='alphalake-valuation-v3',code='002613',report_period=end.isoformat(),information_as_of='2026-09-10T00:00:00+08:00',facts=included,windows=windows,supplements=[])
     policy=json.loads((ROOT/'valuation/examples/nonfinancial-history-template.json').read_text())
     return AlphaLakeRequest(data=snapshot(2026),policy=policy),snapshot(2025),source
 
@@ -82,7 +83,7 @@ def test_cash_check_formula_scope_gaps_and_immutability():
     assert blocked['missing']==[dict(period='2025-06-30',field='operating_cash_flow',missing_periods=[])]
     bad=copy.deepcopy(prior);bad['report_period']='2024-06-30'
     with pytest.raises(ValueError,match='security/period/cutoff'):cash_crosscheck(request,bad,report)
-    bad=copy.deepcopy(prior);bad['facts'][-1]['bits']+=1
+    bad=copy.deepcopy(prior);bad['facts'][-1]['announcement_id']='different_filing'
     with pytest.raises(ValueError,match='shared standard'):cash_crosscheck(request,bad,report)
     bad=copy.deepcopy(prior);bad['windows'][0]['value']='999'
     with pytest.raises(ValueError,match='window differs'):cash_crosscheck(request,bad,report)
@@ -147,11 +148,15 @@ def test_real_standard_history_to_company_cash_check(tmp_path,monkeypatch):
     env.pop('ALPHALAKE_CASH_HISTORY_BASE_DB',None)
     subprocess.run(['go','test','-tags=full','./internal/ingest','-run','^TestRealAnkerCashHistory$','-count=1'],cwd=ROOT,env=env,check=True,capture_output=True)
     subprocess.run(['go','build','-o',str(binary),'./cmd/alphalake'],cwd=ROOT,env=env,check=True,capture_output=True)
-    args=[sys.executable,'-m','tools.company_valuation',str(output/'acceptance.duckdb'),'300866','--period','2026-06-30',
+    # 只给消费进程一份独立数据库，归档留在入库工作区。
+    database = outer/'standalone.duckdb'
+    (output/'acceptance.duckdb').rename(database)
+    env['ALPHALAKE_WORKSPACE']=str(outer)
+    args=[sys.executable,'-m','tools.company_valuation',str(database),'300866','--period','2026-06-30',
           '--as-of','2026-09-10T22:18:56.906406Z','--policy',str(ROOT/'valuation/examples/nonfinancial-baseline-2026H1-pilot.json'),'--alphalake',str(binary)]
     def run(extra):return json.loads(subprocess.check_output(args+extra,cwd=ROOT/'valuation/backend',env=env,text=True))
     baseline=run([]);checked=run(['--cash-check']);cash=checked['cash_check']
-    assert not any(outer.iterdir())
+    assert list(outer.iterdir()) == [database]
     assert baseline['valuation']==checked['valuation'] and baseline['status']==checked['status']=='illustrative_book_equity_scenario'
     assert cash['status']=='research_crosscheck_available' and cash['missing']==[]
     assert cash['valuation_run_id']==baseline['valuation']['run_id']

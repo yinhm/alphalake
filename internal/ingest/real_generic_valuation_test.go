@@ -184,7 +184,7 @@ func verifyGenericValuationSample(t *testing.T, dir, instrumentsJSON string, rep
 			Facts []struct {
 				Field, Period, Value, Unit string
 				SourceProviderField        string `json:"source_provider_field"`
-				Bits                       uint32
+				Digest                     string `json:"fact_sha256"`
 				Multiplier                 float64
 			}
 			Windows []json.RawMessage
@@ -215,7 +215,7 @@ func verifyGenericValuationSample(t *testing.T, dir, instrumentsJSON string, rep
 				if row.Field == 238 {
 					unit = "share"
 				}
-				if fact.Bits != row.SourceBits || fact.Multiplier != multiplier || fact.Unit != unit || value != float64(math.Float32frombits(row.SourceBits))*multiplier {
+				if len(fact.Digest) != 64 || fact.Multiplier != multiplier || fact.Unit != unit || value != float64(math.Float32frombits(row.SourceBits))*multiplier {
 					t.Fatal("standard fact must preserve source, not replace with PDF", row, fact)
 				}
 			}

@@ -32,7 +32,20 @@ var earningsGuidanceSQL string
 var schemaSQL string
 
 //go:embed financial_queries.sql
-var financialQueriesSQL string
+var statementQueriesSQL string
+
+//go:embed financial_ttm.sql
+var ttmSeriesSQL string
+
+var ttmSQL = `CREATE OR REPLACE MACRO fundamental.ttm_asof(as_of_time, end_period, min_instrument_id := NULL, max_instrument_id := NULL, security_code := NULL) AS TABLE (
+ WITH facts AS (
+  SELECT * FROM fundamental.financial_observations_asof(security_code,NULL,end_period,as_of_time,min_instrument_id := min_instrument_id,max_instrument_id := max_instrument_id)
+  WHERE (min_instrument_id IS NULL OR instrument_id >= min_instrument_id)
+   AND (max_instrument_id IS NULL OR instrument_id <= max_instrument_id)
+   AND report_period <= CAST(end_period AS DATE) AND materializer_version != 'legacy'
+ ),` + ttmSeriesSQL + `);`
+
+var financialQueriesSQL = ttmSQL + statementQueriesSQL
 
 //go:embed filing_coverage.sql
 var filingCoverageSQL string

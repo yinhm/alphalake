@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from data_sources.alphalake import AlphaLakeRequest
+from data_sources.alphalake_wacc import WACCBinding
 from data_sources.damodaran_parsers.country_risk_parser import alphalake_country_snapshot
 from tools import rebuild_method_closure_references as rebuild_tool
 
@@ -36,8 +36,8 @@ def test_current_country_inputs_preserve_all_other_evidence():
         assert hashlib.sha256(target.read_bytes()).hexdigest() == entry['sha256']
         old, current = read(source), read(target)
         with pytest.raises(ValueError, match='incomplete/duplicate reference scope'):
-            AlphaLakeRequest.model_validate(old)
-        AlphaLakeRequest.model_validate(current)
+            WACCBinding.model_validate(old['wacc_binding'])
+        WACCBinding.model_validate(current['wacc_binding'])
         before, after = (r['wacc_binding']['references'] for r in (old, current))
         # 除国家参考快照外，完整请求（含财务、资本/预测政策和其他参考）逐项不变。
         restored = deepcopy(current)
@@ -77,7 +77,7 @@ def test_current_country_inputs_preserve_all_other_evidence():
             else:
                 next(r for r in references['releases'] if r['dataset'] == 'country-risk-rating-v2')['dataset'] = old_release['dataset']
             with pytest.raises(ValueError):
-                AlphaLakeRequest.model_validate(bad)
+                WACCBinding.model_validate(bad['wacc_binding'])
 
 
 def test_explicit_reference_rebuild_is_repeatable_and_never_overwrites(tmp_path):

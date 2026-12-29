@@ -1,0 +1,65 @@
+[
+  {
+    "source": "valuation/research/current-references-20260930/method-closure-20260912/300866-request.json.gz",
+    "source_sha256": "e7bde84010c7528c439cb813c06847eb0255652c9a1ee4ef96a496bfc0f3101f",
+    "file": "method-closure-20260912/300866-request.json.gz",
+    "sha256": "381139a0b2446bb8721cc23e0a16ffc33f780df949b42013144e91345f0feda9",
+    "facts": 386
+  },
+  {
+    "source": "valuation/research/current-references-20260930/method-closure-20260912/002032-request.json.gz",
+    "source_sha256": "fd81f2f01d355c95aa52e2e10d1c47b184be8ee2f9e25c3f25559c112d9bc77d",
+    "file": "method-closure-20260912/002032-request.json.gz",
+    "sha256": "a8f15226f122c533406fe6645321b0a32a789b404fd0c3eecc4f0463d8c38fc7",
+    "facts": 383
+  },
+  {
+    "source": "valuation/research/current-contract-20260919/reviewed-assets-20260917/before-request.json.gz",
+    "source_sha256": "96bd5098f5e49831b181a07f113aefc91c4657f1b4838fc6a249149797c066df",
+    "file": "reviewed-assets-20260917/before-request.json.gz",
+    "sha256": "d26e2201a0e567a4c4593556faa14ef4cee144c7b7d84d7ef9f1c28a77a432a5",
+    "facts": 386
+  },
+  {
+    "source": "valuation/research/current-contract-20260919/reviewed-assets-20260917/after-request.json.gz",
+    "source_sha256": "2015825375b6ad74abddc92b17b6167e20014c7a9c46523e539996e4409c750a",
+    "file": "reviewed-assets-20260917/after-request.json.gz",
+    "sha256": "374adf4c62a34ad13ff7de3f56903849518865341904ca0c643b714b0158e214",
+    "facts": 386
+  },
+  {
+    "source": "valuation/research/current-contract-20260919/reviewed-assets-20260917/supor/before-request.json.gz",
+    "source_sha256": "ed9a131d6345aeec3c32a2b1024d20bb15433fad002977c7bcdfdafbe4011f87",
+    "file": "reviewed-assets-20260917/supor/before-request.json.gz",
+    "sha256": "3eb21e7a0c0c86b4de402e1bf05c5b135893bb28b90de52a70ec1965653d0798",
+    "facts": 383
+  },
+  {
+    "source": "valuation/research/current-contract-20260919/reviewed-assets-20260917/supor/after-request.json.gz",
+    "source_sha256": "65da607553025f7cc4532d2e7d1d075f306efd62dc90ddbf843c2681d70c0c39",
+    "file": "reviewed-assets-20260917/supor/after-request.json.gz",
+    "sha256": "ba1c85ec927ee7025e973c5cb38531f8e88ef33239d87e70ba28b0fe5371ddb0",
+    "facts": 383
+  },
+  {
+    "source": "valuation/research/current-contract-20260919/disposal-cash-20260918/standard-export.json.gz",
+    "source_sha256": "34b19a4e377afca15841a6e83397d4c69e9a7fbb1482ae6d6135bbb8ba560eb2",
+    "file": "disposal-cash-20260918/standard-export.json.gz",
+    "sha256": "14d0da22de156c20fbb807a420340a6e2422d928950f0c9d6b7e83f911426059",
+    "facts": 388
+  },
+  {
+    "source": "valuation/research/current-contract-20260919/company-inputs-20260917/anker-opening-2024/schema40-export.json.gz",
+    "source_sha256": "8c080e3fac26c653e3e475c511fff6c02d8ab5fa8fea56b4037a298a121f7a9b",
+    "file": "company-inputs-20260917/anker-opening-2024/schema40-export.json.gz",
+    "sha256": "97ee21ee994727b08c14ba9005d4ab3ada0112fa3c5854b42424ec0328e3408c",
+    "facts": 49
+  },
+  {
+    "source": "valuation/research/current-contract-20260919/company-inputs-20260917/anker-capital-standard.json.gz",
+    "source_sha256": "83bacffa5a3504b8be6ddc4d5f7fe65befef4ac9155767f4da3fa35aea2475bd",
+    "file": "company-inputs-20260917/anker-capital-standard.json.gz",
+    "sha256": "68e3a0bba2a2b1056995d7d2d15a473e050b49f86ec08941c70c74841435a245",
+    "facts": 386
+  }
+]

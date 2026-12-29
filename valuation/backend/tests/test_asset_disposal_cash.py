@@ -24,8 +24,8 @@ def test_disposal_evidence_and_missing_ttm(monkeypatch):
     directory = ROOT/'valuation/research/disposal-cash-20260918'
     raw = gzip.decompress((directory/'standard-export.json.gz').read_bytes())
     assert hashlib.sha256(raw).hexdigest() == json.loads((directory/'receipt.json').read_text())['export_sha256']
-    request = json.loads(gzip.decompress((ROOT/'valuation/research/current-contract-20260919/reviewed-assets-20260917/before-request.json.gz').read_bytes()))
-    request['data'] = json.loads(gzip.decompress((ROOT/'valuation/research/current-contract-20260919/disposal-cash-20260918/standard-export.json.gz').read_bytes()))
+    request = json.loads(gzip.decompress((ROOT/'valuation/research/standard-facts-v3/reviewed-assets-20260917/before-request.json.gz').read_bytes()))
+    request['data'] = json.loads(gzip.decompress((ROOT/'valuation/research/standard-facts-v3/disposal-cash-20260918/standard-export.json.gz').read_bytes()))
     parsed = AlphaLakeRequest.model_validate(request)
     inputs, audit = build_inputs(parsed)
     cap = audit['company_capital_evidence']

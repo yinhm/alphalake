@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from fastapi.encoders import jsonable_encoder
 from api.main import app
-from data_sources.alphalake import build_inputs, AlphaLakeRequest
+from data_sources.alphalake import build_inputs, AlphaLakeRequest, fact_digest
 from engine.orchestrator import run_full_valuation
 
 pytestmark = pytest.mark.full
@@ -26,7 +26,6 @@ def test_saved_forecast_review_standard_actuals_and_boundaries(exports):
     from data_sources.alphalake import Snapshot, standard_window_reader
     from tools.review_valuation_forecast import review
     from decimal import Decimal
-    import struct
     actual=copy.deepcopy(exports['300866']);window,_=standard_window_reader(Snapshot.model_validate(actual))
     revenue=window('revenue');ebit=window('operating_profit_cumulative')+window('interest_expense')-window('interest_income')-window('investment_income')-window('fair_value_change_income')-window('asset_disposal_income')
     # 人工预测夹具；实际来源为Go标准导出。不冒称存在2025年的真实历史运行。
@@ -45,9 +44,9 @@ def test_saved_forecast_review_standard_actuals_and_boundaries(exports):
     missing=copy.deepcopy(actual);missing['windows']=[w for w in missing['windows'] if w['field']!='interest_expense']
     partial=review(run,actual['information_as_of'],lambda _:missing)['results'][0]
     assert partial['status']=='partial_actual' and partial['metrics']['revenue']==metrics['revenue']
-    for failure in ('bits','conflict','identity','period','duplicate'):
+    for failure in ('value','conflict','identity','period','duplicate'):
         bad=copy.deepcopy(actual)
-        if failure=='bits':next(f for f in bad['facts'] if f['field']=='revenue' and f['period']==bad['report_period'])['value']='1'
+        if failure=='value':next(f for f in bad['facts'] if f['field']=='revenue' and f['period']==bad['report_period'])['value']='1'
         elif failure=='conflict':bad['source_conflicts']=[dict(code='300866',period='2026-06-30')]
         elif failure=='identity':
             for f in bad['facts']:f['instrument_id']+=1
@@ -58,15 +57,17 @@ def test_saved_forecast_review_standard_actuals_and_boundaries(exports):
     loss=copy.deepcopy(actual)
     for f in loss['facts']:
         if f['field']=='operating_profit_cumulative':
-            f['bits']=struct.unpack('<I',struct.pack('<f',-1e12))[0]
-            f['value']=str(Decimal.from_float(struct.unpack('<f',struct.pack('<I',f['bits']))[0]))
+            f['value']='-1000000000000'
+            f['fact_sha256']=fact_digest(f)
     facts={f['fact_id']:f for f in loss['facts']};w=next(w for w in loss['windows'] if w['field']=='operating_profit_cumulative')
     w['value']=str(sum(Decimal(facts[i]['value'])*c for i,c in zip(w['source_fact_ids'],w['input_coefficients'])))
     negative=review(run,actual['information_as_of'],lambda _:loss)['results'][0]
     assert negative['status']=='evaluated' and negative['metrics']['adjusted_ebit']['actual_million_cny']<0
     zero=copy.deepcopy(actual)
     for f in zero['facts']:
-        if f['field']=='revenue':f.update(bits=0,value='0')
+        if f['field']=='revenue':
+            f['value']='0'
+            f['fact_sha256']=fact_digest(f)
     next(w for w in zero['windows'] if w['field']=='revenue')['value']='0'
     zero_result=review(run,actual['information_as_of'],lambda _:zero)['results'][0]
     assert zero_result['status']=='evaluated'
@@ -158,7 +159,7 @@ def test_real_http_forecast_bridge_and_replay(exports,tmp_path,monkeypatch,compa
     near(run_full_valuation(inputs).final.value_per_share,price)
 
 
-@pytest.mark.parametrize('mode', ['missing_note','missing_standard','unit','window_value','source_bits','future',
+@pytest.mark.parametrize('mode', ['missing_note','missing_standard','unit','window_value','fact_digest','future',
     'no_time','wrong_basis','wrong_scope','duplicate','wrong_policy','new_period','bad_wacc','wrong_currency','empty_security'])
 def test_rejects_incompatible_or_incomplete_inputs(exports,tmp_path,monkeypatch,mode):
     monkeypatch.setenv('ALPHALAKE_VALUATION_RUN_DIR',str(tmp_path))
@@ -172,8 +173,8 @@ def test_rejects_incompatible_or_incomplete_inputs(exports,tmp_path,monkeypatch,
         next(r for r in data['windows'] if r['field']=='revenue')['unit']='million_CNY'
     elif mode=='window_value':
         next(r for r in data['windows'] if r['field']=='revenue')['value']='1'
-    elif mode=='source_bits':
-        next(r for r in data['facts'] if r['field']=='revenue' and r['period']=='2026-06-30')['bits']=0
+    elif mode=='fact_digest':
+        next(r for r in data['facts'] if r['field']=='revenue' and r['period']=='2026-06-30')['fact_sha256']='0'*64
     elif mode=='future':
         data['supplements'][0]['available_at']='2027-01-01T00:00:00+00:00'
     elif mode=='no_time':
@@ -769,7 +770,7 @@ def test_generic_book_dcf_forecast_and_equity_bridge(exports,tmp_path,monkeypatc
         assert stressed.status_code==200,stressed.text
         assert stressed.json()['growth_sensitivity']['counterfactual_value_per_share']<0
         assert stressed.json()['growth_sensitivity']['counterfactual_equity_status']=='nonpositive_equity_residual_requires_distress_model'
-        # 2025Q1 位于当前 TTM 窗口之外，历史规则也必须校验其源位。
+        # 2025Q1 位于当前 TTM 窗口之外，历史规则也必须校验其标准事实摘要。
         corrupted=copy.deepcopy(exports['300866'])
         next(f for f in corrupted['facts'] if f['field']=='revenue' and f['period']=='2025-03-31')['value']='1'
         assert client.post('/api/valuation/from-alphalake',json=dict(data=corrupted,policy=automatic)).status_code==422
@@ -1019,7 +1020,8 @@ def test_bear_standard_chain_preserves_interest_scope_review(tmp_path,monkeypatc
     scope=next(r for r in ledger if r['comparison']=='different_float32')
     assert scope['kind']=='interest_including_separate_lease'
     fact=next(f for f in result['request']['data']['facts'] if f['field']=='interest_expense' and f['period']=='2025-12-31')
-    assert fact['bits']==scope['source_bits']
+    import struct
+    assert float(fact['value']) == struct.unpack('<f',struct.pack('<I',scope['source_bits']))[0] * fact['multiplier']
     assert float(fact['value'])!=float(scope['pdf_value'])
     scan=dict(contract_version='alphalake-readiness-v3',report_period=d['report_period'],information_as_of=d['information_as_of'],universe_scope='test',universe_count=1,
         companies=[dict(instrument_id=fact['instrument_id'],name='小熊电器',symbols=['sz002959'],financial_status='financial_core_complete_requires_policy',missing_core_fields=[])])
@@ -1392,7 +1394,7 @@ def test_reviewed_asset_standard_chain(exports, reference_export, tmp_path, monk
     from tools.verify_nonfinancial_dcf import verify
     from pypdf import PdfReader
     monkeypatch.setenv('ALPHALAKE_VALUATION_RUN_DIR', str(tmp_path))
-    original = json.loads(gzip.decompress((REPO/'valuation/research/current-contract-20260919/method-closure-20260912/300866-request.json.gz').read_bytes()))
+    original = json.loads(gzip.decompress((REPO/'valuation/research/standard-facts-v3/method-closure-20260912/300866-request.json.gz').read_bytes()))
     # 冻结输入不改写；当前回归显式用真实发布夹具重建参考，不保留旧数据集运行兼容。
     original['wacc_binding']['references'] = copy.deepcopy(reference_export)
     original['wacc_binding']['references']['information_as_of'] = original['data']['information_as_of']

@@ -23,7 +23,7 @@ func TestValuationExportCandidateIdentitiesPreserveVersionSelection(t *testing.T
 	}{
 		{1, "2026-06-30", "2026-07-01", "tdx", "000001"},
 		{9007199254740993, "2026-06-30", "2026-07-01", "tdx", "000001"},
-		{3, "2025-03-31", "2025-04-01", "tdx", "000001"},
+		{3, "2022-03-31", "2022-04-01", "tdx", "000001"},
 		{4, "2026-06-30", "2026-07-01", "tdx", "000001"},
 		{4, "2026-06-30", "2026-08-01", "tdx", "000002"},
 		{5, "2026-06-30", "2026-07-01", "tdx", "000001"},
@@ -31,24 +31,27 @@ func TestValuationExportCandidateIdentitiesPreserveVersionSelection(t *testing.T
 		{6, "2026-06-30", "2026-10-01", "tdx", "000001"},
 		{7, "2026-06-30", "2026-07-01", "tdx", "000003"},
 	} {
-		fact := seedStandardSnapshot(t, db, r.id, r.code, r.source, "monetary_funds", r.period, r.announced, i+1)
-		if r.source == "tdx" {
-			period, err := time.Parse("2006-01-02", r.period)
-			if err != nil {
-				t.Fatal(err)
-			}
-			source, _, _ := archiveFinancialFixture(t, ctx, db, r.code, r.id, period, map[int]float32{8: float32(i + 1)})
-			_, err = db.Exec(`UPDATE fundamental.source_record SET artifact_id=? WHERE source_record_id=?`, source.ArtifactID, fact/8192)
-			if err != nil {
-				t.Fatal(err)
-			}
-		}
+		seedStandardSnapshot(t, db, r.id, r.code, r.source, "monetary_funds", r.period, r.announced, i+1)
 	}
 	end := time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)
 	for _, month := range []time.Month{7, 9} {
 		result, err := ExportValuationData(ctx, db, "000001", end, time.Date(2026, month, 10, 0, 0, 0, 0, time.UTC))
 		if err != nil {
 			t.Fatal(err)
+		}
+		var facts []map[string]any
+		if err = json.Unmarshal(result["facts"].(json.RawMessage), &facts); err != nil || len(facts) == 0 || result["contract_version"] != "alphalake-valuation-v3" {
+			t.Fatal("missing standard facts", err)
+		}
+		for _, f := range facts {
+			if f["period"] == "2022-03-31" || f["fact_sha256"] == nil {
+				t.Fatal("unexpected fact", f)
+			}
+			for _, key := range []string{"bits", "local_path", "source_locator", "source_row", "content_length"} {
+				if _, ok := f[key]; ok {
+					t.Fatal("raw source dependency", key)
+				}
+			}
 		}
 		var windows []struct {
 			ID     int64   `json:"instrument_id"`
@@ -156,6 +159,14 @@ func TestValuationExportMappingVersions(t *testing.T) {
 	_, err = db.ExecContext(ctx, `UPDATE fundamental.provider_field SET value_multiplier=10000 WHERE source='tdx' AND provider_field='FN8' AND valid_from='2026-06-30';`)
 	if err != nil {
 		t.Fatal(err)
+	}
+	pending, err := ExportValuationData(ctx, db, "000001", end, asof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _ = json.Marshal(pending)
+	if string(before) != string(after) {
+		t.Fatal("unpublished mapping changed the multiplier of an existing fact")
 	}
 	if _, err = MaterializeCanonicalFundamentals(ctx, db, 2, "tdx"); err != nil {
 		t.Fatal(err)
