@@ -100,7 +100,7 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 ./alphalake futu sync-dividends "$ALPHALAKE_DB" southbound_100
 ```
 
-同日按收据续采并验原件。对照每批的证券数、现金行动、匹配、登记日和支付日。分开汇报全历史与日线区间，来源冲突查看 `market.corporate_action.dividend_match`。沪深税前文本按十股核对，港股普通和特别股息不可重复。港股 `reported_record_date` 不能推定资格，`record_date` 仅用已复核公告，支付日不等于到账。刷新行情时自动用已有证据重验，无需重新联网取派息。
+同日按收据续采并验原件。对照每批的证券数、现金行动、匹配、登记日和支付日。分开汇报全历史与日线区间，来源冲突查看 `market.corporate_action.dividend_match`。按[分派规则](../../../docs/portfolio-market-data-spec.md#补证如何落库)分列精度差和异币关联。多笔数 `Combined` 可与精度项重叠。展开 `dividend_components` 逐笔看原币、财年及来源，不累加复权金额和分派金额。异币不推定换汇价，支付日不同不合并。港股 `reported_record_date` 不能推定资格，`record_date` 仅用已复核公告，支付日不等于到账。刷新行情时自动用已有证据重验，无需重新联网取派息。
 
 ## 行情、参考与公告
 

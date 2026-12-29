@@ -84,11 +84,11 @@ ORDER BY w.symbol,r.fiscal_year,r.source_record_id;
 
 按北京时间在 `workspace/derived/dividends/` 留当日收据，原件按内容归档到 `workspace/futu/`。同日重跑校验并复用已完成请求，跨日重新查询。触顶按支付日拆窗，单日触顶或分窗与无过滤结果不一致时停止该批发布。完整性以已取得的记录为限，特别注意无支付日的记录可能不在分窗内。失败可同日续采，坏原件需查明原因后恢复。
 
-`Stocks` 为证券数，`Pages` 含分窗，`SplitWindows` 为触顶证券数。`CashActions`、`Matched`、`Records`、`PayDates` 依次为当前行动快照全历史的现金行、条款匹配行、采用的登记日行及有支付日的行，可能含首根日线前或未来事项。配合[按日查询与证据约束](../portfolio-market-data-spec.md#补证如何落库)复核，勿据此入账。
+`Stocks` 为证券数，`Pages` 含分窗，`SplitWindows` 为触顶证券数。`CashActions`、`Matched`、`Records`、`PayDates` 依次为当前行动快照全历史的现金行、补证关联行、采用的登记日行及有支付日的行，可能含首根日线前或未来事项。匹配中 `CrossCurrency` 只确认异币关联，`StatementPrecision` 保留港币分项与结构化合计的精度差，`FloatBoundary` 表示沪深原始浮点数可由半分边界重现。`Combined` 表示同一行动关联多行披露，会和精度项重叠。配合[按日查询与证据约束](../portfolio-market-data-spec.md#补证如何落库)复核，勿据此入账。
 
 ## 升级
 
-schema61 至 66 先停写，确认无 WAL。在受限服务内使用新程序和未占用的候选路径。schema66 升到 schema67 时仅扩展既有公司行动列、安装汇率查询宏并登记版本。schema65 及更早版本还更新[财务查询](financial-storage-redesign-20260925.md#历史补齐与共享血缘)和版本记录。schema64 及更早版本还会升级[日线存储](valuation-quote-window.md#日线存储维护)。schema63 及更早版本已有港股时必须带上原始归档，程序逐页验证原件。
+schema61 至 67 先停写，确认无 WAL。在受限服务内使用新程序和未占用的候选路径。schema67 升到 schema68 时在公司行动表增加分派明细列，按现行名单和已绑定原件离线重验，保留原采集日期。原件损坏或既有匹配缺少明细时回滚。schema66 及更早版本还安装汇率查询宏及补证列，首次补证用上面的命令。schema65 及更早版本还更新[财务查询](financial-storage-redesign-20260925.md#历史补齐与共享血缘)和版本记录。schema64 及更早版本还会升级[日线存储](valuation-quote-window.md#日线存储维护)。schema63 及更早版本已有港股时必须带上原始归档，程序逐页验证原件。
 
 ```bash
 export ALPHALAKE_WORKSPACE="$PWD/workspace"

@@ -20,7 +20,7 @@
 
 2026-02-23 有 100 只港股行情，最近一期中间价在 10 天前。反过来，2024-02-09 沪深样本没有日线，外管局有报价，港股有 96 行。行情日、交易所开市日、港股通可交易日和中间价发布日须分别判断。
 
-**行动。** 100 份富途复权原件共 2,462 条。两条除权日在本次截止日后，其余 2,460 条逐行与主库核对一致，含首根行情前的 1,184 条。核对范围包括普通和特别股息、送转、配股价与比例、拆并股比例。两市行动表均无登记日、支付日。沪深 30 条、港股 1 条区间内现金事件当日没有该股日线，不能内连接行情后再统计分派。
+**行动。** 100 份富途复权原件共 2,462 条。两条除权日在本次截止日后，其余 2,460 条逐行与主库核对一致，含首根行情前的 1,184 条。核对范围包括普通和特别股息、送转、配股价与比例、拆并股比例。补证前两市行动表均无登记日、支付日。沪深 30 条、港股 1 条区间内现金事件当日没有该股日线，不能内连接行情后再统计分派。
 
 本轮本地收据位于 `workspace/derived/market-phase2-audit/20261229T115112Z/receipt.json`。其中记录主库和原件摘要，同目录的 `market.json`、`crosscheck.json`、`reconciliation.json` 保留取数 SQL、缺日清单和条款核对。以上为本次审计基线，运行时不读取这些文件。
 
@@ -81,12 +81,14 @@ ORDER BY day,base_currency;
 
 | 内容 | 核对与使用 |
 |---|---|
-| 原件 | 行情证据保持原样。补证用 `dividend_artifact_id` 关联 `meta.artifact`，`dividend_index` 为原件列表内从 1 开始的行号。证券与当前源代码绑定到 `meta.checkpoint`，保留未关联及历史原件 |
-| 条款 | 同一证券、来源及除息日只接受唯一现金候选，核对类型、实施状态、财年和日期顺序。原行情无财年时，`dividend_fiscal_year` 仅为补证披露，不能独立确认分派期间 |
-| 沪深 | 严格识别每十股税前 CNY 文本。按 TDX 精度复核为 `source_precision`，仅按文本两位小数吻合为 `rounded_statement`。两者都保留原金额，后者仅用于关联信息，不能据此还原精确派息额 |
-| 港股 | `exact` 要求复权原件中的普通和特别股息分别匹配 HKD 文本，结构化每股合计也一致。币种不一致、来源内部合计冲突分别标 `currency_conflict`、`source_total_conflict`。不折汇凑数 |
+| 原件 | `dividend_components` 每项对应派息原件一行，按 `artifact_id`、`source_index` 排序。后者从 1 开始。`dividend_artifact_id` 和 `dividend_index` 定位首项。证券与来源代码绑定到 `meta.checkpoint`，保留未关联及历史原件 |
+| 条款 | 同一证券、来源及除息日只允许一条现金行动。逐笔核对实施状态、财年和日期顺序。明细中的 `fiscal_year` 和 `announcement_date` 保留各自披露，只有各行一致时才在行动上填写共同值。原行情无财年时，补证财年不能独立确认分派期间 |
+| 同日多笔 | 登记日、支付日须齐全且各自一致，币种一致，原件定位不同，每个财年的普通、特别分派各最多一次。用全组核对金额，禁止挑选某一行。不同财年的同额分派可以并存。日期不同、疑似重复或多条现金行动保留 `ambiguous` |
+| 沪深 | 从每十股税前 CNY 文本取数，分别保留普通与特别金额，再按合计核对 TDX。源精度相符为 `source_precision`，原金额按两位小数相符为 `rounded_statement`。仅当文本金额减 0.005 元能重现 TDX 原始 float32 且原值与库内金额一致时，接受向上舍入的 `float_boundary`。不放宽一般容差，不用文本覆盖 TDX |
+| 港股同币 | 普通与特别金额各自与 HKD 复权条款完全相符。每行结构化每股合计与文本相同时为 `exact`。合计仅低 0.00001 港元时可标 `statement_precision`，同一行含两种股息时还允许低 0.00002。保留合计原值。超出、反向或分项错配仍拒绝 |
+| 港股异币 | `cross_currency` 仅限唯一已实施披露，登记与支付日期齐全。USD 或 CNY 文本、结构化币种及原币合计必须相符，普通与特别股息的有无与 HKD 行动一致。仅关联事件，不验证跨币金额等价，不从中间价反推换汇 |
 | 日期 | `announcement_date` 是来源公告日，`reported_record_date` 保存来源登记日。沪深采用通过检查的登记日。港股 `record_date` 及 `transfer_deadline` 仅取已核对的发行人公告，`record_evidence_id` 指向公告。来源 `payable_date` 可为未来日期，未逐份核验，不代表到账 |
-| 退出 | `dividend_status` 只接纳 `Implementation`。多候选、非实施、无匹配、条款或日期冲突在 `dividend_match` 与 `meta.validation_result` 留痕。匹配失败撤下旧补证。未匹配的公告、方案和实物分派只保留在原件，不另造事件 |
+| 退出 | `dividend_status` 只接纳 `Implementation`。无法区分的多候选、非实施、无匹配、条款或日期冲突在 `dividend_match` 与 `meta.validation_result` 留痕。匹配失败撤下旧补证。未匹配的公告、方案和实物分派只保留在原件，不另造事件 |
 
 按需维护人工核对清单 `workspace/hkex/dividend-records.json`。每项记录 `Symbol`、公告 `URL`、PDF 的 `SHA256`、`Retrieved`、`FiscalYear`、`Ex`、`PerShare`、`Deadline`（含 +08:00）、`Record` 和 `Pay`。仅支持港交所第一页明确的普通现金分派。审核人须核对原文，程序验证文件摘要、代码、日期、财年及金额。撤销时移除该项后重跑港股补证，全部撤销写空数组。首次未建清单时登记日留空，已有证据后不得丢失清单。
 
@@ -94,7 +96,7 @@ ORDER BY day,base_currency;
 SELECT w.symbol,c.action_date,c.dividend_match,c.dividend_status,c.dividend_fiscal_year,
        c.cash_dividend_per_10,c.special_dividend_per_10,c.distribution_currency,
        c.announcement_date,c.reported_record_date,c.transfer_deadline,c.record_date,c.payable_date,
-       c.dividend_artifact_id,c.dividend_index,c.record_evidence_id
+       c.dividend_components,c.record_evidence_id
 FROM market.corporate_action c JOIN classification.watchlist w
   ON c.instrument_id=w.instrument_id AND c.source=w.provider
 WHERE w.symbol IN ('HK.00700','sh600519') AND c.action_date<=DATE '2026-12-29'
@@ -102,7 +104,9 @@ WHERE w.symbol IN ('HK.00700','sh600519') AND c.action_date<=DATE '2026-12-29'
 ORDER BY w.symbol,c.action_date DESC;
 ```
 
-普通与特别股息分别保留，按每十股统一单位。合计与组成项不能重复相加。若源端没有稳定事件 ID，用源记录定位做版本内核对，金额或日期修订后不得自动认作另一次分派。
+`cash_dividend_per_10`、`special_dividend_per_10` 和 `distribution_currency` 保持行动口径。明细中 `ordinary_per_10` 和 `special_per_10` 取派息文本，`currency` 为该文本币种，`reported_total_per_10` 为结构化合计换算到每十股，沪深占位零留空。原件定位可用于复核每一笔。
+
+例如同一行动显示每股 0.91792 港元，另有每股 0.117 美元的派息披露。前者保留作复权条款，后者的明细为每十股 1.17 美元。不能把两笔金额相加，也不能把原币金额视为账户实收。合计与组成项不能重复相加。若源端没有稳定事件 ID，用源记录定位做版本内核对，金额或日期修订后不得自动认作另一次分派。
 
 ## 4. 按顺序验收
 

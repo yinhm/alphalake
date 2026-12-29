@@ -1,6 +1,6 @@
 # 统一公司估值入口
 
-当前财务输入使用`alphalake-valuation-v3`，就绪度使用`alphalake-readiness-v3`，要求财务库schema67。业务字段使用通用报表名称，源编号仅留血缘；旧请求与运行的迁移边界见[ADR 018](../decisions/018-standard-financial-consumption.md)。
+当前财务输入使用`alphalake-valuation-v3`，就绪度使用`alphalake-readiness-v3`，要求财务库schema68。业务字段使用通用报表名称，源编号仅留血缘；旧请求与运行的迁移边界见[ADR 018](../decisions/018-standard-financial-consumption.md)。
 
 ## 原生具名条件自动交付
 
