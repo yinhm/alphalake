@@ -26,8 +26,8 @@ func runDatabaseCopy(ctx context.Context, command string, args []string) error {
 		return err
 	}
 	if command == "upgrade-market-model" {
-		if version < 61 || version > 64 {
-			return fmt.Errorf("market upgrade requires schema61 through 64, got %d", version)
+		if version < 61 || version > 65 {
+			return fmt.Errorf("market upgrade requires schema61 through 65, got %d", version)
 		}
 	} else if command == "upgrade-daily-bars" {
 		if version != 60 {

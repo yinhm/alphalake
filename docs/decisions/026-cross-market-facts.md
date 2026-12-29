@@ -1,6 +1,6 @@
 # 026 跨市场证券、行情和原币报表
 
-已采纳，schema65。相关决策见[复权区间](002-gbbq-and-adjustment-segments.md)、[时态分类](003-temporal-classification-snapshots.md)和[公告可用性](022-financial-availability-and-disclosure.md)。
+已采纳，schema66。相关决策见[复权区间](002-gbbq-and-adjustment-segments.md)、[时态分类](003-temporal-classification-snapshots.md)和[公告可用性](022-financial-availability-and-disclosure.md)。
 
 ## 为什么改
 

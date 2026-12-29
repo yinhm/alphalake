@@ -75,7 +75,7 @@ ORDER BY w.symbol,r.fiscal_year,r.source_record_id;
 
 ## 升级
 
-schema61 至 64 先停写，确认无 WAL。在受限服务内使用新程序和未占用的候选路径。schema64 只升级[日线存储](valuation-quote-window.md#日线存储维护)。更早的库已有港股时必须带上原始归档，程序逐页验证原件。
+schema61 至 65 先停写，确认无 WAL。在受限服务内使用新程序和未占用的候选路径。schema65 只更新[财务查询](financial-storage-redesign-20260925.md#历史补齐与共享血缘)和版本记录。schema64 及更早版本还会升级[日线存储](valuation-quote-window.md#日线存储维护)。schema63 及更早版本已有港股时必须带上原始归档，程序逐页验证原件。
 
 ```bash
 export ALPHALAKE_WORKSPACE="$PWD/workspace"

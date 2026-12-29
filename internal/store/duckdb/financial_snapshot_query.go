@@ -62,6 +62,9 @@ func snapshotObservationQueries(fields []SnapshotField) (string, error) {
  FROM headers h JOIN fundamental.statement_snapshot w USING(source_record_id)
  ), numeric_cells AS (
  UNPIVOT selected ON ` + strings.Join(columns, ",") + ` INTO NAME canonical_field VALUE value
+ ), field_runs AS (
+ SELECT source_record_id,ingest_run_id,unnest(canonical_fields) AS canonical_field
+ FROM fundamental.statement_run SEMI JOIN headers USING(source_record_id)
  ), observations AS (
  SELECT c.* EXCLUDE(ingest_run_id),coalesce(l.ingest_run_id,c.ingest_run_id) AS ingest_run_id,m.unit,m.period_basis,m.value_kind,m.provider_field AS source_provider_field,m.value_multiplier,
  c.source_record_id*8192+CAST(substr(m.provider_field,3) AS BIGINT) AS fact_id,
@@ -75,7 +78,7 @@ func snapshotObservationQueries(fields []SnapshotField) (string, error) {
  'provider_default' AS statement_scope,
  CASE WHEN m.value_kind IN ('monetary','per_share') THEN 'CNY' END AS currency,
  'tdx-float32-decimal-v4' AS normalization_rule,'standard-financial-v7' AS materializer_version
- FROM numeric_cells c LEFT JOIN fundamental.statement_run l ON l.source_record_id=c.source_record_id AND list_contains(l.canonical_fields,c.canonical_field)
+ FROM numeric_cells c LEFT JOIN field_runs l ON l.source_record_id=c.source_record_id AND l.canonical_field=c.canonical_field
  JOIN fundamental.statement_field m ON m.source=c.primary_source AND m.canonical_field=c.canonical_field
  AND (m.valid_from IS NULL OR m.valid_from<=c.report_period) AND (m.valid_to IS NULL OR c.report_period<m.valid_to)
  ) SELECT * FROM observations o

@@ -25,7 +25,8 @@ CREATE OR REPLACE MACRO fundamental.statements_asof(as_of_time, report_end, secu
   FROM fundamental.source_record r
   JOIN meta.artifact a USING(artifact_id)
   JOIN fundamental.source_field s ON s.source=a.source AND s.source_index<=r.field_count
-  JOIN fundamental.provider_filing_link l ON l.provider_artifact_id=r.artifact_id AND l.provider_code=r.provider_code AND l.status='linked'
+  JOIN fundamental.provider_filing_link l ON l.provider_artifact_id=r.artifact_id AND l.provider_code=r.provider_code
+    AND l.instrument_id=r.instrument_id AND l.report_period=r.report_period AND l.status='linked'
   JOIN fundamental.filing f USING(filing_id)
   LEFT JOIN fundamental.statement_rejection j ON j.source_record_id=r.source_record_id AND list_contains(j.fields,s.name)
   CROSS JOIN identity i

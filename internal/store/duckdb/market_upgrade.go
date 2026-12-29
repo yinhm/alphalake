@@ -21,8 +21,8 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if v < 61 || v > 64 {
-		return fmt.Errorf("market upgrade requires schema61 through 64, got %d", v)
+	if v < 61 || v > 65 {
+		return fmt.Errorf("market upgrade requires schema61 through 65, got %d", v)
 	}
 	var root string
 	if v < 64 {
@@ -41,8 +41,9 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	// A conflicting provider must fail the whole migration, never win by row order.
-	if _, err = tx.ExecContext(ctx, `
+	if v < 65 {
+		// A conflicting provider must fail the whole migration, never win by row order.
+		if _, err = tx.ExecContext(ctx, `
   ALTER TABLE market.ohlcv_daily RENAME TO _previous_daily;
   ALTER TABLE market.ohlcv_archive RENAME TO _previous_archive;`+dailyPricesSQL+`
   INSERT INTO market.ohlcv_daily SELECT * FROM market._previous_daily ORDER BY instrument_id,trade_date;
@@ -50,7 +51,21 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
   DROP TABLE market._previous_daily;
   DROP TABLE market._previous_archive;
   INSERT INTO meta.schema_version(version,description) VALUES(65,'One ordered daily price per instrument and trade date')`); err != nil {
-		return fmt.Errorf("rebuild daily storage: %w", err)
+			return fmt.Errorf("rebuild daily storage: %w", err)
+		}
+	}
+	// Replace only the stored macros. Preserve the installed field catalogue and all facts.
+	fields, err := loadSnapshotFields(ctx, tx)
+	if err != nil {
+		return err
+	}
+	queries, err := snapshotObservationQueries(fields)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, queries+financialQueriesSQL+`
+  INSERT INTO meta.schema_version(version,description) VALUES(66,'Resolved statement diagnostics and report-scoped field lineage')`); err != nil {
+		return fmt.Errorf("upgrade statement queries: %w", err)
 	}
 	return tx.Commit()
 }
@@ -65,17 +80,6 @@ func upgradeActionTerms(ctx context.Context, tx *sql.Tx, v int, root string) err
 			if err = migrateTracking(ctx, tx, root); err != nil {
 				return err
 			}
-		}
-		fields, err := loadSnapshotFields(ctx, tx)
-		if err != nil {
-			return err
-		}
-		queries, err := snapshotObservationQueries(fields)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, queries+financialQueriesSQL); err != nil {
-			return err
 		}
 	}
 	if _, err = tx.ExecContext(ctx, actionTermsSQL); err != nil {

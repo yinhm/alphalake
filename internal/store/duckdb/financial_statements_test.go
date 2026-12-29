@@ -88,3 +88,56 @@ func TestStatementSnapshotBoundaries(t *testing.T) {
 		t.Fatal("raw source field used as company")
 	}
 }
+
+func TestStatementUpgradeUsesResolvedRecordAndFieldRun(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "upgrade.duckdb")
+	db, err := OpenInitialized(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// A higher-numbered duplicate retained for audit must never supply diagnostics.
+	_, err = db.Exec(`INSERT INTO core.instrument(instrument_id,instrument_type) VALUES(1,'equity');
+ INSERT INTO core.instrument_identifier(instrument_id,provider,identifier_type,identifier_value) VALUES(1,'tdx','symbol','sz000001');
+ INSERT INTO meta.artifact(artifact_id,source,dataset,source_locator,fetched_at,sha256,content_length)
+ VALUES (1,'tdx','professional_financial','sample','2026-03-01','a',1);
+ INSERT INTO fundamental.filing(filing_id,instrument_id,source,source_filing_id,report_period,announcement_time)
+ VALUES(1,1,'cninfo','sample','2025-12-31','2026-03-01');
+ INSERT INTO fundamental.provider_filing_link(provider_source,provider_revision_key,provider_artifact_id,provider_code,report_period,instrument_id,filing_id,status,linker_version)
+ VALUES('tdx','a',1,'000001','2025-12-31',1,1,'linked','test');
+ INSERT INTO fundamental.source_record VALUES (1,1,1,'000001',0,584,'2025-12-31',1),(2,1,2,'000001',0,584,'2025-12-31',NULL);
+ INSERT INTO fundamental.statement_rejection VALUES(1,'provider_zero_ambiguous',['notes_receivable']);
+ INSERT INTO fundamental.statement_snapshot(source_record_id,instrument_id,source_filing_id,report_period,announcement_time,ingest_run_id,revenue,total_assets)
+ VALUES (1,1,1,'2025-12-31','2026-03-01',10,123,456);
+ INSERT INTO fundamental.statement_run VALUES (1,11,['revenue']), (2,12,['total_assets','revenue']);
+ UPDATE meta.schema_version SET version=65;
+ DROP MACRO fundamental.statements_asof;
+ DROP MACRO fundamental.financial_observations;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = UpgradeMarketModel(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err = OpenInitialized(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var ok bool
+	err = db.QueryRow(`SELECT status='source_zero_ambiguous' AND value IS NULL AND (source_evidence->>'source_record_id')='1'
+ FROM fundamental.statements_asof('2026-04-01','2025-12-31','000001',include_evidence:=true) WHERE field='notes_receivable'`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("diagnostic attached to duplicate", err)
+	}
+	err = db.QueryRow(`SELECT count(*)=2 AND countif(canonical_field='revenue' AND ingest_run_id=11 AND value=123)=1
+ AND countif(canonical_field='total_assets' AND ingest_run_id=10 AND value=456)=1
+ FROM fundamental.financial_observations_asof('000001',NULL,NULL,'2026-04-01')`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("changed field or original report lineage lost", err)
+	}
+}
