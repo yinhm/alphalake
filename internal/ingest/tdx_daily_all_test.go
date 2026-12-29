@@ -174,7 +174,7 @@ func TestSyncAllTDXDailyQuarantinesBadRowAndRetriesUntilCorrected(t *testing.T) 
 		t.Fatalf("bad symbol stored rows=%d, want only later valid row", badRows)
 	}
 
-	checkpoint, ok, err := duckstore.GetCheckpoint(ctx, db, "tdx", tdxDailyDataset, dailyRetryCheckpointKey(badInstrumentID))
+	checkpoint, ok, err := duckstore.GetCheckpoint(ctx, db, "tdx", tdxDailyDataset, duckstore.DailyRetryKey(badInstrumentID))
 	if err != nil || !ok || checkpoint != "2026-09-02" {
 		t.Fatalf("retry checkpoint = %q/%v/%v", checkpoint, ok, err)
 	}
@@ -202,7 +202,7 @@ func TestSyncAllTDXDailyQuarantinesBadRowAndRetriesUntilCorrected(t *testing.T) 
 	if second.Quarantined != 0 {
 		t.Fatalf("second summary=%#v", second)
 	}
-	if _, ok, err := duckstore.GetCheckpoint(ctx, db, "tdx", tdxDailyDataset, dailyRetryCheckpointKey(badInstrumentID)); err != nil || ok {
+	if _, ok, err := duckstore.GetCheckpoint(ctx, db, "tdx", tdxDailyDataset, duckstore.DailyRetryKey(badInstrumentID)); err != nil || ok {
 		t.Fatalf("checkpoint should clear after correction: ok=%v err=%v", ok, err)
 	}
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM market.ohlcv_daily WHERE instrument_id=?`, badInstrumentID).Scan(&badRows); err != nil {

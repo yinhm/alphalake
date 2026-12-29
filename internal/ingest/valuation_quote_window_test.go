@@ -50,7 +50,7 @@ func TestQuoteWindowDoesNotAdvanceDailyHistoryAndRejectsInvalidScope(t *testing.
 	if e != nil || r.Written != 1 || !r.Complete {
 		t.Fatal(r, e)
 	}
-	if _, found, e := store.LatestHistoryDate(ctx, db, id, "tdx"); e != nil || found {
+	if b, e := store.DailyBoundaries(ctx, db, "tdx", []int64{id}); e != nil || len(b) != 1 || !b[id].From.IsZero() || b[id].Err != nil {
 		t.Fatal("window falsely advanced full history", e)
 	}
 	var checkpoint string
@@ -124,8 +124,8 @@ func TestQuoteWindowSharesBarsWithoutPromotingHistory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if latest, has, e := dailyFetchBoundary(ctx, db, "tdx", id); e != nil || !has || !latest.Equal(day) {
-		t.Fatal(latest, has, e)
+	if b, e := store.DailyBoundaries(ctx, db, "tdx", []int64{id}); e != nil || !b[id].From.Equal(day) || b[id].Err != nil {
+		t.Fatal(b, e)
 	}
 	if history, e := store.LoadDailyBars(ctx, db, id, "tdx"); e != nil || len(history) != 1 || !history[0].TradeDate.Equal(day) {
 		t.Fatal(history, e)

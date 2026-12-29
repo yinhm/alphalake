@@ -44,7 +44,7 @@ func UpgradeDailyBars(ctx context.Context, db *sql.DB) error {
 	}
 	if _, err = tx.ExecContext(ctx, `CREATE TEMP TABLE _history AS
 		SELECT instrument_id,trade_date,source FROM market.ohlcv_daily;
-		DROP TABLE market.ohlcv_daily;`+strings.Replace(dailySQL, "START 1;", fmt.Sprintf("START %d;", next), 1)); err != nil {
+		DROP TABLE market.ohlcv_daily;`+dailyPricesSQL+strings.Replace(dailySQL, "START 1;", fmt.Sprintf("START %d;", next), 1)); err != nil {
 		return err
 	}
 

@@ -8,13 +8,16 @@ import (
 	"strings"
 )
 
-const SchemaVersion = 64
+const SchemaVersion = 65
 
 //go:embed cross_market.sql
 var crossMarketSQL string
 
 //go:embed tracking_status.sql
 var trackingStatusSQL string
+
+//go:embed daily_prices.sql
+var dailyPricesSQL string
 
 //go:embed daily.sql
 var dailySQL string
@@ -65,7 +68,7 @@ func Initialize(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, schemaSQL+dailySQL); err != nil {
+	if _, err := tx.ExecContext(ctx, schemaSQL+dailyPricesSQL+dailySQL); err != nil {
 		return fmt.Errorf("initialize current schema: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, filingCoverageSQL); err != nil {

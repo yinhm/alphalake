@@ -89,3 +89,43 @@ func TestUpgradeDailyBars(t *testing.T) {
 		t.Fatal("receipt sequence or prior evidence lost", err)
 	}
 }
+
+func TestMarketModelReordersDailyAndRejectsUnrepresentableRows(t *testing.T) {
+	ctx := t.Context()
+	db, err := OpenInitialized(ctx, filepath.Join(t.TempDir(), "prices.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`UPDATE meta.schema_version SET version=64;
+ ALTER TABLE market.ohlcv_daily RENAME TO old_shape;
+ CREATE TABLE market.ohlcv_daily AS SELECT * REPLACE(close::DECIMAL(20,6) AS close) FROM market.old_shape;
+ DROP TABLE market.old_shape;
+ INSERT INTO market.ohlcv_daily(instrument_id,trade_date,source,close,version_id,history_synced,ingest_run_id,ingested_at)
+ VALUES (2,'2026-01-01','futu',5,1,true,1,now()),
+ (1,'2026-01-02','tdx',6.123456,2,true,2,now()),
+ (1,'2026-01-01','tdx',4,3,false,2,now()),
+ (1,'2026-01-01','futu',4,4,true,1,now());`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fix := range []string{"UPDATE market.ohlcv_daily SET instrument_id=3,close=1000000000000 WHERE version_id=4", "DELETE FROM market.ohlcv_daily WHERE version_id=4"} {
+		if err = UpgradeMarketModel(ctx, db); err == nil {
+			t.Fatal("unsafe daily migration accepted")
+		}
+		var ok bool
+		if err = db.QueryRow("SELECT count(*)=4 AND (SELECT max(version)=64 FROM meta.schema_version) FROM market.ohlcv_daily").Scan(&ok); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		if _, err = db.Exec(fix); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = UpgradeMarketModel(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err = db.QueryRow(`SELECT list(version_id ORDER BY rowid)=[3,2,1] AND sum(close)=15.123456 AND countif(history_synced)=2 FROM market.ohlcv_daily`).Scan(&ok); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}

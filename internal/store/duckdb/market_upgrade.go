@@ -21,18 +21,42 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if v < 61 || v > 63 {
-		return fmt.Errorf("market upgrade requires schema61/62/63, got %d", v)
+	if v < 61 || v > 64 {
+		return fmt.Errorf("market upgrade requires schema61 through 64, got %d", v)
 	}
-	root, err := FinancialArchiveRoot(ctx, db)
-	if err != nil {
-		return err
+	var root string
+	if v < 64 {
+		root, err = FinancialArchiveRoot(ctx, db)
+		if err != nil {
+			return err
+		}
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if v < 64 {
+		if err = upgradeActionTerms(ctx, tx, v, root); err != nil {
+			return err
+		}
+	}
+	// A conflicting provider must fail the whole migration, never win by row order.
+	if _, err = tx.ExecContext(ctx, `
+  ALTER TABLE market.ohlcv_daily RENAME TO _previous_daily;
+  ALTER TABLE market.ohlcv_archive RENAME TO _previous_archive;`+dailyPricesSQL+`
+  INSERT INTO market.ohlcv_daily SELECT * FROM market._previous_daily ORDER BY instrument_id,trade_date;
+  INSERT INTO market.ohlcv_archive SELECT * FROM market._previous_archive;
+  DROP TABLE market._previous_daily;
+  DROP TABLE market._previous_archive;
+  INSERT INTO meta.schema_version(version,description) VALUES(65,'One ordered daily price per instrument and trade date')`); err != nil {
+		return fmt.Errorf("rebuild daily storage: %w", err)
+	}
+	return tx.Commit()
+}
+
+func upgradeActionTerms(ctx context.Context, tx *sql.Tx, v int, root string) error {
+	var err error
 	if v < 63 {
 		if _, err = tx.ExecContext(ctx, fieldUnitsSQL+crossMarketSQL); err != nil {
 			return err
@@ -63,7 +87,7 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 	if _, err = tx.ExecContext(ctx, trackingStatusSQL+`INSERT INTO meta.schema_version(version,description) VALUES(64,'Shared corporate action terms and distribution currency')`); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func migrateTracking(ctx context.Context, tx *sql.Tx, root string) error {

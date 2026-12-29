@@ -26,18 +26,28 @@ func runDatabaseCopy(ctx context.Context, command string, args []string) error {
 		return err
 	}
 	if command == "upgrade-market-model" {
-		if version < 61 || version > 63 {
-			return fmt.Errorf("market upgrade requires schema61/62/63, got %d", version)
+		if version < 61 || version > 64 {
+			return fmt.Errorf("market upgrade requires schema61 through 64, got %d", version)
 		}
 	} else if command == "upgrade-daily-bars" {
 		if version != 60 {
 			return fmt.Errorf("daily upgrade requires schema60, got %d", version)
 		}
-	} else if version != 59 && version != store.SchemaVersion {
-		return fmt.Errorf("financial history requires current schema %d", store.SchemaVersion)
+	} else if version != store.SchemaVersion && !(version == 59 && command == "extend-financial-history") {
+		return fmt.Errorf("%s requires current schema %d", command, store.SchemaVersion)
 	}
 	if _, err = os.Stat(args[0] + ".wal"); !os.IsNotExist(err) {
 		return fmt.Errorf("source must be checkpointed and have no WAL before copying")
+	}
+	if _, err = os.Lstat(args[1] + ".wal"); !os.IsNotExist(err) {
+		return fmt.Errorf("candidate must have no WAL")
+	}
+	if command == "compact-database" {
+		if err = store.CompactFinancialCopy(ctx, args[0], args[1]); err != nil {
+			return err
+		}
+		fmt.Printf("unpublished compacted candidate: %s; compare before publication\n", args[1])
+		return nil
 	}
 	input, err := os.Open(args[0])
 	if err != nil {

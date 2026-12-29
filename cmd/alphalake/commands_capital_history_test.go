@@ -82,3 +82,40 @@ func TestKeepSmallerHistoryCopy(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactDatabaseReordersDailyOnlyOnNewCopy(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.duckdb")
+	target := filepath.Join(dir, "candidate.duckdb")
+	db, err := store.OpenInitialized(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO market.ohlcv_daily(instrument_id,trade_date,source,version_id,history_synced,ingest_run_id)
+ VALUES (2,'2026-09-01','tdx',1,true,1),(1,'2026-09-02','futu',2,true,1),(1,'2026-09-01','futu',3,false,1)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = runDatabaseCopy(ctx, "compact-database", []string{source, target}); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]string{source: "[1, 2, 3]", target: "[3, 2, 1]"} {
+		copy, e := store.OpenReadOnly(ctx, path)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var got string
+		e = copy.QueryRow("SELECT list(version_id ORDER BY rowid)::VARCHAR FROM market.ohlcv_daily").Scan(&got)
+		copy.Close()
+		if e != nil || got != want {
+			t.Fatal(e, got, want)
+		}
+	}
+	if err = runDatabaseCopy(ctx, "compact-database", []string{source, target}); err == nil {
+		t.Fatal("overwrote existing candidate")
+	}
+}

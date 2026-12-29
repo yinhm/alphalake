@@ -3,7 +3,6 @@ package ingest
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"time"
 
 	"github.com/yinhm/alphalake/internal/domain"
@@ -11,38 +10,10 @@ import (
 	"github.com/yinhm/alphalake/internal/validate"
 )
 
-const dailyRetryCheckpointPrefix = "quarantine_from:"
-
 type dailyApplyResult struct {
 	Written     int
 	Quarantined int
 	RetryFrom   *time.Time
-}
-
-func dailyRetryCheckpointKey(instrumentID int64) string {
-	return fmt.Sprintf("%s%d", dailyRetryCheckpointPrefix, instrumentID)
-}
-
-func dailyFetchBoundary(ctx context.Context, db *sql.DB, source string, instrumentID int64) (time.Time, bool, error) {
-	latest, hasLatest, err := duckstore.LatestHistoryDate(ctx, db, instrumentID, source)
-	if err != nil {
-		return time.Time{}, false, err
-	}
-	value, hasRetry, err := duckstore.GetCheckpoint(ctx, db, source, tdxDailyDataset, dailyRetryCheckpointKey(instrumentID))
-	if err != nil {
-		return time.Time{}, false, err
-	}
-	if !hasRetry {
-		return latest, hasLatest, nil
-	}
-	retry, err := time.Parse("2006-01-02", value)
-	if err != nil {
-		return time.Time{}, false, fmt.Errorf("parse daily quarantine checkpoint %q: %w", value, err)
-	}
-	if !hasLatest || retry.Before(latest) {
-		return retry, true, nil
-	}
-	return latest, true, nil
 }
 
 func applyDailyRows(ctx context.Context, db *sql.DB, runID int64, source string, instrumentID int64, bars []domain.DailyBar) (dailyApplyResult, error) {
@@ -74,7 +45,7 @@ func applyDailyRows(ctx context.Context, db *sql.DB, runID int64, source string,
 		source,
 		tdxDailyDataset,
 		"daily_bar",
-		dailyRetryCheckpointKey(instrumentID),
+		duckstore.DailyRetryKey(instrumentID),
 		valid,
 		violations,
 		result.RetryFrom,

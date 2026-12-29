@@ -9,7 +9,7 @@ import (
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
-func TestLatestHistoryDateTracksNewestSourceObservation(t *testing.T) {
+func TestDailyBoundariesSeparateHistoryAndRetry(t *testing.T) {
 	ctx := context.Background()
 	db, err := OpenInitialized(ctx, filepath.Join(t.TempDir(), "checkpoint.duckdb"))
 	if err != nil {
@@ -29,10 +29,6 @@ func TestLatestHistoryDateTracksNewestSourceObservation(t *testing.T) {
 		t.Fatalf("UpsertInstrument() error = %v", err)
 	}
 
-	if _, ok, err := LatestHistoryDate(ctx, db, instrumentID, "tdx"); err != nil || ok {
-		t.Fatalf("empty LatestHistoryDate() ok/error = %v/%v, want false/nil", ok, err)
-	}
-
 	first := time.Date(2026, 9, 2, 0, 0, 0, 0, time.UTC)
 	last := time.Date(2026, 9, 3, 0, 0, 0, 0, time.UTC)
 	bars := []domain.DailyBar{
@@ -43,11 +39,18 @@ func TestLatestHistoryDateTracksNewestSourceObservation(t *testing.T) {
 		t.Fatalf("UpsertDailyBarsForRun() error = %v", err)
 	}
 
-	got, ok, err := LatestHistoryDate(ctx, db, instrumentID, "tdx")
-	if err != nil {
-		t.Fatalf("LatestHistoryDate() error = %v", err)
+	retryOnly, bad, empty := instrumentID+1, instrumentID+2, instrumentID+3
+	for id, text := range map[int64]string{instrumentID: "2026-09-04", retryOnly: "2026-08-31", bad: "no-date"} {
+		if err = SetCheckpoint(ctx, db, "tdx", "daily_ohlcv", DailyRetryKey(id), text); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if !ok || !got.Equal(last) {
-		t.Fatalf("LatestHistoryDate() = %v/%v, want %v/true", got, ok, last)
+	got, err := DailyBoundaries(ctx, db, "tdx", []int64{instrumentID, retryOnly, bad, empty})
+	if err != nil || len(got) != 4 || !got[instrumentID].From.Equal(last) || got[retryOnly].From.Format(time.DateOnly) != "2026-08-31" || got[bad].Err == nil || !got[empty].From.IsZero() {
+		t.Fatal(got, err)
+	}
+	other, err := DailyBoundaries(ctx, db, "futu", []int64{instrumentID})
+	if err != nil || len(other) != 1 || !other[instrumentID].From.IsZero() {
+		t.Fatal(other, err)
 	}
 }

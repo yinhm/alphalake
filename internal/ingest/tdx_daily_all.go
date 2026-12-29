@@ -91,7 +91,17 @@ func SyncAllTDXDailyWithOptions(ctx context.Context, db *sql.DB, source TDXIncre
 	summary.MasterFailures = master.Failures
 	summary.Failures = master.unresolved
 	summary.Instruments = len(master.unresolved) + len(observations)
-	eligibleTotal := countMarketEligible(observations)
+	ids := make([]int64, 0, len(observations))
+	for _, o := range observations {
+		if equityOrETF(o.Instrument.Type) {
+			ids = append(ids, o.Instrument.InstrumentID)
+		}
+	}
+	boundaries, err := duckstore.DailyBoundaries(ctx, db, "tdx", ids)
+	if err != nil {
+		return summary, err
+	}
+	eligibleTotal := len(ids)
 	end := domain.CompletedMarketDate(time.Now())
 	for _, observation := range observations {
 		if err := ctx.Err(); err != nil {
@@ -104,9 +114,9 @@ func SyncAllTDXDailyWithOptions(ctx context.Context, db *sql.DB, source TDXIncre
 		summary.Attempted++
 		symbol := observation.Identifier.Value
 		instrumentID := observation.Instrument.InstrumentID
-		boundary, hasBoundary, err := dailyFetchBoundary(ctx, db, observation.Identifier.Provider, instrumentID)
-		if err != nil {
-			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
+		b := boundaries[instrumentID]
+		if b.Err != nil {
+			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: b.Err})
 			reportTDXDailyProgress(options, summary, eligibleTotal, symbol)
 			continue
 		}
@@ -114,15 +124,15 @@ func SyncAllTDXDailyWithOptions(ctx context.Context, db *sql.DB, source TDXIncre
 		var bars []domain.DailyBar
 		if !options.Scope.AllMarket {
 			start := end.AddDate(-10, 0, 0)
-			if hasBoundary {
-				start = boundary
+			if !b.From.IsZero() {
+				start = b.From
 			}
 			bars, err = source.StockDailyBarsWindow(ctx, instrumentID, symbol, start, end)
 			if err == nil && len(bars) == 0 {
 				err = fmt.Errorf("empty historical window %s", symbol)
 			}
-		} else if hasBoundary {
-			bars, err = source.StockDailyBarsSince(ctx, instrumentID, symbol, boundary)
+		} else if !b.From.IsZero() {
+			bars, err = source.StockDailyBarsSince(ctx, instrumentID, symbol, b.From)
 		} else {
 			bars, err = source.StockDailyBars(ctx, instrumentID, symbol)
 		}

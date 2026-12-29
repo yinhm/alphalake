@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	duckdbgo "github.com/duckdb/duckdb-go/v2"
@@ -15,30 +15,57 @@ import (
 
 const dailyStageTable = "_alphalake_daily_stage"
 
-// LatestHistoryDate excludes bars acquired only by bounded quote windows.
-func LatestHistoryDate(ctx context.Context, db *sql.DB, instrumentID int64, source string) (time.Time, bool, error) {
-	if db == nil {
-		return time.Time{}, false, errors.New("duckdb is nil")
-	}
-	if instrumentID <= 0 {
-		return time.Time{}, false, errors.New("instrument ID must be positive")
-	}
-	if strings.TrimSpace(source) == "" {
-		return time.Time{}, false, errors.New("source is required")
-	}
+const dailyRetryPrefix = "quarantine_from:"
 
-	var latest sql.NullTime
-	if err := db.QueryRowContext(ctx, `
-		SELECT max(trade_date)
-		FROM market.ohlcv_daily
-		WHERE history_synced AND instrument_id = ? AND source = ?
-	`, instrumentID, source).Scan(&latest); err != nil {
-		return time.Time{}, false, fmt.Errorf("query latest daily date: %w", err)
+func DailyRetryKey(id int64) string { return fmt.Sprintf("%s%d", dailyRetryPrefix, id) }
+
+type DailyBoundary struct {
+	From time.Time
+	Err  error
+}
+
+// DailyBoundaries reads both retry and history dates in one snapshot. A bad
+// checkpoint blocks only its own instrument, including when it has no history.
+func DailyBoundaries(ctx context.Context, db *sql.DB, source string, ids []int64) (map[int64]DailyBoundary, error) {
+	if db == nil || source == "" {
+		return nil, errors.New("daily boundaries require database and source")
 	}
-	if !latest.Valid {
-		return time.Time{}, false, nil
+	out := make(map[int64]DailyBoundary, len(ids))
+	if len(ids) == 0 {
+		return out, nil
 	}
-	return latest.Time, true, nil
+	raw, _ := json.Marshal(ids)
+	rows, err := db.QueryContext(ctx, `
+ WITH selected AS (SELECT unnest(?::BIGINT[]) AS instrument_id),
+ history AS (SELECT instrument_id,max(trade_date) AS latest FROM market.ohlcv_daily
+    WHERE history_synced AND source=? AND instrument_id IN (FROM selected) GROUP BY instrument_id)
+ SELECT s.instrument_id,h.latest,c.checkpoint_value
+ FROM selected s LEFT JOIN history h USING(instrument_id)
+ LEFT JOIN meta.checkpoint c ON c.source=? AND c.dataset='daily_ohlcv'
+     AND c.checkpoint_key=?||s.instrument_id`, string(raw), source, source, dailyRetryPrefix)
+	if err != nil {
+		return nil, fmt.Errorf("read daily boundaries: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var latest sql.NullTime
+		var retry sql.NullString
+		if err := rows.Scan(&id, &latest, &retry); err != nil {
+			return nil, err
+		}
+		b := DailyBoundary{From: latest.Time}
+		if retry.Valid {
+			day, e := time.Parse(time.DateOnly, retry.String)
+			if e != nil {
+				b.Err = fmt.Errorf("parse daily quarantine checkpoint for %d: %w", id, e)
+			} else if !latest.Valid || day.Before(b.From) {
+				b.From = day
+			}
+		}
+		out[id] = b
+	}
+	return out, rows.Err()
 }
 
 // UpsertDailyBarsForRun writes canonical bars and records which ingest run most
@@ -130,23 +157,25 @@ func mergeDailyBarsOnConn(ctx context.Context, conn *sql.Conn, bars []domain.Dai
 	_, err := conn.ExecContext(ctx, `
 		CREATE OR REPLACE TEMP TABLE `+dailyStageTable+` AS
 		WITH typed AS (
-			SELECT instrument_id,trade_date,source,open::DECIMAL(20,6) AS open,high::DECIMAL(20,6) AS high,
-				low::DECIMAL(20,6) AS low,close::DECIMAL(20,6) AS close,volume,amount::DECIMAL(30,6) AS amount,
+			SELECT instrument_id,trade_date,source,open::DECIMAL(18,6) AS open,high::DECIMAL(18,6) AS high,
+				low::DECIMAL(18,6) AS low,close::DECIMAL(18,6) AS close,volume,amount::DECIMAL(30,6) AS amount,
 				up_count,down_count,ingest_run_id
 			FROM temp.main.`+dailyStageTable+`
 		), compared AS (
 			SELECT s.*,
-				d.ingest_run_id AS last_run, d.version_id AS old_version,
+				d.source AS prior_source, d.ingest_run_id AS last_run, d.version_id AS old_version,
 				row(s.open,s.high,s.low,s.close,s.volume,s.amount,s.up_count,s.down_count)
 				IS DISTINCT FROM row(d.open,d.high,d.low,d.close,d.volume,d.amount,d.up_count,d.down_count) AS changed
-			FROM typed s LEFT JOIN market.ohlcv_daily d USING(instrument_id,trade_date,source)
+			FROM typed s LEFT JOIN market.ohlcv_daily d USING(instrument_id,trade_date)
 		)
 		SELECT *, nextval('meta.daily_receipt_id_seq') AS observation_id
-		FROM compared WHERE changed OR last_run IS DISTINCT FROM ingest_run_id;
+		FROM compared WHERE CASE WHEN prior_source<>source THEN
+			error('daily price source conflict for '||instrument_id||' on '||trade_date||': '||prior_source||' vs '||source)
+			ELSE changed OR last_run IS DISTINCT FROM ingest_run_id END;
 
 		INSERT INTO market.ohlcv_archive
 		SELECT d.instrument_id,d.trade_date,d.source,d.open,d.high,d.low,d.close,d.volume,d.amount,d.up_count,d.down_count,d.version_id
-		FROM market.ohlcv_daily d JOIN temp.main.`+dailyStageTable+` s USING(instrument_id,trade_date,source)
+		FROM market.ohlcv_daily d JOIN temp.main.`+dailyStageTable+` s USING(instrument_id,trade_date)
 		WHERE s.changed;
 
 		INSERT INTO meta.daily_receipt(observation_id,version_id,ingest_run_id)
@@ -156,7 +185,8 @@ func mergeDailyBarsOnConn(ctx context.Context, conn *sql.Conn, bars []domain.Dai
 		SELECT instrument_id,trade_date,source,open,high,low,close,volume,amount,up_count,down_count,
 			IF(changed,observation_id,old_version) AS version_id,? AS history_synced,ingest_run_id
 		FROM temp.main.`+dailyStageTable+`
-		ON CONFLICT (instrument_id,trade_date,source) DO UPDATE SET
+		ORDER BY instrument_id,trade_date
+		ON CONFLICT (instrument_id,trade_date) DO UPDATE SET
 			open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,
 			volume=excluded.volume,amount=excluded.amount,up_count=excluded.up_count,down_count=excluded.down_count,
 			version_id=excluded.version_id,history_synced=ohlcv_daily.history_synced OR excluded.history_synced,
@@ -226,7 +256,7 @@ func stageDailyBars(ctx context.Context, conn *sql.Conn, bars []domain.DailyBar,
 			down_count BIGINT,
 			source VARCHAR NOT NULL,
 			ingest_run_id BIGINT NOT NULL,
-			PRIMARY KEY(instrument_id,trade_date,source)
+			PRIMARY KEY(instrument_id,trade_date)
 		)
 	`); err != nil {
 		return fmt.Errorf("create daily staging table: %w", err)

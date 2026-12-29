@@ -11,8 +11,10 @@ import (
 // CompactFinancialCopy copies the complete catalogue, data and sequences into a
 // new file, reclaiming blocks retired by a verified unpublished rebuild.
 func CompactFinancialCopy(ctx context.Context, source, target string) error {
-	if _, err := os.Lstat(target); !os.IsNotExist(err) {
-		return fmt.Errorf("compact target must not exist: %s", target)
+	for _, path := range []string{target, target + ".wal"} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			return fmt.Errorf("compact target must not exist: %s", path)
+		}
 	}
 	db, err := OpenReadOnly(ctx, source)
 	if err != nil {
@@ -25,7 +27,7 @@ func CompactFinancialCopy(ctx context.Context, source, target string) error {
 		return err
 	}
 	// Bound per-column pinned buffers when copying hundreds of financial columns.
-	if _, err = db.ExecContext(ctx, `ATTACH `+duckdbStringLiteral(path)+` AS compacted (BLOCK_SIZE 65536); COPY FROM DATABASE alphalake TO compacted (SCHEMA)`); err != nil {
+	if _, err = db.ExecContext(ctx, `ATTACH `+duckdbStringLiteral(path)+` AS compacted (BLOCK_SIZE 131072, ROW_GROUP_SIZE 16384); COPY FROM DATABASE alphalake TO compacted (SCHEMA)`); err != nil {
 		return err
 	}
 	rows, err := db.QueryContext(ctx, `SELECT schema_name,table_name FROM duckdb_tables() WHERE database_name='alphalake' AND NOT internal ORDER BY schema_name,table_name`)
@@ -87,7 +89,11 @@ func CompactFinancialCopy(ctx context.Context, source, target string) error {
 			}
 			parts := strings.SplitN(name, ".", 2)
 			quoted := `"` + strings.ReplaceAll(parts[0], `"`, `""`) + `"."` + strings.ReplaceAll(parts[1], `"`, `""`) + `"`
-			if _, err = db.ExecContext(ctx, `INSERT INTO compacted.`+quoted+` SELECT * FROM alphalake.`+quoted); err != nil {
+			query := `INSERT INTO compacted.` + quoted + ` SELECT * FROM alphalake.` + quoted
+			if name == "market.ohlcv_daily" {
+				query += " ORDER BY instrument_id,trade_date"
+			}
+			if _, err = db.ExecContext(ctx, query); err != nil {
 				return fmt.Errorf("copy %s: %w", name, err)
 			}
 			var equal bool
