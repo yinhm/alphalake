@@ -86,7 +86,7 @@ func ListProviderInstruments(ctx context.Context, db *sql.DB, provider string) (
 // observation date using the same strict temporal semantics as the single-item
 // resolver. It performs at most one active-identifier scan per provider and
 // treats overlapping intervals as corruption instead of last-row-wins.
-func resolveInstrumentIdentifiersAtTx(ctx context.Context, tx *sql.Tx, identifiers []domain.Identifier, asOf time.Time) (map[string]int64, error) {
+func resolveInstrumentIdentifiersAtTx(ctx context.Context, tx snapshotDB, identifiers []domain.Identifier, asOf time.Time) (map[string]int64, error) {
 	if tx == nil {
 		return nil, errors.New("transaction is nil")
 	}

@@ -15,25 +15,6 @@ import (
 	"github.com/yinhm/alphalake/internal/source/futu"
 )
 
-func UpgradeHKTracking(ctx context.Context, db *sql.DB) error {
-	v, err := CurrentSchemaVersion(ctx, db)
-	if err != nil {
-		return err
-	}
-	if v != 61 {
-		return fmt.Errorf("Hong Kong tracking requires a schema61 copy, got %d", v)
-	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, hkSQL+`INSERT INTO meta.schema_version(version,description) VALUES (62,'Hong Kong Stock Connect tracking and Futu source reports')`); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 type HKResult struct {
 	Run                                          int64
 	Replayed                                     bool
@@ -109,31 +90,17 @@ func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock
 			}
 		}
 		if !out.Replayed {
-			if _, e := c.ExecContext(ctx, `CREATE OR REPLACE TEMP TABLE hk_reports AS FROM fundamental.futu_statement LIMIT 0;
-  CREATE OR REPLACE TEMP TABLE hk_actions AS FROM market.futu_rehab LIMIT 0`); e != nil {
+			if _, e := c.ExecContext(ctx, futuStageSQL); e != nil {
 				return e
 			}
 		}
+		ids, err := trackSouthbound(ctx, c, root, stocks, out.Run, out.Replayed)
+		if err != nil {
+			return err
+		}
 		var bars []domain.DailyBar
 		for _, s := range stocks {
-			var id int64
-			if !out.Replayed {
-				if e := c.QueryRowContext(ctx, `SELECT coalesce(max(instrument_id),0) FROM core.hk_tracking WHERE code=?`, s.Code).Scan(&id); e != nil {
-					return e
-				}
-				if id == 0 {
-					if e := c.QueryRowContext(ctx, `INSERT INTO core.instrument(instrument_type,exchange_mic,currency,name)
- VALUES('equity','XHKG','HKD',?) RETURNING instrument_id`, s.Name).Scan(&id); e != nil {
-						return e
-					}
-					if _, e := c.ExecContext(ctx, `INSERT INTO core.instrument_identifier(instrument_id,provider,identifier_type,identifier_value,is_primary) VALUES(?,'futu','symbol',?,true)`, id, "HK."+s.Code); e != nil {
-						return e
-					}
-					if _, e := c.ExecContext(ctx, `INSERT INTO core.hk_tracking VALUES(?,?,?,?,?)`, s.Code, id, s.Sector, futu.MembershipDate, futu.MembershipSHA); e != nil {
-						return e
-					}
-				}
-			}
+			id := ids[s.Code]
 			err := b.Replay(root, s, func(p futu.Page, data []byte) error {
 				if out.Replayed {
 					return nil
@@ -188,13 +155,7 @@ func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock
  '[{"ex_div_date":"DATE","action_types":["VARCHAR"],"desc_sc":"VARCHAR","per_cash_div":"DECIMAL(30,12)","cum_forward_adj_factorA":"DOUBLE","cum_forward_adj_factorB":"DOUBLE","cum_backward_adj_factorA":"DOUBLE","cum_backward_adj_factorB":"DOUBLE"}]')) r) WHERE r.ex_div_date <= ?::DATE`, id, artifact, out.Run, payload, b.End)
 					return err
 				default:
-					_, err := c.ExecContext(ctx, `INSERT INTO hk_reports
- SELECT ?,?,(epoch_ms(r.date_time)+INTERVAL 8 HOUR)::DATE,r.financial_type,r.fiscal_year,r.period_text,r.currency_code,
- r.accounting_standards,r.structure_name,r.auditor_report,r.item_list,?,idx,?
- FROM (SELECT unnest(reports) r,generate_subscripts(reports,1) idx FROM (
- SELECT from_json_strict(?,
- '[{"date_time":"BIGINT","financial_type":"INTEGER","fiscal_year":"INTEGER","period_text":"VARCHAR","currency_code":"VARCHAR","accounting_standards":"VARCHAR","structure_name":"VARCHAR","auditor_report":"VARCHAR","item_list":[{"field_id":"BIGINT","display_name":"VARCHAR","value_type":"VARCHAR","data":"DECIMAL(38,12)"}]}]') reports))
- WHERE r.fiscal_year>=2016 AND (epoch_ms(r.date_time)+INTERVAL 8 HOUR)::DATE<=?::DATE`, id, p.Kind, artifact, out.Run, payload, b.End)
+					_, err := c.ExecContext(ctx, stageReportsSQL, id, p.Kind, artifact, out.Run, payload, b.End)
 					return err
 				}
 				return nil
@@ -215,15 +176,13 @@ func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock
 			}
 		}
 		if !out.Replayed {
-			if _, e := c.ExecContext(ctx, `INSERT OR REPLACE INTO fundamental.futu_statement FROM hk_reports;
- INSERT OR REPLACE INTO market.futu_rehab FROM hk_actions;
- DROP TABLE hk_reports; DROP TABLE hk_actions`); e != nil {
+			if _, e := c.ExecContext(ctx, futuPublishSQL); e != nil {
 				return e
 			}
 		}
-		if e := c.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(daily_rows),0),coalesce(sum(statements),0),sum(actions),
+		if e := c.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(daily_rows),0),coalesce(sum(statements),0),coalesce(sum(actions),0),
  (SELECT count(*) FROM meta.validation_result WHERE ingest_run_id=? AND rule_code='invalid_ohlcv')
- FROM market.hk_tracking_status WHERE daily_rows>0 AND income_through IS NOT NULL AND balance_through IS NOT NULL AND cashflow_through IS NOT NULL`, out.Run).Scan(&out.Stocks, &out.Daily, &out.Statements, &out.Actions, &out.Excluded); e != nil {
+ FROM market.tracking_status WHERE list_code='southbound_100' AND provider='futu' AND daily_rows>0 AND income_through IS NOT NULL AND balance_through IS NOT NULL AND cashflow_through IS NOT NULL`, out.Run).Scan(&out.Stocks, &out.Daily, &out.Statements, &out.Actions, &out.Excluded); e != nil {
 			return e
 		}
 		if out.Stocks != len(stocks) {
@@ -238,4 +197,60 @@ func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock
 		err = errors.Join(err, FinishIngestRun(context.WithoutCancel(ctx), db, out.Run, IngestRunFailed, nil, err))
 	}
 	return out, err
+}
+
+const stageReportsSQL = `INSERT INTO hk_reports
+ SELECT ?,?,(epoch_ms(r.date_time)+INTERVAL 8 HOUR)::DATE,r.financial_type,r.fiscal_year,r.period_text,r.currency_code,
+ r.accounting_standards,r.structure_name,r.auditor_report,r.item_list,?,idx,?
+ FROM (SELECT unnest(reports) r,generate_subscripts(reports,1) idx FROM (
+ SELECT from_json_strict(?,
+ '[{"date_time":"BIGINT","financial_type":"INTEGER","fiscal_year":"INTEGER","period_text":"VARCHAR","currency_code":"VARCHAR","accounting_standards":"VARCHAR","structure_name":"VARCHAR","auditor_report":"VARCHAR","item_list":[{"field_id":"BIGINT","display_name":"VARCHAR","value_type":"VARCHAR","data":"DECIMAL(38,12)"}]}]') reports))
+ WHERE r.fiscal_year>=2016 AND (epoch_ms(r.date_time)+INTERVAL 8 HOUR)::DATE<=?::DATE`
+
+// CurrentReportSources exposes unabridged source items without maintaining a second numeric store.
+func CurrentReportSources(ctx context.Context, db *sql.DB, symbol string, period time.Time) ([]map[string]any, error) {
+	root, err := FinancialArchiveRoot(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT a.dataset,a.sha256,a.content_length,r.source_row,a.local_path
+ FROM fundamental.report r JOIN meta.artifact a USING(artifact_id)
+ WHERE r.source='futu' AND r.provider_code=? AND r.report_period=?
+ ORDER BY r.fiscal_year,r.fiscal_period,r.statement_type`, symbol, period)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []map[string]any
+	for rows.Next() {
+		p := futu.Page{Code: strings.TrimPrefix(symbol, "HK.")}
+		var idx int
+		var path string
+		if err = rows.Scan(&p.Kind, &p.SHA256, &p.Size, &idx, &path); err != nil {
+			return nil, err
+		}
+		raw, e := p.Read(root)
+		if e != nil {
+			return nil, e
+		}
+		var page struct {
+			Data struct {
+				Reports []json.RawMessage `json:"report_list"`
+			}
+		}
+		if e = json.Unmarshal(raw, &page); e != nil {
+			return nil, e
+		}
+		if path != p.File() || idx < 1 || idx > len(page.Data.Reports) {
+			return nil, errors.New("invalid report locator")
+		}
+		out = append(out, map[string]any{"symbol": symbol, "statement_type": p.Kind, "sha256": p.SHA256, "source_row": idx, "report": page.Data.Reports[idx-1]})
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return out, nil
 }

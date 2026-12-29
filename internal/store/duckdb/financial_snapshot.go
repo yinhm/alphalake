@@ -22,6 +22,7 @@ func LoadSnapshotFields(ctx context.Context, db *sql.DB) ([]SnapshotField, error
 }
 
 type snapshotDB interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 }
@@ -46,6 +47,12 @@ func loadSnapshotFields(ctx context.Context, db snapshotDB) ([]SnapshotField, er
 	return out, rows.Err()
 }
 
+// Resolve monetary units only at the boundary that knows the statement currency.
+const fieldUnitsSQL = `CREATE OR REPLACE MACRO fundamental.fields_in(report_ccy) AS TABLE (
+ SELECT * REPLACE (CASE unit WHEN 'report_currency' THEN report_ccy
+ WHEN 'report_currency/share' THEN report_ccy||'/share' ELSE unit END AS unit)
+ FROM fundamental.field);`
+
 // CreateFinancialSnapshotTables creates the replacement physical financial
 // storage in a rebuild transaction. It does not install a parallel runtime path.
 func CreateFinancialSnapshotTables(ctx context.Context, tx *sql.Tx, fields []SnapshotField) error {
@@ -59,7 +66,7 @@ func CreateFinancialSnapshotTables(ctx context.Context, tx *sql.Tx, fields []Sna
 		}
 		columns[i] = `"` + f.Name + `" DECIMAL(38,10)`
 	}
-	_, err := tx.ExecContext(ctx, `
+	_, err := tx.ExecContext(ctx, fieldUnitsSQL+`
  CREATE TABLE fundamental.materialization_state(artifact_id BIGINT PRIMARY KEY,input_signature VARCHAR NOT NULL,candidates BIGINT NOT NULL,materialized BIGINT NOT NULL,rejected BIGINT NOT NULL);
  CREATE TABLE fundamental.source_record(
   source_record_id BIGINT PRIMARY KEY,artifact_id BIGINT NOT NULL,source_row UINTEGER NOT NULL,

@@ -65,7 +65,7 @@ func (v *sourceZeroValidator) validate(ctx context.Context, tx *sql.Tx, r Review
  JOIN meta.artifact p ON p.artifact_id=f.artifact_id
  JOIN fundamental.statement_field m ON m.source='tdx' AND m.canonical_field=? AND m.valid_from<=s.report_period AND (m.valid_to IS NULL OR s.report_period<m.valid_to)
  JOIN fundamental.provider_field current ON current.source=m.source AND current.provider_field=m.provider_field AND current.valid_from=m.valid_from AND current IS NOT DISTINCT FROM m
- JOIN fundamental.field d ON d.canonical_field=m.canonical_field AND d.unit=m.unit AND d.period_basis=m.period_basis AND d.value_kind=m.value_kind
+ JOIN fundamental.fields_in('CNY') d ON d.canonical_field=m.canonical_field AND d.unit=m.unit AND d.period_basis=m.period_basis AND d.value_kind=m.value_kind
  WHERE sr.provider_code=? AND sr.report_period=CAST(? AS DATE) AND a.sha256=? AND sr.source_row=?
  AND a.source='tdx' AND a.dataset='professional_financial' AND sr.instrument_id=s.instrument_id
  AND f.filing_id=? AND f.provider_code=sr.provider_code AND f.report_period=sr.report_period

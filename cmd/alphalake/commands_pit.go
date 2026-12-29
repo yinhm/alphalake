@@ -28,6 +28,18 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 		return true, errHelp
 	}
 	switch args[0] {
+	case "import-coverage-watchlist":
+		if len(args) != 2 {
+			return true, usageError("import-coverage-watchlist <db>")
+		}
+		if _, err := os.Stat(args[1]); err != nil {
+			return true, err
+		}
+		db, err := duckstore.OpenInitialized(ctx, args[1])
+		if err != nil {
+			return true, err
+		}
+		return true, errors.Join(duckstore.ImportCoverageWatchlist(ctx, db), db.Close())
 	case "futu":
 		if len(args) == 2 && args[1] == "quota" {
 			q, err := futu.HistoryQuota(ctx)
@@ -66,7 +78,7 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 		return true, runEarningsGuidance(ctx, args[0], args[1:])
 	case "import-issuer-references", "upgrade-issuer-references":
 		return true, runIssuerReference(ctx, args[0], args[1:])
-	case "extend-financial-history", "upgrade-daily-bars", "upgrade-hk-tracking":
+	case "extend-financial-history", "upgrade-daily-bars", "upgrade-market-model":
 		return true, runDatabaseCopy(ctx, args[0], args[1:])
 	case "sync-native-reference", "export-native-references", "upgrade-native-references":
 		return true, runNativeReference(ctx, args[0], args[1:])

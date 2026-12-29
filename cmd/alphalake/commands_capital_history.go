@@ -25,9 +25,9 @@ func runDatabaseCopy(ctx context.Context, command string, args []string) error {
 	if err != nil {
 		return err
 	}
-	if command == "upgrade-hk-tracking" {
-		if version != 61 {
-			return fmt.Errorf("HK upgrade requires schema61, got %d", version)
+	if command == "upgrade-market-model" {
+		if version != 61 && version != 62 {
+			return fmt.Errorf("market upgrade requires schema61/62, got %d", version)
 		}
 	} else if command == "upgrade-daily-bars" {
 		if version != 60 {
@@ -79,7 +79,7 @@ func runDatabaseCopy(ctx context.Context, command string, args []string) error {
 		}
 	}
 	if version != store.SchemaVersion {
-		if err = store.UpgradeHKTracking(ctx, candidate); err != nil {
+		if err = store.UpgradeMarketModel(ctx, candidate); err != nil {
 			return err
 		}
 	}

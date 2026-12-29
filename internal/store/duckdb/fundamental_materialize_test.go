@@ -135,12 +135,17 @@ func TestMaterializationRequiresCurrentStandardCatalogue(t *testing.T) {
 	if _, e := MaterializeCanonicalFundamentals(ctx, db, 2, "tdx"); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := db.ExecContext(ctx, `UPDATE fundamental.field SET unit='USD' WHERE canonical_field='revenue'`); e != nil {
+	if _, e := db.ExecContext(ctx, `INSERT INTO fundamental.statement_field SELECT * REPLACE('another_vendor' AS source) FROM fundamental.statement_field WHERE canonical_field='revenue';
+ UPDATE fundamental.field SET unit='USD' WHERE canonical_field='revenue'`); e != nil {
 		t.Fatal(e)
 	}
 	out, e := MaterializeCanonicalFundamentals(ctx, db, 3, "tdx")
 	if e != nil || out.Removed != 1 {
 		t.Fatal(out, e)
+	}
+	var kept bool
+	if err := db.QueryRowContext(ctx, `SELECT count(*)>0 FROM fundamental.statement_field WHERE source='another_vendor'`).Scan(&kept); err != nil || !kept {
+		t.Fatal("TDX refresh removed unrelated mapping", err)
 	}
 	if _, e = db.ExecContext(ctx, `INSERT INTO fundamental.provider_field SELECT * REPLACE(DATE '2025-01-01' AS valid_from) FROM fundamental.provider_field WHERE canonical_field='revenue'`); e != nil {
 		t.Fatal(e)

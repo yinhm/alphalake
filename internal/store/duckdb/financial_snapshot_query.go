@@ -22,8 +22,8 @@ func installSnapshotQueries(ctx context.Context, db snapshotDB, fields []Snapsho
 		return err
 	}
 	_, err = db.ExecContext(ctx, `CREATE OR REPLACE TABLE fundamental.statement_field AS
- SELECT m.* FROM fundamental.provider_field m JOIN fundamental.field f
- ON f.canonical_field=m.canonical_field AND f.unit=m.unit AND f.value_kind=m.value_kind AND f.period_basis=m.period_basis;`+query)
+ SELECT m.* FROM fundamental.provider_field m JOIN fundamental.fields_in('CNY') f
+ ON f.canonical_field=m.canonical_field AND f.unit=m.unit AND f.value_kind=m.value_kind AND f.period_basis=m.period_basis WHERE m.source='tdx';`+query)
 	if err != nil {
 		return err
 	}
@@ -50,7 +50,7 @@ func snapshotObservationQueries(fields []SnapshotField) (string, error) {
  JOIN meta.artifact a USING(artifact_id)
  LEFT JOIN fundamental.filing correction ON correction.filing_id=s.source_filing_id AND correction.is_correction
  AND correction.resolution_status='resolved' AND correction.instrument_id=s.instrument_id AND correction.report_period=s.report_period
- WHERE (min_instrument_id IS NULL OR s.instrument_id>=min_instrument_id) AND (max_instrument_id IS NULL OR s.instrument_id<=max_instrument_id)
+ WHERE a.source IN (SELECT source FROM fundamental.statement_field) AND (min_instrument_id IS NULL OR s.instrument_id>=min_instrument_id) AND (max_instrument_id IS NULL OR s.instrument_id<=max_instrument_id)
  AND (security_code IS NULL OR s.instrument_id IN (
  SELECT candidate.instrument_id FROM fundamental.statement_snapshot candidate
  JOIN fundamental.source_record locator USING(source_record_id) WHERE locator.provider_code=security_code))

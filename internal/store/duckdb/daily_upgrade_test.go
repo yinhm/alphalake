@@ -8,9 +8,14 @@ import (
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
-const removeHK = `DROP VIEW market.hk_tracking_status; DROP TABLE market.futu_rehab; DROP TABLE fundamental.futu_statement; DROP TABLE core.hk_tracking;`
+const removeMarketModel = `DROP VIEW market.tracking_status; DROP VIEW classification.watchlist; DROP VIEW fundamental.report;
+DROP TABLE fundamental.report_context;
+UPDATE fundamental.field SET unit=replace(unit,'report_currency','CNY') WHERE unit LIKE 'report_currency%'; DELETE FROM fundamental.provider_field WHERE source='futu';
+ALTER TABLE market.corporate_action DROP COLUMN source_action_types;
+ALTER TABLE market.corporate_action DROP COLUMN description;
+ALTER TABLE fundamental.source_record ALTER COLUMN market_marker SET NOT NULL;`
 
-const restoreLegacyDaily = removeHK + `DROP VIEW market.quote_evidence;
+const restoreLegacyDaily = removeMarketModel + `DROP VIEW market.quote_evidence;
 	DROP TABLE meta.daily_receipt; DROP SEQUENCE meta.daily_receipt_id_seq;
 	DROP TABLE market.ohlcv_archive; DROP TABLE market.ohlcv_daily;` + legacyDailySQL
 
@@ -50,7 +55,7 @@ func TestUpgradeDailyBars(t *testing.T) {
 	if err = UpgradeDailyBars(ctx, db); err == nil {
 		t.Fatal("repeat conversion accepted")
 	}
-	if err = UpgradeHKTracking(t.Context(), db); err != nil {
+	if err = UpgradeMarketModel(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Close(); err != nil {

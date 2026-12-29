@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/yinhm/alphalake/internal/source/tdx/financial"
@@ -46,6 +47,13 @@ func runSourceFinancial(ctx context.Context, args []string) error {
 		return err
 	}
 	defer db.Close()
+	if strings.HasPrefix(args[2], "HK.") {
+		data, err := duck.CurrentReportSources(ctx, db, args[2], end)
+		if err != nil {
+			return err
+		}
+		return encoder.Encode(data)
+	}
 	data, err := duck.ExportSourceFinancialData(ctx, db, args[2], end)
 	if err != nil {
 		return err

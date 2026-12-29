@@ -24,13 +24,14 @@ var selection string
 
 const MembershipDate = "2026-12-29"
 const MembershipSHA = "4a95d9588d648ba20d11e2c54e0923c29d8165e92cb72b83d11da579988304d6"
+const MembershipFile = "sse/southbound-4a95d9588d648ba2.json"
 const Since = "2016-01-01"
 
 type Stock struct{ Code, Name, Sector string }
 
 // Universe freezes eligibility at selection, not at every subsequent trade date.
 func Universe(root string) ([]Stock, error) {
-	raw, err := os.ReadFile(filepath.Join(root, "sse", "southbound-"+MembershipSHA[:16]+".json"))
+	raw, err := os.ReadFile(filepath.Join(root, MembershipFile))
 	if err != nil {
 		return nil, err
 	}
@@ -117,7 +118,11 @@ func (p Page) File() string {
 	return filepath.Join("futu", "HK."+p.Code+"-"+p.Kind+"-"+p.SHA256[:16]+".json.gz")
 }
 
-func (p Page) read(root string) ([]byte, error) {
+// Read checks an archived page before replay, migration or source export.
+func (p Page) Read(root string) ([]byte, error) {
+	if len(p.SHA256) != 64 || strings.ContainsAny(p.Code+p.Kind+p.SHA256, "/\\") {
+		return nil, errors.New("invalid archive locator")
+	}
 	f, err := os.Open(filepath.Join(root, p.File()))
 	if err != nil {
 		return nil, err
@@ -258,7 +263,7 @@ func fetch(ctx context.Context, root string, s Stock, start, end string, tick <-
 		}
 		path = filepath.Join(root, p.File())
 		if _, err = os.Stat(path); err == nil {
-			_, err = p.read(root)
+			_, err = p.Read(root)
 			if err != nil {
 				return nil, err
 			}
@@ -285,7 +290,7 @@ func (b Batch) Replay(root string, s Stock, consume func(Page, []byte) error) er
 		if p.Code != s.Code || p.Kind != kind || p.RequestSHA256 != digest([]byte(path)) || p.Retrieved.IsZero() || len(p.SHA256) != 64 || strings.ContainsAny(p.SHA256, "/\\") {
 			return nil, errors.New("响应与请求不匹配")
 		}
-		raw, err := p.read(root)
+		raw, err := p.Read(root)
 		if err != nil {
 			return nil, err
 		}

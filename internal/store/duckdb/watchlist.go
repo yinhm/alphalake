@@ -1,0 +1,215 @@
+package duckdb
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/yinhm/alphalake/internal/domain"
+	"github.com/yinhm/alphalake/internal/source/futu"
+)
+
+type watchMember struct {
+	id                           int64
+	symbol, group, mic, currency string
+}
+
+// Frozen lists are projections of approved scopes, never a second selection policy.
+func projectWatchlist(ctx context.Context, tx snapshotDB, run int64, code, name, provider string, day time.Time, path string, raw []byte, members []watchMember, replay bool) error {
+	taxonomy := domain.ClassificationTaxonomy{Source: "alphalake", Code: code, Name: name, Type: "watchlist"}
+	s := domain.ClassificationSnapshot{Taxonomy: taxonomy, Complete: true}
+	groups := map[string]int{}
+	expected := map[string]watchMember{}
+	for _, m := range members {
+		if m.id <= 0 || m.group == "" || expected[m.symbol].id != 0 {
+			return fmt.Errorf("invalid or duplicate watchlist member %q", m.symbol)
+		}
+		expected[m.symbol] = m
+		i, ok := groups[m.group]
+		if !ok {
+			i = len(s.Nodes)
+			groups[m.group] = i
+			s.Nodes = append(s.Nodes, domain.ClassificationNodeObservation{Taxonomy: taxonomy, SourceNodeCode: m.group, Name: m.group, Level: 1})
+		}
+		s.Nodes[i].Members = append(s.Nodes[i].Members, domain.Identifier{Provider: provider, Type: "symbol", Value: m.symbol})
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(raw))
+	var artifact int64
+	if !replay {
+		err := tx.QueryRowContext(ctx, `INSERT INTO meta.artifact(source,dataset,source_locator,fetched_at,sha256,content_length,media_type,local_path,parser_version,ingest_run_id)
+ VALUES('alphalake','watchlist',?,now(),?,?,'application/json',?,'watchlist-v1',?)
+ ON CONFLICT(source,dataset,source_locator,sha256) DO UPDATE SET sha256=excluded.sha256 RETURNING artifact_id`, code, digest, len(raw), path, run).Scan(&artifact)
+		if err != nil {
+			return err
+		}
+		result, err := applyClassification(ctx, tx, run, day, time.Now().UTC(), s, &artifact)
+		if err != nil {
+			return err
+		}
+		if result.Unresolved != 0 || result.Members != len(members) || result.Closed != 0 {
+			return fmt.Errorf("watchlist %s changed or unresolved: %+v", code, result)
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT instrument_id,symbol,group_code,exchange_mic,quote_currency FROM classification.watchlist w JOIN meta.artifact a USING(artifact_id)
+ WHERE list_code=? AND provider=? AND effective_from=? AND a.sha256=? AND instrument_type='equity'`, code, provider, day, digest)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m watchMember
+		if err = rows.Scan(&m.id, &m.symbol, &m.group, &m.mic, &m.currency); err != nil {
+			return err
+		}
+		if expected[m.symbol] != m {
+			return fmt.Errorf("watchlist identity mismatch %s", m.symbol)
+		}
+		delete(expected, m.symbol)
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	if len(expected) != 0 {
+		return fmt.Errorf("watchlist %s missing %d verified members", code, len(expected))
+	}
+	return nil
+}
+
+func trackSouthbound(ctx context.Context, tx snapshotDB, root string, stocks []futu.Stock, run int64, replay bool) (map[string]int64, error) {
+	ids := map[string]int64{}
+	day, err := time.Parse(time.DateOnly, futu.MembershipDate)
+	if err != nil {
+		return nil, err
+	}
+	var members []watchMember
+	for _, s := range stocks {
+		symbol := domain.Identifier{Provider: "futu", Type: "symbol", Value: "HK." + s.Code}
+		id, _, found, e := resolveInstrumentIdentifierTx(ctx, tx, symbol)
+		if e != nil {
+			return nil, e
+		}
+		if !found && !replay {
+			id, e = upsertInstrumentTx(ctx, tx, domain.InstrumentRef{Type: domain.InstrumentEquity, ExchangeMIC: "XHKG", Currency: "HKD", Name: s.Name}, symbol)
+			if e != nil {
+				return nil, e
+			}
+		}
+		ids[s.Code] = id
+		members = append(members, watchMember{id, symbol.Value, s.Sector, "XHKG", "HKD"})
+	}
+	raw, err := os.ReadFile(filepath.Join(root, futu.MembershipFile))
+	if err != nil {
+		return nil, err
+	}
+	return ids, projectWatchlist(ctx, tx, run, "southbound_100", "港股通追踪", "futu", day, futu.MembershipFile, raw, members, replay)
+}
+
+// ImportCoverageWatchlist reads the frozen formal scope only. No reserves or new selection.
+func ImportCoverageWatchlist(ctx context.Context, db *sql.DB) error {
+	root, err := FinancialArchiveRoot(ctx, db)
+	if err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "derived/coverage-universe/current.json"))
+	if err != nil {
+		return err
+	}
+	var p struct {
+		File      string    `json:"coverage_file"`
+		SHA       string    `json:"coverage_sha256"`
+		ScopeFile string    `json:"scope_file"`
+		ScopeSHA  string    `json:"scope_sha256"`
+		Frozen    time.Time `json:"frozen_at"`
+	}
+	if err = json.Unmarshal(raw, &p); err != nil {
+		return err
+	}
+	read := func(name, sha string) ([]byte, error) {
+		if !filepath.IsLocal(name) {
+			return nil, errors.New("invalid scope path")
+		}
+		b, e := os.ReadFile(filepath.Join(root, name))
+		if e != nil {
+			return nil, e
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(b)) != sha {
+			return nil, errors.New("coverage hash mismatch")
+		}
+		return b, nil
+	}
+	raw, err = read(p.File, p.SHA)
+	if err != nil {
+		return err
+	}
+	scope, err := read(p.ScopeFile, p.ScopeSHA)
+	if err != nil {
+		return err
+	}
+	type member struct {
+		ID           int64 `json:"instrument_id"`
+		Ticker, Pool string
+	}
+	var data struct {
+		Formal []member
+		Frozen time.Time `json:"frozen_at"`
+	}
+	var approved []member
+	if err = json.Unmarshal(raw, &data); err != nil {
+		return err
+	}
+	if err = json.Unmarshal(scope, &approved); err != nil {
+		return err
+	}
+	if len(approved) != 500 || len(data.Formal) != 500 || p.Frozen.IsZero() || !p.Frozen.Equal(data.Frozen) {
+		return errors.New("unexpected coverage scope")
+	}
+	ids := map[string]int64{}
+	for _, m := range approved {
+		ids[m.Ticker] = m.ID
+	}
+	var members []watchMember
+	core := 0
+	for _, m := range data.Formal {
+		if len(m.Ticker) != 11 || m.ID <= 0 || ids[m.Ticker] != m.ID {
+			return fmt.Errorf("invalid formal member %s", m.Ticker)
+		}
+		delete(ids, m.Ticker)
+		prefix := map[string]string{"SHSE:": "sh", "SZSE:": "sz"}[m.Ticker[:5]]
+		if prefix == "" || !sixDigitCode.MatchString(m.Ticker[5:]) {
+			return fmt.Errorf("invalid ticker %s", m.Ticker)
+		}
+		switch m.Pool {
+		case "core":
+			core++
+		case "expansion":
+		default:
+			return fmt.Errorf("invalid tier %s", m.Pool)
+		}
+		members = append(members, watchMember{m.ID, prefix + m.Ticker[5:], m.Pool, map[string]string{"sh": "XSHG", "sz": "XSHE"}[prefix], "CNY"})
+	}
+	if core != 400 {
+		return fmt.Errorf("unexpected core count %d", core)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var run int64
+	if err = tx.QueryRowContext(ctx, `INSERT INTO meta.ingest_run(source,dataset,status) VALUES('alphalake','watchlist','running') RETURNING ingest_run_id`).Scan(&run); err != nil {
+		return err
+	}
+	if err = projectWatchlist(ctx, tx, run, "coverage_500", "沪深研究覆盖", "tdx", dateUTC(p.Frozen), p.File, raw, members, false); err != nil {
+		return err
+	}
+	if err = finishIngestRun(ctx, tx, run, IngestRunCompleted, &p.SHA, nil); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

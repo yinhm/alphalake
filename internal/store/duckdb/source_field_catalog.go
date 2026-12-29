@@ -106,7 +106,7 @@ func ExportSourceFinancialData(ctx context.Context, db *sql.DB, code string, per
 	if err != nil {
 		return out, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT r.source_record_id,r.source_row,r.artifact_id,a.local_path,a.source_locator,a.sha256,a.content_length FROM fundamental.source_record r JOIN meta.artifact a USING(artifact_id) WHERE r.provider_code=? AND r.report_period=? ORDER BY a.sha256,r.source_row`, code, period)
+	rows, err := db.QueryContext(ctx, `SELECT r.source_record_id,r.source_row,r.artifact_id,a.local_path,a.source_locator,a.sha256,a.content_length FROM fundamental.source_record r JOIN meta.artifact a USING(artifact_id) WHERE a.source='tdx' AND r.provider_code=? AND r.report_period=? ORDER BY a.sha256,r.source_row`, code, period)
 	if err != nil {
 		return out, err
 	}

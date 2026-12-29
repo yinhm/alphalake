@@ -55,6 +55,18 @@ func ApplyClassificationSnapshotForRun(
 	}
 	defer tx.Rollback()
 
+	result, err = applyClassification(ctx, tx, ingestRunID, snapshotDate, observedAt, snapshot, nil)
+	if err != nil {
+		return result, err
+	}
+	if err := tx.Commit(); err != nil {
+		return result, fmt.Errorf("commit classification snapshot: %w", err)
+	}
+	return result, nil
+}
+
+func applyClassification(ctx context.Context, tx snapshotDB, ingestRunID int64, snapshotDate, observedAt time.Time, snapshot domain.ClassificationSnapshot, artifact *int64) (ClassificationApplyResult, error) {
+	var result ClassificationApplyResult
 	taxonomyID, err := upsertClassificationTaxonomy(ctx, tx, snapshot.Taxonomy)
 	if err != nil {
 		return result, err
@@ -208,9 +220,9 @@ func ApplyClassificationSnapshotForRun(
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO classification.membership (
 				instrument_id, node_id, effective_from, effective_to,
-				source, observed_at, ingest_run_id, last_observed_at, last_observed_run_id
-			) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)
-		`, key.instrumentID, key.nodeID, snapshotDate, snapshot.Taxonomy.Source, observedAt, ingestRunID, observedAt, ingestRunID); err != nil {
+				source, observed_at, ingest_run_id, last_observed_at, last_observed_run_id, artifact_id
+			) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)
+		`, key.instrumentID, key.nodeID, snapshotDate, snapshot.Taxonomy.Source, observedAt, ingestRunID, observedAt, ingestRunID, artifact); err != nil {
 			return result, fmt.Errorf("open classification membership: %w", err)
 		}
 		result.Opened++
@@ -250,13 +262,10 @@ func ApplyClassificationSnapshotForRun(
 		}
 	}
 
-	if err := tx.Commit(); err != nil {
-		return result, fmt.Errorf("commit classification snapshot: %w", err)
-	}
 	return result, nil
 }
 
-func upsertClassificationTaxonomy(ctx context.Context, tx *sql.Tx, taxonomy domain.ClassificationTaxonomy) (int64, error) {
+func upsertClassificationTaxonomy(ctx context.Context, tx snapshotDB, taxonomy domain.ClassificationTaxonomy) (int64, error) {
 	var taxonomyID int64
 	err := tx.QueryRowContext(ctx, `
 		SELECT taxonomy_id FROM classification.taxonomy
@@ -282,7 +291,7 @@ func upsertClassificationTaxonomy(ctx context.Context, tx *sql.Tx, taxonomy doma
 	return taxonomyID, nil
 }
 
-func upsertClassificationNode(ctx context.Context, tx *sql.Tx, taxonomyID int64, node domain.ClassificationNodeObservation, parentID *int64) (int64, error) {
+func upsertClassificationNode(ctx context.Context, tx snapshotDB, taxonomyID int64, node domain.ClassificationNodeObservation, parentID *int64) (int64, error) {
 	var nodeID int64
 	err := tx.QueryRowContext(ctx, `
 		SELECT node_id FROM classification.node

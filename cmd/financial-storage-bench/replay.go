@@ -59,11 +59,11 @@ func benchmarkReplay(ctx context.Context, source, output, periods, codesFile str
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	_, err = db.ExecContext(ctx, `DELETE FROM fundamental.materialization_state WHERE artifact_id IN
- (SELECT DISTINCT artifact_id FROM fundamental.source_record WHERE report_period IN (SELECT unnest(string_split(?,','))::DATE))`, periods)
+ (SELECT DISTINCT artifact_id FROM fundamental.source_record JOIN meta.artifact USING(artifact_id) WHERE source='tdx' AND report_period IN (SELECT unnest(string_split(?,','))::DATE))`, periods)
 	must(err)
 	if len(codes) > 0 {
-		_, err = db.ExecContext(ctx, `CREATE TEMP TABLE _bench_restore AS SELECT source_record_id FROM fundamental.source_record
- WHERE provider_code IN (SELECT unnest(string_split(?,','))) AND report_period IN (SELECT unnest(string_split(?,','))::DATE)`, strings.Join(codes, ","), periods)
+		_, err = db.ExecContext(ctx, `CREATE TEMP TABLE _bench_restore AS SELECT source_record_id FROM fundamental.source_record JOIN meta.artifact USING(artifact_id)
+ WHERE source='tdx' AND provider_code IN (SELECT unnest(string_split(?,','))) AND report_period IN (SELECT unnest(string_split(?,','))::DATE)`, strings.Join(codes, ","), periods)
 		must(err)
 		_, err = db.ExecContext(ctx, `DELETE FROM fundamental.statement_snapshot WHERE source_record_id IN(SELECT source_record_id FROM _bench_restore);
  DELETE FROM fundamental.statement_run WHERE source_record_id IN(SELECT source_record_id FROM _bench_restore)`)

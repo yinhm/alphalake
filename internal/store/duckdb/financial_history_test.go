@@ -50,7 +50,7 @@ func TestFinancialHistoryUsesOfficialDefinitionsAndKeepsExistingReviews(t *testi
 	if _, err = ExtendFinancialHistory(ctx, db); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.QueryRowContext(ctx, `SELECT count(*) FROM fundamental.provider_field WHERE canonical_field='total_operating_revenue' AND valid_from<DATE '2025-01-01'`).Scan(&count); err != nil || count != 0 {
+	if err = db.QueryRowContext(ctx, `SELECT count(*) FROM fundamental.provider_field WHERE source='tdx' AND canonical_field='total_operating_revenue' AND valid_from<DATE '2025-01-01'`).Scan(&count); err != nil || count != 0 {
 		t.Fatal("unverified historical unit accepted", count, err)
 	}
 }

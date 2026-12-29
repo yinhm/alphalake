@@ -62,7 +62,7 @@ func TestCapitalHistoryReview(t *testing.T) {
 	// Upgrade old historical policies in place; cashflow supplements remain rejected.
 	checkExec := func(query string) { _, e := db.ExecContext(ctx, query); check(e) }
 	checkExec(`UPDATE fundamental.provider_field SET zero_policy='reject' WHERE canonical_field IN ('bonds_payable','short_term_borrowings','long_term_borrowings','lease_liabilities') AND valid_to=DATE '2025-01-01'`)
-	checkExec(`UPDATE fundamental.provider_field SET zero_policy='reject' WHERE canonical_field='revenue_cumulative'`)
+	checkExec(`UPDATE fundamental.provider_field SET zero_policy='reject' WHERE source='tdx' AND canonical_field='revenue_cumulative'`)
 	_, err = ExtendFinancialHistory(ctx, db)
 	check(err)
 	check(db.QueryRowContext(ctx, `SELECT count(*) FROM fundamental.provider_field WHERE canonical_field IN ('bonds_payable','short_term_borrowings','long_term_borrowings','lease_liabilities','research_and_development_expense','debt_investments','revenue_cumulative') AND zero_policy!='allow'`).Scan(&count))

@@ -64,12 +64,12 @@ func LoadCorporateActions(ctx context.Context, db *sql.DB, instrumentID int64, s
 	}
 
 	rows, err := db.QueryContext(ctx, `
-		SELECT instrument_id, action_date, action_type, source_category,
+		SELECT instrument_id, action_date, action_type, COALESCE(source_category,0),
 		       source, source_record_id,
 		       COALESCE(cash_dividend_per_10, 0), COALESCE(rights_price, 0),
 		       COALESCE(bonus_or_split_per_10, 0), COALESCE(rights_per_10, 0),
 		       COALESCE(scale_factor, 0),
-		       raw_c1, raw_c2, raw_c3, raw_c4
+		       COALESCE(raw_c1,0), COALESCE(raw_c2,0), COALESCE(raw_c3,0), COALESCE(raw_c4,0)
 		FROM market.corporate_action
 		WHERE instrument_id = ? AND source = ?
 		ORDER BY action_date, source_record_id

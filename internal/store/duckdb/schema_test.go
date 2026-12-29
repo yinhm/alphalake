@@ -18,7 +18,7 @@ func TestInitializeCurrentSchemaIsAtomicAndIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var version, versions, fields, mappings int
-	if err = db.QueryRowContext(ctx, `SELECT (SELECT max(version) FROM meta.schema_version),(SELECT count(*) FROM meta.schema_version),(SELECT count(*) FROM fundamental.field),(SELECT count(*) FROM fundamental.provider_field)`).Scan(&version, &versions, &fields, &mappings); err != nil {
+	if err = db.QueryRowContext(ctx, `SELECT (SELECT max(version) FROM meta.schema_version),(SELECT count(*) FROM meta.schema_version),(SELECT count(*) FROM fundamental.field),(SELECT count(*) FROM fundamental.provider_field WHERE source='tdx')`).Scan(&version, &versions, &fields, &mappings); err != nil {
 		t.Fatal(err)
 	}
 	if version != SchemaVersion || versions != 1 || fields != 346 || mappings != 500 {

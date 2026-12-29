@@ -63,7 +63,7 @@ func stageCanonicalFundamentals(ctx context.Context, conn *sql.Conn, ingestRunID
 				m.unit,
 				m.value_kind,
 				m.period_basis,
-                EXISTS(SELECT 1 FROM fundamental.field c WHERE c.canonical_field=m.canonical_field AND c.unit=m.unit AND c.value_kind=m.value_kind AND c.period_basis=m.period_basis) AS standard_semantics_valid,
+                EXISTS(SELECT 1 FROM fundamental.fields_in('CNY') c WHERE c.canonical_field=m.canonical_field AND c.unit=m.unit AND c.value_kind=m.value_kind AND c.period_basis=m.period_basis) AS standard_semantics_valid,
 				l.filing_id,
 				f.instrument_id AS filing_instrument_id,
 				f.report_period AS filing_report_period,

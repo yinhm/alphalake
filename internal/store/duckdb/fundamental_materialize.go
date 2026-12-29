@@ -72,20 +72,20 @@ func materializeCanonicalFundamentals(ctx context.Context, db *sql.DB, runID int
 		return out, err
 	}
 	var catalog string
-	if err = db.QueryRowContext(ctx, `SELECT sha256(CAST(to_json(list(m ORDER BY source,provider_field,valid_from)) AS VARCHAR)) FROM (SELECT p.*,f.unit AS definition_unit,f.value_kind AS definition_kind,f.period_basis AS definition_basis FROM fundamental.provider_field p LEFT JOIN fundamental.field f USING(canonical_field)) m`).Scan(&catalog); err != nil {
+	if err = db.QueryRowContext(ctx, `SELECT sha256(CAST(to_json(list(m ORDER BY source,provider_field,valid_from)) AS VARCHAR)) FROM (SELECT p.*,f.unit AS definition_unit,f.value_kind AS definition_kind,f.period_basis AS definition_basis FROM fundamental.provider_field p LEFT JOIN fundamental.fields_in('CNY') f USING(canonical_field) WHERE p.source='tdx') m`).Scan(&catalog); err != nil {
 		return out, err
 	}
 	var catalogChanged bool
 	if err = db.QueryRowContext(ctx, `WITH candidate AS (
- SELECT m.* FROM fundamental.provider_field m JOIN fundamental.field f ON f.canonical_field=m.canonical_field AND f.unit=m.unit AND f.value_kind=m.value_kind AND f.period_basis=m.period_basis)
- SELECT EXISTS((SELECT * FROM candidate EXCEPT SELECT * FROM fundamental.statement_field)
- UNION ALL (SELECT * FROM fundamental.statement_field EXCEPT SELECT * FROM candidate))`).Scan(&catalogChanged); err != nil {
+ SELECT m.* FROM fundamental.provider_field m JOIN fundamental.fields_in('CNY') f ON f.canonical_field=m.canonical_field AND f.unit=m.unit AND f.value_kind=m.value_kind AND f.period_basis=m.period_basis WHERE m.source='tdx')
+ SELECT EXISTS((SELECT * FROM candidate EXCEPT SELECT * FROM fundamental.statement_field WHERE source='tdx')
+ UNION ALL (SELECT * FROM fundamental.statement_field WHERE source='tdx' EXCEPT SELECT * FROM candidate))`).Scan(&catalogChanged); err != nil {
 		return out, err
 	}
 	var publishedCatalog any
 	if catalogChanged {
 		var prior string
-		if err = db.QueryRowContext(ctx, `SELECT sha256(coalesce(CAST(to_json(list(m ORDER BY source,provider_field,valid_from)) AS VARCHAR),'[]')) FROM (SELECT p.*,f.unit AS definition_unit,f.value_kind AS definition_kind,f.period_basis AS definition_basis FROM fundamental.statement_field p LEFT JOIN fundamental.field f USING(canonical_field)) m`).Scan(&prior); err != nil {
+		if err = db.QueryRowContext(ctx, `SELECT sha256(coalesce(CAST(to_json(list(m ORDER BY source,provider_field,valid_from)) AS VARCHAR),'[]')) FROM (SELECT p.*,f.unit AS definition_unit,f.value_kind AS definition_kind,f.period_basis AS definition_basis FROM fundamental.statement_field p LEFT JOIN fundamental.fields_in('CNY') f USING(canonical_field) WHERE p.source='tdx') m`).Scan(&prior); err != nil {
 			return out, err
 		}
 		publishedCatalog = prior
@@ -249,7 +249,7 @@ func materializeCanonicalFundamentals(ctx context.Context, db *sql.DB, runID int
 	// Stable semantics permit package commits; a catalogue change commits all
 	// affected packages and its meaning together, or leaves the old publication.
 	if catalogChanged {
-		_, err = conn.ExecContext(ctx, `DELETE FROM fundamental.statement_field; INSERT INTO fundamental.statement_field SELECT m.* FROM fundamental.provider_field m JOIN fundamental.field f ON f.canonical_field=m.canonical_field AND f.unit=m.unit AND f.value_kind=m.value_kind AND f.period_basis=m.period_basis`)
+		_, err = conn.ExecContext(ctx, `DELETE FROM fundamental.statement_field WHERE source='tdx'; INSERT INTO fundamental.statement_field SELECT m.* FROM fundamental.provider_field m JOIN fundamental.fields_in('CNY') f ON f.canonical_field=m.canonical_field AND f.unit=m.unit AND f.value_kind=m.value_kind AND f.period_basis=m.period_basis WHERE m.source='tdx'`)
 	}
 	if err != nil {
 		return out, err

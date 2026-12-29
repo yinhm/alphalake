@@ -216,7 +216,7 @@ func validateInstrumentInput(ref domain.InstrumentRef, identifier domain.Identif
 	return nil
 }
 
-func upsertInstrumentTx(ctx context.Context, tx *sql.Tx, ref domain.InstrumentRef, identifier domain.Identifier) (int64, error) {
+func upsertInstrumentTx(ctx context.Context, tx snapshotDB, ref domain.InstrumentRef, identifier domain.Identifier) (int64, error) {
 	instrumentID, identifierRowID, found, err := resolveInstrumentIdentifierTx(ctx, tx, identifier)
 	if err != nil {
 		return 0, err
@@ -281,7 +281,7 @@ func upsertInstrumentTx(ctx context.Context, tx *sql.Tx, ref domain.InstrumentRe
 // otherwise use the most recent closed interval boundary as the earliest known
 // start of the new identity. This guarantees non-overlap while leaving room for
 // a later authoritative lifecycle source to tighten the boundary.
-func inferIdentifierValidFromTx(ctx context.Context, tx *sql.Tx, ref domain.InstrumentRef, identifier domain.Identifier) (domain.Identifier, error) {
+func inferIdentifierValidFromTx(ctx context.Context, tx snapshotDB, ref domain.InstrumentRef, identifier domain.Identifier) (domain.Identifier, error) {
 	if identifier.ValidFrom != nil {
 		return identifier, nil
 	}
@@ -308,7 +308,7 @@ func inferIdentifierValidFromTx(ctx context.Context, tx *sql.Tx, ref domain.Inst
 	return identifier, nil
 }
 
-func resolveInstrumentIdentifierTx(ctx context.Context, tx *sql.Tx, identifier domain.Identifier) (instrumentID int64, identifierRowID int64, found bool, err error) {
+func resolveInstrumentIdentifierTx(ctx context.Context, tx snapshotDB, identifier domain.Identifier) (instrumentID int64, identifierRowID int64, found bool, err error) {
 	var rows *sql.Rows
 	if identifier.ValidFrom == nil {
 		rows, err = tx.QueryContext(ctx, `

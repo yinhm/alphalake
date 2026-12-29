@@ -60,7 +60,7 @@ func main() {
 	}
 	var id int64
 	var path, hash, name string
-	must(db.QueryRowContext(ctx, `SELECT a.artifact_id,a.local_path,a.sha256,a.source_locator FROM original.meta.artifact a JOIN (SELECT r.artifact_id,count(*) n FROM original.fundamental.statement_snapshot s JOIN original.fundamental.source_record r USING(source_record_id) GROUP BY r.artifact_id ORDER BY n DESC LIMIT 1) p USING(artifact_id)`).Scan(&id, &path, &hash, &name))
+	must(db.QueryRowContext(ctx, `SELECT a.artifact_id,a.local_path,a.sha256,a.source_locator FROM original.meta.artifact a JOIN (SELECT r.artifact_id,count(*) n FROM original.fundamental.statement_snapshot s JOIN original.fundamental.source_record r USING(source_record_id) JOIN original.meta.artifact m USING(artifact_id) WHERE m.source='tdx' GROUP BY r.artifact_id ORDER BY n DESC LIMIT 1) p USING(artifact_id)`).Scan(&id, &path, &hash, &name))
 	raw, e := os.ReadFile(filepath.Join(*root, path))
 	must(e)
 	if fmt.Sprintf("%x", sha256.Sum256(raw)) != hash {
