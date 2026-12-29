@@ -43,10 +43,10 @@ AlphaLake交付事实、参考、确定性派生及显式假设，valuation消�
 | `reference` | 版本化国家/行业、风险与成本参考及同发行人审核关联；不是公司财务事实 |
 | `macro` | 全国需求、价格、经营周期、信用与财政统计；保留标准系列定义、期间及修订，不自动填公司预测 |
 | `meta` | 原始归档、发布版本、运行、检查点与治理记录 |
-| 网页发布 | 估值、Stock 和知识库 SQLite 以及选股、宏观期次，分别管理发布版本 |
+| 网页发布 | 估值、Stock 各使用一份消费快照。研究、Screen、KB、宏观和估值运行使用同一用户库 |
 | 用户内容和关联 | 研究登记、正文、已引用模型、人工审阅和版本选择须独立保留。保护范围包括被引用的派生目录文件 |
 
-市场数据的唯一同步主库是`workspace/alphalake.duckdb`。多账户组合和研究已指定`workspace/alphalake.sqlite`为用户持久库，尚未迁移。各网页的实际读取位置及保护规则见[ADR027](decisions/027-application-storage.md)。原始证据按来源归档，源ZIP已保存时不在数据库重复持久化BLOB、原位值或源字段长表。
+市场数据的唯一同步主库是`workspace/alphalake.duckdb`。网页共用的持久库是 `workspace/alphalake.sqlite`，与两份可替换快照分开管理。各网页的实际读取位置及保护规则见[ADR027](decisions/027-application-storage.md)。原始证据按来源归档，源ZIP已保存时不在数据库重复持久化BLOB、原位值或源字段长表。
 
 `market.ohlcv_daily` 按证券、交易日保留唯一未复权日线。`source` 必填，跨源覆盖会拒绝。历史同步用 `history_synced` 标记覆盖过的日期。估值按[行情窗口契约](guides/valuation-quote-window.md)从采集记录追溯当时的价格，原生成交价和派生复权价分开。
 

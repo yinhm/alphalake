@@ -54,7 +54,7 @@ flowchart LR
 
 **分清上市地与交易柜台。** [中国移动的公司资料](https://www.chinamobileltd.com/sc/ir/reports/ir2025_ashare.pdf#page=5)显示，公司在香港注册，上海 A 股和香港上市股份分别交易，后者还增设了人民币柜台。两地持仓分别计价，按发行人汇总风险。按[港交所双柜台说明](https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2022/cc_HKSCC_SET_045_2022.pdf#page=1)，同一证券可有两种报价。一个持仓余额只选一个柜台的价格。若同账户两条柜台记录并存，先核实是独立数量还是同一总余额重复显示。无法证明时保留两行待核，禁止自动相加或删掉其中一行。
 
-**账户独立入库，组合按需汇总。** 采用[网页数据与用户持久库设计](decisions/027-application-storage.md)。`workspace/alphalake.sqlite` 存研究、账户、持仓、现金、账户组关系、确认记录及保存的计价版本。市场事实继续归 `workspace/alphalake.duckdb`。不新增市场主库表，不向 `valuation.sqlite` 写入私有数据，不为账户或组合创建独立 JSON 文件。
+**账户独立入库，组合按需汇总。** 采用[网页数据与用户持久库设计](decisions/027-application-storage.md)。`workspace/alphalake.sqlite` 存研究、账户、持仓、现金、账户组关系、确认记录。保存计价版本及组合页面仍属后续功能。市场事实继续归 `workspace/alphalake.duckdb`。不新增市场主库表，不向 `valuation.sqlite` 写入私有数据，不为账户或组合创建独立 JSON 文件。
 
 ### 多账户合并
 

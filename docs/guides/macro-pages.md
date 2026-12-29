@@ -5,10 +5,10 @@
 ## 数据边界
 
 - 权威事实仍为`workspace/alphalake.duckdb`的`macro`域，来源及期间见[宏观数据指南](macro-data.md)。Go `export-macro`在同一个只读事务中取得系列与当前来源版本的历史观测，共享来源元数据按发布ID保存一次。
-- Python `tools.macro_pages`只编排既有Go导出、校验点评并发布阅读文件。网页请求只读`workspace/macro`，不打开DuckDB、调用Go、抓取上游或修改财务SQLite。
-- `workspace/macro/editorial/`放中文点评稿；`publications/<id>.json`放不可变消费快照；`index.json`原子登记最新期及历史摘要与哈希。此处是用户要求保留的历史产品，不是源文件副本；原文仍在来源目录，不复制原HTML或主库。
-- 发布锁、待登记索引及运行收据放`workspace/derived/macro-pages`，不散落workspace顶层或阅读目录；索引原子替换失败时保留原当前版本。
-- 一个期次绑定同版导出、点评、内容摘要、生成及发布时间。重复发布相同内容复用原期次；相同ID不同内容拒绝。索引写入失败不改变旧最新页；并发发布互斥，未登记文件不作为可读页面。
+- Python `tools.macro_pages` 编排 Go 导出，校验点评并发布。网页只读 `workspace/alphalake.sqlite`，不访问 DuckDB 或上游。
+- `workspace/macro/editorial/` 留点评稿。用户库 `macro_publication` 在同一行保存不可变期次、摘要和哈希，原文留在来源目录。
+- 最新期按提交次序确定，历史期按 ID 读取。发布失败回滚整个事务，保留原当前期。
+- 一个期次绑定同版导出、点评、内容摘要、生成及发布时间。重复发布相同内容复用原期次；相同ID不同内容拒绝。并发发布互斥，未登记文件不作为可读页面。
 
 期次ID使用小写字母、数字和连字符，推荐`cn-macro-YYYYMMDD`；`history`为页面路由保留名，不可发布。
 

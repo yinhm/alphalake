@@ -4,6 +4,8 @@
 
 **数据接入与计算链已接通，经济假设仍是主要缺口。** 模型可计算、研究条件已交付、公司依据充分和预测准确分别判断。官方参考、公式复算或贴近股价都不能认证估值准确。
 
+网页统一使用[三份 SQLite](decisions/027-application-storage.md)。估值、Stock 两份快照独立发布，研究登记和文本、Screen、KB、宏观期次及显式估值运行共用 `workspace/alphalake.sqlite`。二进制附件只登记元数据。已建组合和账户基础表，尚未启用私有持仓页面。
+
 五个 Skill 各自携带方法和模板，安装见[项目入口](../README.md)。取证、核算、批次检查及交付通过 `./alphalake` 的具名命令调用既有程序，保留参数、输出和退出码。`research doctor` 只检查环境与文件存在性，`base_ready` 表示 Python 版本、Pydantic 和命令文件齐备。仍须按任务检查可选包、快照与实际运行收据。
 
 单公司 [alphalake-valuation](../skills/alphalake-valuation/SKILL.md) 让读者判断生意质量、可信的经营前景和对应的每股价值。可只研究经营、解释旧结果，或交付[首次覆盖](../skills/alphalake-valuation/assets/report-template.md)与[季度更新](../skills/alphalake-valuation/assets/quarterly-update.md)。首覆正文按七张标准表展示经营与估值，季报更新对照原判断，图表优先呈现关键变化，详见[交付规范](guides/research-delivery.md#完整公司研究与图表)。
@@ -16,7 +18,7 @@
 
 市场季度财报综述使用独立的[季度回顾Skill](../skills/alphalake-quarterly-review/SKILL.md)：已有TDX标准宽行和申万父链只读导出，复用Stock的累计／单季／TTM转换，准备同公司增长、行业贡献、杜邦及现金统计，由Agent完成解释与图文核验。报告以`quarterly_review`进入研究筛选与详情；样稿逐页/33图拆解、统计契约和打印模板随Skill维护。不新增来源、修改公司故事或估值引擎；缺一致预期、研究分组等模块分别说明，不声称逐项复现Wind。
 
-**公司研究固定 500 家，核心 400 家、拓展 100 家，另 100 家备选。** 正式名单和选样依据读 `workspace/derived/coverage-universe/current.json`，当前研究版本读 `workspace/derived/valuation-results/current.json`。首轮台账记录当时进展。池外旧报告与全市场故事批次已退役，跨公司审计和市场综述按用途保留。研究范围不改变沪深财务、行情和个股页面的范围。
+**公司研究固定 500 家，核心 400 家、拓展 100 家，另 100 家备选。** 正式名单和选样依据读 `workspace/derived/coverage-universe/current.json`，当前研究版本读 `alphalake.sqlite` 的 `screen_selection`。首轮台账记录当时进展。池外旧报告与全市场故事批次已退役，跨公司审计和市场综述按用途保留。研究范围不改变沪深财务、行情和个股页面的范围。
 
 ## 当前发布与范围
 
@@ -33,7 +35,7 @@
 | 选股页面 | `/screen` 默认读取[固定池公司故事索引](valuation/valuation-results-page-spec.md)，历史批次以登记为准 | 逐只核对名单，区分公司条件、原生基线与诊断。旧报价不作当前价差，查询不重估 |
 | 研究平台 | `/research` 按登记展示报告、模型、图表与历史版本 | 同一公司的多次修订、总览和专题不增加覆盖公司数 |
 | 知识库 | `/knowledge`，公司财务与价值投资自学体系、五门中文课程、估值七课及研究实练 | 发布版与数量查 `/api/knowledge/index`，仅读会话已有结果 |
-| 宏观阅读 | `/macro`、历史与固定期次，当前版本读 `workspace/macro/index.json` | 点评逐项绑定原始观测；网页不读主库、不改估值参数 |
+| 宏观阅读 | `/macro`、历史与固定期次，期次读用户库 `macro_publication` | 点评逐项绑定原始观测；网页不读主库、不改估值参数 |
 
 个股缺数、无价或源标识关闭不阻断其他证券发布，保留该股、旧有效数据及缺项。同截止重放不替换网页，见[发布验收](history/partial-financial-publication-20261021.md)。
 

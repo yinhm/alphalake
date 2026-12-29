@@ -14,16 +14,16 @@
 - `cninfo/objects/<摘要前2位>/<完整SHA-256>.pdf`：巨潮PDF唯一原文；`cninfo/documents/<官方URL日期>/<公告ID>.PDF`仅为相对软链接，扩展名大小写沿用URL。相邻`.json`保存官方URL、哈希、原文相对路径和原始取得时间。公司、报告期、公告类型由主库目录及研究清单登记，不再按公司或研究批次复制PDF。
 - `chinabond/`等：按真实来源归档；其他来源PDF不改称巨潮。必要的`views/`或文件名视图仅引用原文，不能另存一份内容；审核JSON和教学PDF不冒充公告原文。
 - `valuation.sqlite`：原生估值消费的财务发布快照，可重建，不是权威源。原始证据按来源归档，测试产物不写真实workspace。
-- `alphalake.sqlite`：已指定的[用户持久库](../decisions/027-application-storage.md)，用于研究及多账户组合，尚未切换。与上面两份数据库职责独立。禁止用同步、发布、回滚或清理工具覆盖，数据库、备份及日志均不得纳入网页静态目录或 Git。
+- `alphalake.sqlite` 是[网页持久库](../decisions/027-application-storage.md)。研究、Screen、KB、宏观、估值运行和账户表共享，按模块事务写入。禁止用导出、发布、回滚或清理工具整库覆盖。数据库、日志和备份不得纳入网页静态目录或 Git。
 - `stock/stock.sqlite`：独立个股财务阅读投影，只保留页面需要的标准列、财务派生及报告级元数据；不复制标准事实长表、审核库或源BLOB。候选、覆盖审计及当前验收放`derived/stock/`，临时宽行导出完成后删除；必要回滚只保留一版，不按日期积累整库。见[个股栏目契约](../stock-page-spec.md)。
 - `operating-evidence/` 保存已核实的公告网页（`sources/`）、分证券经营事件和独立作者共用的[事实快照](research-delivery.md#原文定位与版本核对)（`snapshots/`）。保留被引用的版本，财报只引用巨潮归档。
-- `research/<id>/`：正式中文研究报告、论点、模型及最终结果；`research.json`登记后在`/research`及详情页读取，不提交Git。原PDF继续引用来源归档，既有冻结计算可显式引用、不重复写事实；临时计算与内部验收继续用derived。见[研究交付契约](research-delivery.md)。
-- `derived/system-delivery/`：发布候选、回滚副本、排他锁、当前`.delivery.json`和`.publication.json`，逐轮日志在`run-*`；`derived/valuation-runs/`保存仍在保留范围内的不可变估值运行，过期记录可按下述规则退役。`derived/archives/`只保存仍有用的人工条件、研究及紧凑输入；`derived/cleanup-audit/`保存迁移／删除清单及ID映射。
-- `knowledge/`：词条编辑稿及 `knowledge.sqlite` 阅读库，独立于财务事实和数值参考；不随代码提交。词条 schema、只读 API 与构建命令见[知识库契约](valuation-knowledge.md)。
-- `macro/`：已批准的宏观阅读产品；`editorial/`存中文点评稿，`publications/<id>.json`保留不可变期次，`index.json`登记当前及历史。只存紧凑消费投影，不复制主库或源HTML；历史页按实际发布日期积累，不回造历史PIT。见[宏观阅读契约](macro-pages.md)。
+- `research/<id>/`：正式中文研究报告、论点、模型及最终结果；用户库登记后在`/research`及详情页读取，不提交Git。原PDF继续引用来源归档，既有冻结计算可显式引用、不重复写事实；临时计算与内部验收继续用derived。见[研究交付契约](research-delivery.md)。
+- `derived/system-delivery/`：发布候选、回滚副本、排他锁、当前`.delivery.json`和`.publication.json`，逐轮日志在`run-*`；`derived/archives/`只保存仍有用的人工条件、研究及紧凑输入；`derived/cleanup-audit/`保存迁移／删除清单及ID映射。
+- `knowledge/`：词条编辑稿及 `assets/` 原图，独立于财务事实和数值参考；不随代码提交。词条 schema、只读 API 与构建命令见[知识库契约](valuation-knowledge.md)。
+- `macro/editorial/` 保存点评稿。已发布期次与历史版本由用户库负责，见[宏观阅读](macro-pages.md)。
 - `derived/pdf-cache/`：跨语言逐URL锁及一次性归档迁移收据；不存第二份PDF原文。
 - `derived/coverage-universe/current.json` 指向冻结名单、选样依据与首轮台账。以 `scope_file` 的证券集合和 `scope_sha256` 为准。首轮进度和当时的选股批次只用于复核首轮。
-- `derived/valuation-results/`：`/screen`正在发布及明确保留的历史结果摘要，按批次存`index.json`，共用`current.json`登记及发布锁；仅读已存研究，不复制全量财务／模型。当前发布摘要及登记须保留，旧候选可按[选股契约](../valuation/valuation-results-page-spec.md)重建或退役，不扫描研究目录自动拼批次。
+- [选股批次](../valuation/valuation-results-page-spec.md)行、登记和当前选择统一在用户库中。冻结的研究范围、选样依据和计算前材料单独保留。
 
 ## 缓存行为
 
@@ -50,7 +50,7 @@ Python下载或导入复用`data_sources.cninfo_documents.document_lock`、`read
 | 范围 | 处理 |
 | --- | --- |
 | 全沪深数据及原始资料 | 保留主库、来源缓存、归档原文、估值和 Stock 发布快照。池外证券也可能用于行业对比、季度综述和选样复核。 |
-| 正式研究和 Screen | 保留池内版本和前版关系、跨公司审计、市场综述、选样依据及其引用。当前 Screen 读 `derived/valuation-results/current.json` 的 `current`，按完整证券 ID 与冻结名单核对，保留未计算行。 |
+| 正式研究和 Screen | 保留池内版本和前版关系、跨公司审计、市场综述、选样依据及其引用。当前 Screen 读 用户库 `screen_selection.current`，按完整证券 ID 与冻结名单核对，保留未计算行。 |
 | 经授权退役的池外研究及过期工具输出 | 联查报告登记、正文、附件、传递引用和选股来源。先撤下相关选股登记、处理失效链接，再清理旧目录。历史对比中的标识符和数字保持原样，受引用的证据可留在原路径而不再公开列出。 |
 
 清理收据位于 `derived/cleanup-audit/`。按批次核对移除清单、哈希、链接修改及归档成员。恢复压缩工作稿须先验证压缩包与成员摘要，再按原相对路径解包到隔离工作区。已退役且未归档的报告与运行响应无法靠清理清单恢复，旧网址也不再提供访问。
@@ -60,7 +60,7 @@ Python下载或导入复用`data_sources.cninfo_documents.document_lock`、`read
 清理先核对正在运行的服务、当前发布收据及文件引用，按实际用途处理，不按修改日期批量删除：
 
 - 内容相同的不可变PDF和冻结结果可在同一文件系统共享硬链接；须核对SHA-256、大小和访问权限，保留原路径及去重清单。更新必须写新文件后原子替换，不原地改写共享内容；活动数据库、缓存、配置和发布控制文件不参与此类去重。
-- 正式研究先核对全部`research.json`文件清单、正文链接和`previous_id`，已登记的共享附件也受保护，不能因位于derived就删除。前后版本有语义差异时保留；完全相同的不可变附件可共享磁盘内容，不改正文、登记哈希或稳定URL。回归证据与已结束研究按[冻结研究索引](../../valuation/research/README.md)分开，不搬入新的运行时兼容层。
+- 正式研究先核对全部`research_file`登记、正文链接和`previous_id`，已登记的共享附件也受保护，不能因位于derived就删除。前后版本有语义差异时保留；完全相同的不可变附件可共享磁盘内容，不改正文、登记哈希或稳定URL。回归证据与已结束研究按[冻结研究索引](../../valuation/research/README.md)分开，不搬入新的运行时兼容层。
 - 当前发布验收需要保存完整依据时，复用`tools.publish_native_valuation.archive_check`压缩，流式逐文件核对哈希后删除展开副本。手工退役时持有发布锁，保留当前验收、最近一次实际切换及其前版，跳过失败、在途和仍被引用的批次。对更早的成功批次，先核对 `run.json`、`.archive.json` 中的文件大小与摘要及展开的 `summary.json` 哈希，再按清单移除相应的 `*-check.tar.gz`。保留条件、比较、逐文件哈希、摘要和退役清单。旧完整响应此后无法逐字节重放。
 - 已被新发布替代的候选库及回滚库，在核实当前版本可读、编辑稿及验收依据仍在后删除。当前发布收据、证券清单和锁必须保留；与源登记或有效审核无关的重复财务快照、过期估值记录及已结束研究可以退役。估值记录压缩保留typed输入、政策及结果时可撤除重复源事实，但必须注明无法按原run ID逐字节重放，不能冒称完整原请求。
 - 已发布索引已覆盖的选股候选`screen.json`，只有未被研究登记、正文或传递证据引用，且与保留的`index.json`逐字节相同或仅差末个LF时才可清理；记录双方哈希、恢复位置和换行差异。保留当前候选、仍在登记的索引及稳定URL，不为省空间改写候选内容来凑硬链接。

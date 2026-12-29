@@ -35,10 +35,11 @@
 
 ## 存储边界
 
-默认位置：`workspace/knowledge/knowledge.sqlite`。`ALPHALAKE_WORKSPACE` 可改变 workspace 根目录，`ALPHALAKE_KNOWLEDGE_DB` 可显式指定知识库文件。该 SQLite 是编辑性知识内容，与主 DuckDB 中的财务事实、参考数据及 `valuation.sqlite` 财务发布快照职责不同，不新增财务权威来源。
+网页和构建器共用 `workspace/alphalake.sqlite`，可用 `ALPHALAKE_WORKSPACE` 指定工作区。下列表仅用于教学内容。
 
 | 表 | 职责 |
 |---|---|
+| `kb_image` | 图片哈希和字节数。按哈希定位 PNG 文件 |
 | `kb_term` | 稳定 `term_id`、中英文名称、分类、简释、正文、内容哈希 |
 | `kb_alias` | 别名、语言、归一化名称；同一别名可对应多个词条 |
 | `kb_relation` | 相关、前置等词条关系及排序 |
@@ -47,7 +48,7 @@
 | `kb_binding` | 页面/字段用途、上下文、限制及核验版本 |
 | `kb_release` | schema 版本、内容版本及发布时间 |
 
-API 仅以只读方式打开数据库，不在启动时创建或补齐词条。缺库属于尚未配置，损坏、schema 不符和内容非法属于错误；两者不会混为“搜索无结果”。部署时先验证候选再原子替换，不能原地修改正在服务的 SQLite。
+API 仅以只读方式打开数据库，不在启动时创建或补齐词条。缺库属于尚未配置，损坏、schema 不符和内容非法属于错误；两者不会混为“搜索无结果”。发布在一个写事务内仅更新知识库表，失败回滚。禁止替换用户库。
 
 ## API
 
@@ -58,7 +59,7 @@ API 仅以只读方式打开数据库，不在启动时创建或补齐词条。�
 | `GET /api/knowledge/search?q=...&limit=20` | 标题、ID、别名及分类检索，返回匹配候选，支持短中文词 |
 | `GET /api/knowledge/assets/{sha256}.png` | 只读本地内容寻址PNG；核对文件头与哈希，不沿软链接读取；不存在404，损坏503，支持ETag304 |
 
-每个进程复用最近一次完整校验的发布元数据。每次请求保留独立只读事务，事务固定快照前后核对文件身份、大小及纳秒修改和状态时间。文件变化、出现 WAL 或回滚日志时重新完整校验。
+每个进程复用最近一次完整校验的发布元数据。请求使用独立只读事务，固定快照前后比对数据库与非空 WAL 的文件身份、大小和纳秒时间。检测到变更后重新校验。
 
 索引与详情支持 ETag。API 的 `release_id` 是覆盖完整内容的摘要令牌，`release_label` 是库中填写的可读发布名称；客户端将令牌视为不透明值。前端按令牌缓存，遇版本变化刷新索引并重新获取详情，避免新标题配旧正文；即使维护者再次使用早期发布名称，内容改变也不会复用旧缓存。损坏库返回 503，不影响估值接口。接口不返回服务器本地路径。
 
@@ -111,7 +112,7 @@ PYTHONPATH=valuation/backend python -m tools.knowledge_db validate
 
 新增三个案例分别见 `/knowledge/case-manufacturer`、`/knowledge/case-rd-business` 和 `/knowledge/case-mature-business`。研发例明确当期税前扣除及即时利用条件，补研究费用与摊销差额的税收调整，逐年维护四年队列；收入停止增长后继续展开四年队列替换，再进入稳定终值。税收优惠和亏损企业不能无条件照搬；教材方法与原生引擎实际分支分开说明。案例独立复算只作教学校验，不提供业务估值接口。
 
-更新正文核对涉及的方法依据与当前实际分支，再建立新版本候选，检查链接、引用、全部绑定和算例，最后原子替换并重开接口/网页。使用过的发布ID不能承载不同内容，候选修订同样换ID。保留原编辑稿、出处哈希和失败记录；临时候选与回滚库在复验后删除并留摘要收据。内容字数、章节数、自动结构检查或重复提取不能代替经济语义审核；合法纠错应解释，不因旧算例已发布就继续保留错误。教学重写验收记录见 `workspace/derived/knowledge-teaching/`，专题及阅读功能验收见 `workspace/derived/knowledge-learning/`。内容仍由workspace内编辑稿重建，代码仓库不含完整正文，裸克隆不会自动拥有此本地内容发布。
+更新正文核对涉及的方法依据与当前实际分支，再建立新版本候选，检查链接、引用、全部绑定和算例，最后提交知识表事务并复核接口与网页。使用过的发布ID不能承载不同内容，候选修订同样换ID。保留原编辑稿、出处哈希和失败记录；临时候选与回滚库在复验后删除并留摘要收据。内容字数、章节数、自动结构检查或重复提取不能代替经济语义审核；合法纠错应解释，不因旧算例已发布就继续保留错误。教学重写验收记录见 `workspace/derived/knowledge-teaching/`，专题及阅读功能验收见 `workspace/derived/knowledge-learning/`。内容仍由workspace内编辑稿重建，代码仓库不含完整正文，裸克隆不会自动拥有此本地内容发布。
 
 ## 达摩达兰金融基础课程
 
@@ -123,7 +124,7 @@ PYTHONPATH=valuation/backend python -m tools.knowledge_db validate
 
 编辑来源仍是`workspace/knowledge/content.json`，翻译稿为`workspace/knowledge/courses/foundations-source-translation.md`及`foundations-tests-translation.md`；人工修订后更新清单，并沿既有构建器验收。原目录HTML与34份PDF平铺归档于`workspace/damodaran/`，文件名为`foundations-online-course.html`及`foundations-session-NN-slides/test/solution.pdf`。逐文件收据在`workspace/derived/knowledge-foundations/sources.json`，记录官方目录原链接、实际官方下载URL、哈希和取得状态，按现有文件复用，不重复建按日期的课程目录。
 
-课程图片放知识库文件旁的`assets/<sha256>.png`，默认即`workspace/knowledge/assets/`；不加图片表，不放workspace顶层或代码目录。正文只允许精确`/api/knowledge/assets/<64位小写SHA-256>.png`图片地址，不加载远程图片、任意相对路径、SVG、HTML或脚本。图片先写入并核验，再原子发布引用它们的SQLite；回滚期间旧版本引用的图片须保留，撤除后可按全部保留版本的引用集合清理。图片使用内容哈希及immutable缓存，库的发布令牌仍约束索引、正文与引用；部署须同时携带实际引用的图片，裸克隆没有正文或图片。
+课程图片放 `workspace/knowledge/assets/<sha256>.png`。库内仅登记元数据。正文只允许精确`/api/knowledge/assets/<64位小写SHA-256>.png`图片地址，不加载远程图片、任意相对路径、SVG、HTML或脚本。图片先写入并核验，再提交词条和图片登记；回滚期间旧版本引用的图片须保留，撤除后可按全部保留版本的引用集合清理。图片使用内容哈希及immutable缓存，库的发布令牌仍约束索引、正文与引用；部署须同时携带实际引用的图片，裸克隆没有正文或图片。
 
 本轮`www.stern.nyu.edu`下载返回403，同路径`pages.stern.nyu.edu`成功；两者都属NYU官方来源，不将下载域名变更说成课程内容更新。未知出版日或未记录的首次取得留空，核验日不代替出版日。资料包含历史图表，不能直接当作当前市场参数。来源哈希和PDF文本提取只能检查文件完整性与主题，不等于逐句语义审计。视频使用外部链接，不下载、内嵌或声称已核验全部播放。
 
