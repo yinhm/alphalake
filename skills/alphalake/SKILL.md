@@ -12,7 +12,8 @@ description: 检查 AlphaLake 数据状态，手工刷新 TDX 财务、收盘行
 - 进入已确认的 AlphaLake 根目录（优先 `ALPHALAKE_ROOT`，否则从当前目录向上找 `alphalake` 可执行文件），运行 `./alphalake research doctor`。默认使用 `.venv/bin/python`，可用 `ALPHALAKE_PYTHON` 指定。`ALPHALAKE_WORKSPACE` 如设置须为绝对路径，替换示例的 workspace。按任务检查所需命令、包和文件，存在不代表数据有效。纯 Go 采集无需 Python 环境。
 - 从用户请求、既有发布收据和已确认配置取得数据库、来源、报告期、证券范围和输出位置。复用已有授权；仅确实缺少必要信息时询问缺失项。当前数量与日期读实时收据，不写死在Skill。
 - 主库是`workspace/alphalake.duckdb`，网页快照是`workspace/valuation.sqlite`。v13快照只含估值宽表、TTM、参考及紧凑上下文，完整事实、审核与候选分母留在主库/数据侧收据；网页运行不依赖DuckDB，详细核验不能再查询SQLite辅助事实表。动态来源归档及收据沿现有workspace布局，不能另建日常主库或把运行结果提交到仓库。
-- 同步及财务发布覆盖已核实的沪深证券，含金融和分类待定公司。非金融限制只用于公司估值。保留失败和缺项，不按成功筛清单，不顺便扩展北交所、历史年限或参考分类。
+- 沪深日线、短窗报价、公司行动、股本和复权默认使用已登记的 `coverage_500`。预告限正式池与原核准范围的交集。未指定范围时不得取网页全名单或重刷全市场目录。缺名单、校验失败就停止对应阶段，保留失败和缺项，不从备选补位。港股通 100 只须单独明确请求。
+- TDX 专业财务仍按所选期间整包全量导入沪深数据，含金融和分类待定公司。财报、行情、预告和网页发布各有分母。只有用户明确要求才扩大逐股采集范围，北交所仍默认排除。
 
 按请求读取[日常同步](references/daily-sync.md)中对应部分：
 
@@ -24,9 +25,9 @@ description: 检查 AlphaLake 数据状态，手工刷新 TDX 财务、收盘行
 | 明确刷新港股追踪 | 仅用固定100只，按 `docs/guides/futu.md` 运行 `./alphalake futu sync-hk workspace/alphalake.duckdb YYYY-MM-DD`。香港时间17点前用上一完整交易日。核对 `market.tracking_status` 中 `list_code='southbound_100' AND provider='futu'` 各股最新交易日、三表期间、异常与剩余额度。对账读 `fundamental.report`，分清财年、期间、报表币种与交易币种。一般沪深维护不触发港股，不扩估值池 |
 | 刷新业绩预告 | 东财结构化预告＋巨潮目录／PDF入主库；不重建财务SQLite或改故事条件 |
 | 刷新财务 | 已有TDX缓存／上游清单→源同步→标准物化；未发布时明确网页仍为旧快照 |
-| 刷新行情／参考 | 限定当前消费范围及既有来源，更新主库；网页更新另走统一发布验收 |
+| 刷新行情／参考 | 日线按样本续传，后续同步公司行动、股本并重算复权。只需报价时用短窗，参考按指定来源更新主库；网页更新另走统一发布验收 |
 | 刷新／查询宏观及阅读交付 | 官方原文→同库宏观域；若要求网页，另核对点评、导出并发布`/macro`及固定期次，不改公司预测或财务SQLite |
-| 更新数据并发布网页 | `./alphalake delivery native`冻结当前完整发布范围，验收后原子切换 |
+| 更新数据并发布网页 | 分来源同步后用 `./alphalake delivery native --source-mode local` 验收并切换现行发布范围，勿以发布名单扩大行情同步 |
 | 刷新个股财务阅读 | 原生范围及主库更新验收后，独立运行`./alphalake delivery stock`，刷新`workspace/stock/stock.sqlite`；全范围ASGI验收后原子切换，不改估值结果 |
 | 公司研究／估值／解释／修订 | 转用`alphalake-valuation`；不附带全市场同步 |
 

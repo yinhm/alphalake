@@ -31,24 +31,21 @@ journalctl -u "$UNIT" -n 20 --no-pager
 
 ## 业绩预告刷新
 
-健康检查分列网页基期与下一季末的本地预告，按同一批维护收据核对基期同日修订和关联变化。下一期无本地观测不证明未披露。普通刷新复用已确认的报告期、范围文件和上次完整公告窗口起点；结束日延至本次中国日期，不缩短窗口或自行追加其他报告期。示例变量`GUIDANCE_PERIOD`、`NOTICE_START`、`NOTICE_END`、`GUIDANCE_SCOPE`均来自这些配置。
+健康检查分列网页基期与下一季末的本地预告。普通刷新沿用已确认的报告期与上次完整公告窗口起点，结束日延至本次中国日期。下列三条命令默认在锁内取 `coverage_500` 与 `derived/earnings-guidance/scope.json` 分类名单的交集。显式指定其他范围时才统一加 `--scope-file`。保留不符合预告范围的家数，不能把无预告观测解释为公司未披露。
 
 ```bash
 ./alphalake earnings-guidance "$ALPHALAKE_DB" \
-  --workspace "$ALPHALAKE_WORKSPACE" --period "$GUIDANCE_PERIOD" \
-  --scope-file "$GUIDANCE_SCOPE" > "$ALPHALAKE_RECEIPTS/before-query.json"
+  --workspace "$ALPHALAKE_WORKSPACE" --period "$GUIDANCE_PERIOD" > "$ALPHALAKE_RECEIPTS/before-query.json"
 
 ./alphalake sync-earnings-guidance "$ALPHALAKE_DB" \
   --workspace "$ALPHALAKE_WORKSPACE" --period "$GUIDANCE_PERIOD" \
-  --start "$NOTICE_START" --end "$NOTICE_END" \
-  --scope-file "$GUIDANCE_SCOPE" > "$ALPHALAKE_RECEIPTS/sync.json"
+  --start "$NOTICE_START" --end "$NOTICE_END" > "$ALPHALAKE_RECEIPTS/sync.json"
 
 ./alphalake earnings-guidance "$ALPHALAKE_DB" \
-  --workspace "$ALPHALAKE_WORKSPACE" --period "$GUIDANCE_PERIOD" \
-  --scope-file "$GUIDANCE_SCOPE" > "$ALPHALAKE_RECEIPTS/after-query.json"
+  --workspace "$ALPHALAKE_WORKSPACE" --period "$GUIDANCE_PERIOD" > "$ALPHALAKE_RECEIPTS/after-query.json"
 ```
 
-各命令顺序执行、分别检查退出及stderr。返回契约是`earnings-guidance-ingest-v1`和`earnings-guidance-context-v1`。范围来自既有分类，普通刷新复用已验证的`workspace/derived/earnings-guidance/scope.json`；文件缺失或范围已主动改变时先核对分类依据，不能从“有预告公司”反推分母。同步锁内再次冻结范围；不依赖旧文档中的公司数。
+各命令顺序执行、分别检查退出及stderr。返回契约是`earnings-guidance-ingest-v1`和`earnings-guidance-context-v1`。源目录按期间完整归档，写入和查询分母按本轮清单核对。范围缺失、交集为空或校验失败时不得退回全市场。
 
 TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围成员，但每条公告仍按日期严格解析；关闭后无有效身份的公告保持pending。未知、未来、多身份歧义或重叠区间仍拒绝，不能为继续刷新而重开标识或剔除公司。
 
@@ -62,7 +59,7 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 
 历史窗口沿既有配置设置`FINANCIAL_LATEST`；用户要求当前／最新财报时，须实时核对上游清单及非空整包，再明确本轮`FINANCIAL_PERIOD`。当前网页基期只是比较基线，不能据此判断上游未更新或继续截断新季度；清单有条目也不证明包中有记录。避免未来占位包或为凑齐历史扩采早年。
 
-只更新指定一期时，将下方的范围参数替换为 `--from "$FINANCIAL_PERIOD" --through "$FINANCIAL_PERIOD" --latest 1`。仅设上界可能选到更早的包。核实收据中的实际包名、报告期及有效记录数，指定期为空时说明缺口，不改用上一期。用户只要下载时先核对命令是否写库，`sync-financial`包含入库操作，不能当成纯下载命令。
+专业财务按报告期全量导入沪深记录，保留混合原包及现有范围检查点，不能按股票池裁剪。只更新指定一期时，将下方的范围参数替换为 `--from "$FINANCIAL_PERIOD" --through "$FINANCIAL_PERIOD" --latest 1`。仅设上界可能选到更早的包。核实收据中的实际包名、报告期及有效记录数，指定期为空时说明缺口，不改用上一期。用户只要下载时先核对命令是否写库，`sync-financial`包含入库操作，不能当成纯下载命令。
 
 换发布基期时明确未披露公司的处理：保留证券和真实缺项，不用旧期冒充本期；尚未明确切换时先完成来源同步和候选核验。上游历史包也会修订，大小／MD5失配先复查本次清单与文件版本，不能沿过时清单反复下载或用本地哈希改写预期值。
 
@@ -81,7 +78,17 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 
 ## 行情、参考与公告
 
-- **收盘行情**：从已有审核身份／现行发布范围取得symbols，批量用`./alphalake sync-valuation-quotes "$ALPHALAKE_DB" --symbols "$QUOTE_SYMBOLS" --date "$QUOTE_DATE" --report "$ALPHALAKE_RECEIPTS/quote-source.json"`。交易所日历核对最近已完成交易日，周末／节假日不造新报价；短窗与历史均写 `market.ohlcv_daily`。短窗不推进全日线检查点。核对历史覆盖须筛选 `history_synced`，估值时点核对使用 `export-valuation-quote`。大范围分批时每批独立留收据，只纳入成功提交的批次，取消的窗口批次按收据复核后整批补取。合并后按证券核对主库，目标日、较早报价、已确认空窗、身份未决及取数失败互斥，合计应等于去重名单。单列 partial 和重叠项，取数失败不可算作窗口无报价。区分主库、网页快照和研究引用的价格日期。
+**历史行情与公司行动**。日常维护在隔离服务中按顺序执行，默认校验冻结指针、两份文件的哈希、500 家身份及主库分组。首次建库先核对身份与名单，再用 `import-coverage-watchlist` 登记。正常续传不重新选样或登记。
+
+```bash
+./alphalake sync-daily-all "$ALPHALAKE_DB"
+./alphalake sync-actions "$ALPHALAKE_DB"
+./alphalake calc-adjustments "$ALPHALAKE_DB"
+```
+
+首轮取最近十年可得日线，后续从各股最后历史日或更早的隔离日期续传。GBBQ 每股返回完整事件和可用股本。按来源核对 `market.ohlcv_daily` 的 `history_synced`、公司行动、股本、复权区间、首末锚点及各阶段运行状态。按 `market.tracking_status.history_through` 核对已生效股本和 `actions_after_history`，未来事项不能提前计入。短历史、无事件、未交易和失败分开报。失败只用 `--symbols sh600519,sz300866` 等指定实际失败名单重试。不能自动用 `--force`、`--all-market` 或批量刷新证券目录。
+
+- **仅收盘报价**。用 `./alphalake sync-valuation-quotes "$ALPHALAKE_DB" --date "$QUOTE_DATE" --report "$ALPHALAKE_RECEIPTS/quote-source.json"`。默认也是正式池。明确指定子集才传 `--symbols`。选最近已完成交易日，区分目标日、较早报价、身份未决及失败，不猜停牌。短窗只写行情与采集证据，不推进历史检查点。已完成当天历史同步时先核对 `export-valuation-quote`，无需重复拉取。
 - **人民币利率**：仅该来源刷新用`./alphalake sync-cny-yield "$ALPHALAKE_DB" --python "$ALPHALAKE_PYTHON"`；来源发布日、生效日和取得时间分开，不能把国债收益率叫公司WACC。
 - **达摩达兰等既有参考**：获准联动交付时用 `./alphalake delivery native --sync-references` 加本轮发布参数。仅刷新来源时从已有收据核对各源同步命令和适用窗口，串行执行并逐项留收据，不复制另一份数据集／下载地址列表、不另建参考库。US／Global不互换，缺公司关联不猜映射。刷新参考不自动批准新预测参数。
 - **正式公告目录／原文**：仅请求该来源或有明确核验用途时，沿`sync-filings`确定公告窗口与证券范围；预告任务用上面的独立入口。不要为日常财务可用性全量扩采PDF或建立PDF数值主源。
@@ -113,7 +120,7 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 
 ## SQLite与网页交付
 
-用户要求刷新并发布时，沿`./alphalake delivery native`执行，不能只复制导出的SQLite。发布目标、实际消费该目标的`WEB_URL`、财报期必须明确；沿`--published-scope`在锁内冻结现行规范证券ID、ticker和名称，首次建范围或主动扩缩时使用经核验的`--codes-file`。
+默认分来源维护后走 `local` 发布。即使全量导入财务，也不能为日常报价把发布全名单传给行情同步。`online --published-scope` 会逐股抓取整个发布范围，仅用于明确请求全范围行情的交付。用户要求刷新并发布时，沿`./alphalake delivery native`执行，不能只复制导出的SQLite。发布目标、实际消费该目标的`WEB_URL`、财报期必须明确；沿`--published-scope`在锁内冻结现行规范证券ID、ticker和名称，首次建范围或主动扩缩时使用经核验的`--codes-file`。
 
 个股缺数、无报价及源标识关闭不阻断其他证券发布；核对`publication_quality`的来源身份状态和例外，保留全范围及正常缺项422，不删证券、不续写标识、不从旧SQLite拼数。身份冲突／复用的个股隔离数值，范围漏行、快照损坏、ready计算失败及实际网页不一致仍拒绝或回滚；不能把放行个股缺项理解为跳过整批验收。报价保留真实日期和既有窗口，不因缺报价猜停牌／退市。
 
