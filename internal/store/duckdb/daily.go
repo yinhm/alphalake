@@ -152,6 +152,14 @@ func mergeDailyBarsOnConn(ctx context.Context, conn *sql.Conn, bars []domain.Dai
 		return err
 	}
 
+	// The benchmark feed reports index points without share or turnover units.
+	if source == "tencent" {
+		if _, err := conn.ExecContext(ctx, `UPDATE temp.main.`+dailyStageTable+`
+			SET volume=NULL,amount=NULL,up_count=NULL,down_count=NULL`); err != nil {
+			return fmt.Errorf("stage benchmark changes: %w", err)
+		}
+	}
+
 	// Compare at storage precision. A new acquisition can share a price version,
 	// while A → B → A must preserve both intervening revisions and their times.
 	_, err := conn.ExecContext(ctx, `
@@ -171,6 +179,7 @@ func mergeDailyBarsOnConn(ctx context.Context, conn *sql.Conn, bars []domain.Dai
 		SELECT *, nextval('meta.daily_receipt_id_seq') AS observation_id
 		FROM compared WHERE CASE WHEN prior_source<>source THEN
 			error('daily price source conflict for '||instrument_id||' on '||trade_date||': '||prior_source||' vs '||source)
+			WHEN source='tencent' THEN changed -- replays include every past benchmark window
 			ELSE changed OR last_run IS DISTINCT FROM ingest_run_id END;
 
 		INSERT INTO market.ohlcv_archive

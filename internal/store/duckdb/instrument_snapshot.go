@@ -370,7 +370,7 @@ func getCheckpointDateTx(ctx context.Context, tx *sql.Tx, source, dataset, key s
 	return dateUTC(day), true, nil
 }
 
-func setCheckpointTx(ctx context.Context, tx *sql.Tx, source, dataset, key, value string) error {
+func setCheckpointTx(ctx context.Context, tx snapshotDB, source, dataset, key, value string) error {
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO meta.checkpoint(source,dataset,checkpoint_key,checkpoint_value)
 		VALUES (?, ?, ?, ?)

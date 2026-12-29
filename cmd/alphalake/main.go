@@ -84,6 +84,8 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  export-market-capital <db-path> <code> --date YYYY-MM-DD --as-of RFC3339 --share-release N [--hk-release N --fx-release N]")
 	fmt.Fprintln(os.Stderr, "  sync-equity-proceeds <db-path> <ipo|greenshoe> [--python path] [--offline]\n  sync-share-classes <db-path> <300866|600519> [--python path] [--offline]")
 	fmt.Fprintln(os.Stderr, "  sync-hkex-close <db-path> <YYYY-MM-DD> [--python path] [--offline]")
+	fmt.Fprintln(os.Stderr, "  sync-portfolio-market <db-path> --through YYYY-MM-DD [--offline | --reuse-pairs]")
+	fmt.Fprintln(os.Stderr, "  portfolio-prices <db-path> --date YYYY-MM-DD")
 	fmt.Fprintln(os.Stderr, "  sync-fx <db-path> --from YYYY-MM-DD --to YYYY-MM-DD [--offline | --local file] [--python executable] [--parser path]")
 	fmt.Fprintln(os.Stderr, "  fx-rates <db-path> --from YYYY-MM-DD --to YYYY-MM-DD [--as-of RFC3339]")
 	fmt.Fprintln(os.Stderr, "  sync-cny-yield <db-path> [--offline] [--python executable] [--parser path]")

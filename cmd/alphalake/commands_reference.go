@@ -246,3 +246,56 @@ func runFX(ctx context.Context, command string, args []string) error {
 	out, err := ingest.SyncFX(ctx, db, root, start, end, options)
 	return errors.Join(err, json.NewEncoder(os.Stdout).Encode(out))
 }
+
+func runPortfolioMarket(ctx context.Context, command string, args []string) error {
+	if len(args) == 0 {
+		return usageError("%s requires a database path", command)
+	}
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	var offline, reusePairs bool
+	var date string
+	if command == "portfolio-prices" {
+		fs.StringVar(&date, "date", "", "pricing day")
+	} else {
+		fs.StringVar(&date, "through", "", "last completed day")
+		fs.BoolVar(&offline, "offline", false, "replay approved artifacts")
+		fs.BoolVar(&reusePairs, "reuse-pairs", false, "keep the last published A/H list for this refresh")
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		return parseError(err)
+	}
+	if fs.NArg() != 0 {
+		return usageError("unexpected arguments")
+	}
+	day, err := parseCLIDate(date)
+	if err != nil {
+		return parseError(err)
+	}
+	if command == "portfolio-prices" {
+		db, err := duckstore.OpenReadOnly(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		result, err := duckstore.PortfolioPrices(ctx, db, day)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
+	}
+	db, err := duckstore.OpenInitialized(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	root, err := duckstore.FinancialArchiveRoot(ctx, db)
+	if err != nil {
+		return err
+	}
+	result, err := ingest.SyncPortfolioMarket(ctx, db, root, day, offline, reusePairs)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
+}

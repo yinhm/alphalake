@@ -1,0 +1,116 @@
+package duckdb
+
+import (
+	"encoding/json"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/yinhm/alphalake/internal/domain"
+	"github.com/yinhm/alphalake/internal/source/portfolio"
+)
+
+func TestPortfolioMarket(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	t.Setenv("ALPHALAKE_WORKSPACE", root)
+	db, err := OpenInitialized(ctx, filepath.Join(root, "portfolio.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`
+ INSERT INTO core.instrument(instrument_type,exchange_mic,currency) VALUES
+ ('equity','XSHG','CNY'),('equity','XHKG','HKD'),('index','XSHG','CNY');
+ INSERT INTO core.instrument_identifier(instrument_id,provider,identifier_type,identifier_value,is_primary) VALUES
+ (1,'tdx','symbol','sh600600',true),(2,'futu','symbol','HK.00168',true),(3,'tdx','symbol','sh000300',true);
+ CREATE OR REPLACE VIEW classification.watchlist AS SELECT instrument_id,identifier_value AS symbol, provider,
+ IF(provider='tdx','coverage_500','southbound_100') AS list_code FROM core.instrument_identifier WHERE instrument_id IN(1,2);
+ INSERT INTO market.ohlcv_daily(instrument_id,source,trade_date,close,volume,version_id,history_synced,ingest_run_id) VALUES
+ (1,'tdx','2024-02-08',10,500,101,true,90),(1,'tdx','2024-02-19',11,600,102,true,90),
+ (2,'futu','2024-02-08',12,500,103,true,91),(2,'futu','2024-02-19',13,0,104,true,91)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := func(s string) time.Time {
+		v, e := time.Parse(time.DateOnly, s)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return v
+	}
+	bar := domain.DailyBar{Source: "tencent", TradeDate: day("2024-02-08"), Open: 10, Close: 11, High: 11, Low: 9}
+	next := bar
+	next.TradeDate = day("2024-02-09")
+	s := portfolio.Snapshot{
+		Days:    []portfolio.Day{{Date: "2024-02-08", CN: 15, HK: 16, South: 16}, {Date: "2024-02-09", HK: 12}, {Date: "2024-02-10"}, {Date: "2024-02-19", CN: 15, HK: 16, South: 16}},
+		Pairs:   map[string]string{"00168": "sh600600"},
+		Indices: map[string][]domain.DailyBar{"sh000300": {bar}, "hkHSI": {bar, next}},
+	}
+	publish := func() error {
+		run, e := StartIngestRun(ctx, db, "tencent", "daily_ohlcv", nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return PublishPortfolio(ctx, db, run, s, &PortfolioReceipt{Through: "2024-02-19"})
+	}
+	for range 2 {
+		if err = publish(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ok bool
+	err = db.QueryRow(`SELECT (SELECT count(*) FROM core.company)=1 AND (SELECT count(company_id) FROM core.instrument)=2 AND
+ (SELECT count(*) FROM meta.daily_receipt)=3 AND (SELECT count(*) FROM market.ohlcv_daily WHERE source='tencent' AND volume IS NULL AND amount IS NULL)=3 AND
+ (SELECT count(*) FROM market.trading_calendar)=16`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("replay", err)
+	}
+	query := func(date, symbol string) map[string]any {
+		body, e := PortfolioPrices(ctx, db, day(date))
+		if e != nil {
+			t.Fatal(e)
+		}
+		var resp struct{ Prices []map[string]any }
+		if e = json.Unmarshal(body, &resp); e != nil || len(resp.Prices) != 4 {
+			t.Fatal(e, string(body))
+		}
+		for _, p := range resp.Prices {
+			if p["symbol"] == symbol {
+				return p
+			}
+		}
+		t.Fatal(symbol)
+		return nil
+	}
+	a := query("2024-02-09", "sh600600")
+	h := query("2024-02-09", "HK.00168")
+	if a["price_status"] != "closed_carried" || a["close_cny"] != 10.0 || a["price_date"] != "2024-02-08" || a["company_id"] != h["company_id"] ||
+		h["price_status"] != "open_day_missing" || h["close"] != nil || h["last_close"] != 12.0 || h["southbound_open"] != false {
+		t.Fatal(a, h)
+	}
+	for date, status := range map[string]string{"2024-02-10": "open_day_missing", "2024-02-19": "zero_volume", "2024-02-20": "calendar_missing"} {
+		if p := query(date, "HK.00168"); p["price_status"] != status || p["close_cny"] != nil {
+			t.Fatal(p)
+		}
+	}
+	if p := query("2024-02-08", "HK.00168"); p["close"] != 12.0 || p["fx_status"] != "missing" || p["close_cny"] != nil {
+		t.Fatal(p)
+	}
+	if p := query("2024-02-09", "hkHSI"); p["close"] != 11.0 || p["close_cny"] != nil {
+		t.Fatal(p)
+	}
+	s.Pairs["00168"] = "sh601398"
+	if publish() == nil {
+		t.Fatal("accepted changed pair")
+	}
+	s.Pairs["00168"] = "sh600600"
+	s.Days[0].CN = 0
+	s.Indices["sh000300"][0].Source = "tdx"
+	if publish() == nil {
+		t.Fatal("accepted other source")
+	}
+	if p := query("2024-02-08", "sh600600"); p["price_status"] != "same_day" {
+		t.Fatal("partial publication", p)
+	}
+}

@@ -107,6 +107,8 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 		return true, runMarketSource(ctx, args[0], args[1:])
 	case "sync-bse-code-transitions", "sync-company-industries", "sync-industry-capital", "sync-industry-beta", "sync-cny-yield", "sync-credit-spreads":
 		return true, runReferenceSync(ctx, args[0], args[1:])
+	case "sync-portfolio-market", "portfolio-prices":
+		return true, runPortfolioMarket(ctx, args[0], args[1:])
 	case "sync-fx", "fx-rates":
 		return true, runFX(ctx, args[0], args[1:])
 	case "sync-country-risk":
