@@ -8,7 +8,21 @@ import (
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
-const removeActionTerms = `ALTER TABLE market.corporate_action DROP COLUMN special_dividend_per_10;
+const removeDistributions = `DROP MACRO market.fx_rates_for_dates;
+ALTER TABLE market.corporate_action DROP COLUMN announcement_date;
+ALTER TABLE market.corporate_action DROP COLUMN reported_record_date;
+ALTER TABLE market.corporate_action DROP COLUMN record_date;
+ALTER TABLE market.corporate_action DROP COLUMN transfer_deadline;
+ALTER TABLE market.corporate_action DROP COLUMN payable_date;
+ALTER TABLE market.corporate_action DROP COLUMN dividend_status;
+ALTER TABLE market.corporate_action DROP COLUMN dividend_fiscal_year;
+ALTER TABLE market.corporate_action DROP COLUMN dividend_match;
+ALTER TABLE market.corporate_action DROP COLUMN dividend_artifact_id;
+ALTER TABLE market.corporate_action DROP COLUMN dividend_index;
+ALTER TABLE market.corporate_action DROP COLUMN record_evidence_id;
+`
+
+const removeActionTerms = removeDistributions + `ALTER TABLE market.corporate_action DROP COLUMN special_dividend_per_10;
 ALTER TABLE market.corporate_action DROP COLUMN distribution_currency;`
 
 const removeMarketModel = removeActionTerms + `DROP VIEW market.tracking_status; DROP VIEW classification.watchlist; DROP VIEW fundamental.report;
@@ -97,7 +111,7 @@ func TestMarketModelReordersDailyAndRejectsUnrepresentableRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	_, err = db.Exec(`UPDATE meta.schema_version SET version=64;
+	_, err = db.Exec(removeDistributions + `UPDATE meta.schema_version SET version=64;
  ALTER TABLE market.ohlcv_daily RENAME TO old_shape;
  CREATE TABLE market.ohlcv_daily AS SELECT * REPLACE(close::DECIMAL(20,6) AS close) FROM market.old_shape;
  DROP TABLE market.old_shape;

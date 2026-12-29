@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const SchemaVersion = 66
+const SchemaVersion = 67
 
 //go:embed cross_market.sql
 var crossMarketSQL string
@@ -109,7 +109,7 @@ func Initialize(ctx context.Context, db *sql.DB) error {
 	if err = CreateFinancialSnapshotTables(ctx, tx, fields); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, crossMarketSQL+actionTermsSQL+trackingStatusSQL); err != nil {
+	if _, err = tx.ExecContext(ctx, crossMarketSQL+actionTermsSQL+trackingStatusSQL+distributionSQL+fxCalendarSQL); err != nil {
 		return err
 	}
 	if err = installSnapshotQueries(ctx, tx, fields); err != nil {

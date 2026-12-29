@@ -88,14 +88,24 @@ func TestFXWindows(t *testing.T) {
 	}
 	b, err := duckstore.FXRates(ctx, db, from, to, nil)
 	var rates []struct {
-		Day   string
-		Value string
-		Base  string `json:"base_currency"`
+		Day, Status string
+		Fixing      string `json:"fixing_date"`
+		Age         *int   `json:"age_days"`
+		Value       string
+		Base        string `json:"base_currency"`
 	}
-	if err != nil || json.Unmarshal(b, &rates) != nil || len(rates) != 6 || rates[0].Day != "2024-12-31" || rates[0].Base != "HKD" || rates[0].Value != "0.891110000000" || rates[1].Value != "7.001100000000" {
+	if err != nil || json.Unmarshal(b, &rates) != nil || len(rates) != 8 || rates[0].Status != "same_day" || rates[2].Fixing != "2024-12-31" || rates[2].Status != "carried_forward" || rates[2].Age == nil || *rates[2].Age != 1 || rates[0].Day != "2024-12-31" || rates[0].Base != "HKD" || rates[0].Value != "0.891110000000" || rates[1].Value != "7.001100000000" {
 		t.Fatal(string(b), err)
 	}
-	if b, e := duckstore.FXRates(ctx, db, from, to, &to); e != nil || string(b) != "[]" {
+	holiday := day("2025-01-01")
+	if b, e := duckstore.FXRates(ctx, db, holiday, holiday, nil); e != nil || json.Unmarshal(b, &rates) != nil || len(rates) != 2 || rates[0].Fixing != "2024-12-31" || rates[1].Value != "7.001100000000" {
+		t.Fatal(string(b), e)
+	}
+	before := day("2024-12-30")
+	if b, e := duckstore.FXRates(ctx, db, before, before, nil); e != nil || strings.Count(string(b), `"status":"missing"`) != 2 || strings.Count(string(b), `"value":null`) != 2 {
+		t.Fatal(string(b), e)
+	}
+	if b, e := duckstore.FXRates(ctx, db, from, to, &to); e != nil || strings.Count(string(b), `"status":"missing"`) != 8 {
 		t.Fatal(string(b), e)
 	}
 	if _, err = db.Exec("UPDATE market.fx_rate SET value=1,raw_value='100' WHERE release_id=? AND base_currency='USD'", first[1].ReleaseID); err != nil {

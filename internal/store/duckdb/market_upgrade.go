@@ -21,8 +21,8 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if v < 61 || v > 65 {
-		return fmt.Errorf("market upgrade requires schema61 through 65, got %d", v)
+	if v < 61 || v > 66 {
+		return fmt.Errorf("market upgrade requires schema61 through 66, got %d", v)
 	}
 	var root string
 	if v < 64 {
@@ -36,9 +36,14 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
+	// DuckDB cannot ALTER the table after a migration has already updated its rows.
 	if v < 64 {
 		if err = upgradeActionTerms(ctx, tx, v, root); err != nil {
 			return err
+		}
+	} else {
+		if _, err = tx.ExecContext(ctx, distributionSQL); err != nil {
+			return fmt.Errorf("upgrade distribution columns: %w", err)
 		}
 	}
 	if v < 65 {
@@ -54,18 +59,23 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("rebuild daily storage: %w", err)
 		}
 	}
-	// Replace only the stored macros. Preserve the installed field catalogue and all facts.
-	fields, err := loadSnapshotFields(ctx, tx)
-	if err != nil {
-		return err
-	}
-	queries, err := snapshotObservationQueries(fields)
-	if err != nil {
-		return err
-	}
-	if _, err = tx.ExecContext(ctx, queries+financialQueriesSQL+`
+	if v < 66 {
+		// Replace only the stored macros. Preserve the installed field catalogue and all facts.
+		fields, err := loadSnapshotFields(ctx, tx)
+		if err != nil {
+			return err
+		}
+		queries, err := snapshotObservationQueries(fields)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, queries+financialQueriesSQL+`
   INSERT INTO meta.schema_version(version,description) VALUES(66,'Resolved statement diagnostics and report-scoped field lineage')`); err != nil {
-		return fmt.Errorf("upgrade statement queries: %w", err)
+			return fmt.Errorf("upgrade statement queries: %w", err)
+		}
+	}
+	if _, err = tx.ExecContext(ctx, fxCalendarSQL+`INSERT INTO meta.schema_version(version,description) VALUES(67,'Dividend evidence and reference FX calendar')`); err != nil {
+		return fmt.Errorf("upgrade distribution and FX terms: %w", err)
 	}
 	return tx.Commit()
 }
@@ -82,7 +92,7 @@ func upgradeActionTerms(ctx context.Context, tx *sql.Tx, v int, root string) err
 			}
 		}
 	}
-	if _, err = tx.ExecContext(ctx, actionTermsSQL); err != nil {
+	if _, err = tx.ExecContext(ctx, actionTermsSQL+distributionSQL); err != nil {
 		return err
 	}
 	if err = applyFutuActionTerms(ctx, tx, root); err != nil {
@@ -145,6 +155,19 @@ func migrateTracking(ctx context.Context, tx *sql.Tx, root string) error {
 	_, err = tx.ExecContext(ctx, futuPublishSQL+`DROP VIEW market.hk_tracking_status; DROP TABLE market.futu_rehab; DROP TABLE fundamental.futu_statement; DROP TABLE core.hk_tracking;`)
 	return err
 }
+
+const distributionSQL = `ALTER TABLE market.corporate_action ADD COLUMN announcement_date DATE;
+ALTER TABLE market.corporate_action ADD COLUMN reported_record_date DATE;
+ALTER TABLE market.corporate_action ADD COLUMN record_date DATE;
+ALTER TABLE market.corporate_action ADD COLUMN transfer_deadline TIMESTAMPTZ;
+ALTER TABLE market.corporate_action ADD COLUMN payable_date DATE;
+ALTER TABLE market.corporate_action ADD COLUMN dividend_status VARCHAR;
+ALTER TABLE market.corporate_action ADD COLUMN dividend_fiscal_year VARCHAR;
+ALTER TABLE market.corporate_action ADD COLUMN dividend_match VARCHAR;
+ALTER TABLE market.corporate_action ADD COLUMN dividend_artifact_id BIGINT;
+ALTER TABLE market.corporate_action ADD COLUMN dividend_index INTEGER;
+ALTER TABLE market.corporate_action ADD COLUMN record_evidence_id BIGINT;
+`
 
 const actionTermsSQL = `ALTER TABLE market.corporate_action ADD COLUMN special_dividend_per_10 DECIMAL(30,10);
 ALTER TABLE market.corporate_action ADD COLUMN distribution_currency VARCHAR;`

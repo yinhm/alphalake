@@ -98,7 +98,7 @@ func TestStatementUpgradeUsesResolvedRecordAndFieldRun(t *testing.T) {
 	}
 	defer db.Close()
 	// A higher-numbered duplicate retained for audit must never supply diagnostics.
-	_, err = db.Exec(`INSERT INTO core.instrument(instrument_id,instrument_type) VALUES(1,'equity');
+	_, err = db.Exec(removeDistributions + `INSERT INTO core.instrument(instrument_id,instrument_type) VALUES(1,'equity');
  INSERT INTO core.instrument_identifier(instrument_id,provider,identifier_type,identifier_value) VALUES(1,'tdx','symbol','sz000001');
  INSERT INTO meta.artifact(artifact_id,source,dataset,source_locator,fetched_at,sha256,content_length)
  VALUES (1,'tdx','professional_financial','sample','2026-03-01','a',1);
