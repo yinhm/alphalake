@@ -6,7 +6,7 @@
 |---|---|---|
 | `valuation.sqlite` | 原生估值输入、参考和紧凑上下文 | [原生发布器](../guides/system-delivery.md)验收后切换，禁止存用户记录 |
 | `stock/stock.sqlite` | 个股财务及逐季阅读 | [Stock 发布](../stock-page-spec.md)独立切换 |
-| `alphalake.sqlite` | 研究、选股、知识库、宏观期次、显式估值运行、组合及账户基础表 | [共用连接](../../valuation/backend/application/store.py)校验应用标识和版本。写事务开启外键校验，读请求只读，不扫描旧目录或创建空库 |
+| `alphalake.sqlite` | 研究、选股、知识库、宏观期次、显式估值运行、组合、账户与计价版本 | [共用连接](../../valuation/backend/application/store.py)校验应用标识和版本。写事务开启外键校验，读请求只读，不扫描旧目录或创建空库 |
 
 `alphalake.duckdb` 继续管市场事实、参考、来源和审核。同步原件、计算前冻结证据、研究底稿、编辑稿和发布收据按[工作区约定](../guides/workspace-layout.md)留存，网页不依赖它们拼装目录。临时估值会话仍在内存，重启失效。浏览器偏好和认证凭据不写业务表。已移除仓库内不再使用的上游示例库、重建脚本和旧管理页覆盖入口，历史样例按原提交查阅。
 
@@ -19,7 +19,7 @@
 | [知识库](../guides/valuation-knowledge.md) | `kb_*` 词条、关系、出处、绑定和版本，`kb_image` 只存 PNG 摘要及大小 | 仅更新知识表，校验后提交。发布令牌按词条内容生成，不随其他域写入变化 |
 | [宏观](../guides/macro-pages.md) | `macro_publication` | 每期摘要、正文和哈希同事务追加。相同内容复用，相同 ID 不同内容拒绝 |
 | [估值运行](../guides/valuation-run-query.md) | `valuation_run` | 正式 API 默认按运行 ID 保存，核对请求、版本和完整结果哈希。仅显式离线复验可输出隔离文件 |
-| [多账户投资组合](../portfolio-design.md) | `portfolio`、`account`、`portfolio_account`、`account_snapshot`、`position`、`cash_balance` | 已建基础表，所有者复合外键隔离。持仓确认、组合计价、成员重叠审查、保存计价版本及私有页面仍待实现 |
+| [多账户投资组合](../portfolio-design.md) | `portfolio`、`account`、`portfolio_account`、`account_snapshot`、`position`、`cash_balance`、`portfolio_view`、`portfolio_limit` | 所有者复合外键隔离。组合引用账户，确认逐日分版。计价版本将结果、来源和账户版本一起保存。观察线按生效日和修订顺序读取 |
 
 **二进制文件留在原目录。** 研究附件按规范工作区相对路径、字节数和哈希登记，类型由扩展名白名单确定。KB 插图固定映射到 `knowledge/assets/<sha256>.png`。不把图像、PDF、工作簿或压缩包转为 BLOB 或 Base64。下载只接受登记 ID，校验路径及摘要。不得公开工作区、数据库、备份、账户或持有人信息。清理附件前须联查所有保留版本及外部引用。
 
@@ -28,4 +28,4 @@
 1. 暂停旧写入，保留原登记、附件和证据。在项目根目录运行 `PYTHONPATH=valuation/backend .venv/bin/python -m tools.migrate_application`。仅用于仍使用旧文件布局且没有用户库的工作区。迁移使用同盘隔离候选，校验外键、完整性、发布令牌、登记和文件摘要。新建目标时拒绝覆盖，失败不改旧数据。
 2. 核对研究分母、分类、搜索、前版、正文与文件清单，复算每个 Screen 摘要，复核宏观历史、知识图文、运行及两份财务快照哈希。重开已指定服务，比较切换前后 API。验收通过后将旧登记和发布文件转为受限回滚归档，原始附件及冻结来源不动。
 3. 常规备份用 [SQLite 在线备份](https://sqlite.org/backup.html) 取得一致副本。WAL 模式不能只复制正在写入的主文件。另按同版引用保护二进制原件及研究证据，期间停止附件清理。恢复到隔离目录，检查摘要、`integrity_check`、`foreign_key_check` 及附件可读性后再决定切换。已有新写入时不得直接用旧副本覆盖。
-4. 日常发布只回退对应模块。禁止以 KB 发布、市场刷新、选股重建或账户更新替换整个用户库。私有接口开放前还需验收登录、归属校验、跨账户去重及缓存隔离。
+4. 日常发布只回退对应模块。禁止以 KB 发布、市场刷新、选股重建或账户更新替换整个用户库。用户库 v1 升级 v2 按[组合初始化](../portfolio-design.md#本机使用)执行，保留原有业务表。私有接口须回归本机认证、归属校验、跨账户去重及缓存隔离。
