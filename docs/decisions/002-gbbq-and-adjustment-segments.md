@@ -99,14 +99,14 @@ adjusted_price = mul * raw_price + add
 `calc-adjustments` 只读取标准 DuckDB 数据：
 
 ```text
-market.ohlcv_daily
+market.ohlcv_daily WHERE history_synced
 +
 market.corporate_action
 →
 market.adjustment_segment
 ```
 
-它不访问网络。每次重建都有 `meta.ingest_run`，复权区间保存 `ingest_run_id`。
+复权计算和输入签名都排除只通过估值窗口取得的日期，避免在不连续的价格片段上推算复权。它不访问网络。每次重建都有 `meta.ingest_run`，复权区间保存 `ingest_run_id`。
 
 ## 影响
 

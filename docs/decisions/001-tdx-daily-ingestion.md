@@ -23,8 +23,8 @@ AlphaLake 首个面向生产的采集路径必须初始化 A 股证券主数据�
 单个数据源/证券的续传边界是：
 
 ```sql
-max(market.ohlcv_daily.trade_date)
-WHERE instrument_id = ? AND source = ?
+SELECT max(trade_date) FROM market.ohlcv_daily
+WHERE history_synced AND instrument_id = ? AND source = ?
 ```
 
 AlphaLake 不对整个市场使用一个全局 `MAX(date)` 检查点，因为各证券可能具有不同历史、停牌、故障、上市日期和上次部分完成状态。
@@ -33,7 +33,7 @@ AlphaLake 不对整个市场使用一个全局 `MAX(date)` 检查点，因为各
 
 ### 3. 包含最新存储交易日重新抓取
 
-TDX 增量抓取到达最新已存储日时停止，但保留该边界记录并再次写入。
+TDX 增量抓取到达历史同步覆盖的最新交易日时停止，但保留该边界记录并再次写入。
 
 原因是前次运行可能发生在交易时段，保存了尚不完整的当日 K 线。包含边界日重抓可使下次运行自动修复。
 
@@ -92,6 +92,8 @@ v0 不为每条正常 K 线保存成功记录，以免元数据成倍增长却�
 ### 9. 市场记录保存最近采集运行
 
 受跟踪运行插入或刷新 `market.ohlcv_daily` 时，记录负责最近写入的 `ingest_run_id`。
+
+schema61 起，完整日线与[估值窗口](../guides/valuation-quote-window.md)共用同一主键。历史同步将对应行的 `history_synced` 置为真。窗口只更新价格和采集血缘，不能设置或清除历史标记。只有窗口数据时仍须初始化历史，同一天后来由历史同步取得时可以直接复用价格版本。
 
 支持双向血缘：
 

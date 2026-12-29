@@ -68,7 +68,7 @@
 
 ### 4.5 市场层与约束
 
-`ohlcv_daily` 是当前投影，`daily_observation` 保存采集版本，`listing_close_observation` 是限定上市身份报价；暂不强行合表。`share_capital` 的来源股本与 `share_count_observation` 的公司／类别、发行／库存／在外股数也不能互换。出口须明确使用哪一种口径。
+schema61 依 [ADR-001](001-tdx-daily-ingestion.md) 将未复权日线合并至 `market.ohlcv_daily`，采集凭据与价格分存。`listing_close_observation` 仍是限定上市身份报价。`share_capital` 的来源股本与 `share_count_observation` 的公司／类别、发行／库存／在外股数也不能互换。出口须明确使用哪一种口径。
 
 listing 的场所／币种白名单、补充导入的六位代码和 CNY 单位是首批范围限制；扩展须随真实新市场证据和回归完成，不能仅删除约束。主键、外键和 CHECK 与应用层的身份区间、跨表血缘、批次完整性校验共同生效，不宣称数据库约束已单独覆盖所有语义。
 
