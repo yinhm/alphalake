@@ -1,6 +1,6 @@
-# 沪深与港股组合第二阶段 · 历史汇率与公司行动
+# 沪深与港股组合的行情、汇率与公司行动
 
-**本阶段不新增数据表。** 第一阶段已统一[证券、股票池、原币行情与复权](decisions/026-cross-market-facts.md)。本阶段为组合提供指定日期的人民币参考市值，并判断已公告分派能否用于估算权益。账户交易、税费、实收对账和港股估值留在范围外。
+**本阶段不新增数据表。** 主库已统一[证券、股票池、原币行情与复权](decisions/026-cross-market-facts.md)。按指定日期提供每股人民币参考价、交易日、发行人关联与价格基准，并核验已公告分派。账户交易、税费、实收对账和港股估值留在范围外。
 
 ## 1. 真实样本暴露的缺口
 
@@ -54,7 +54,7 @@ ORDER BY day,base_currency;
 
 `value` 以十进制字符串返回，运算时转为 `DECIMAL(38,12)`。追溯查询传入第三参数 `known_at := ...`，先过滤截止时不可知的版本，再匹配报价。
 
-[港股通参考汇率和结算汇兑比率](https://www.sse.com.cn/services/hkexsc/disclo/ratios/)按实际交易渠道区分。中间价只作组合展示参考，不能替代成交、换汇或红利实收汇率。理杏仁本地两组汇率样本均发现最高价低于最低价，未核清前不作回退。
+[港股通参考汇率和结算汇兑比率](https://www.sse.com.cn/services/hkexsc/disclo/ratios/)按实际交易渠道区分。中间价只作组合展示参考，不能替代成交、换汇或红利实收汇率。
 
 ## 3. 现金分派及其他公司行动
 
@@ -108,7 +108,43 @@ ORDER BY w.symbol,c.action_date DESC;
 
 例如同一行动显示每股 0.91792 港元，另有每股 0.117 美元的派息披露。前者保留作复权条款，后者的明细为每十股 1.17 美元。不能把两笔金额相加，也不能把原币金额视为账户实收。合计与组成项不能重复相加。若源端没有稳定事件 ID，用源记录定位做版本内核对，金额或日期修订后不得自动认作另一次分派。
 
-## 4. 按顺序验收
+## 4. 组合交易日与指定日期价格
+
+```bash
+./alphalake sync-portfolio-market workspace/alphalake.duckdb --through 2026-12-29
+./alphalake sync-portfolio-market workspace/alphalake.duckdb --through 2026-12-29 --offline
+./alphalake portfolio-prices workspace/alphalake.duckdb --date 2026-12-28
+```
+
+香港时间 17 点后可同步当日。首次从 2016 年开始，日历取至截止年年末，指数取至指定日。已有的完整历史窗读已发布原件，当年年历、当前指数窗和 A/H 名单在线复核。日历、两条基准、发行人关系和当前收据一起提交，失败保留前一版。离线仅重放当前收据同一截止日的原件，核对来源、数据集、网址及内容摘要。原件编号、代码对和日数见 `meta.checkpoint` 的 `public/portfolio_market/current`，历史收据随指数日线运行保留。
+
+若东方财富临时断连，给在线命令加 `--reuse-pairs` 可以整批保留上次已发布的代码对原件，仍刷新日历和两条指数。首次无已发布名单时拒绝。收据的 `pairs_fetched_at` 是本批最早一页原件的取得时间，复用不能视为新核验。个股行情、汇率与派息各有独立刷新入口。新增来源均无需密钥，禁止用理杏仁测试接口或其缓存补数。
+
+### 交易日和基准
+
+- [港交所互联互通年历](https://www.hkex.com.hk/Mutual-Market/Stock-Connect/Reference-Materials/Trading-Hour%2C-Trading-and-Settlement-Calendar?sc_lang=en)分别提供香港、沪深、南向服务安排。按 `market.trading_calendar` 的市场和来源读取。三地市场用 `XSHG/XSHE/XHKG` 和 `hkex`，港股通用 `XHKG` 和 `hkex_southbound`。服务开放只说明当日有南向时段，无法证明个股当时有交易资格、具体通道或实际成交。2016 年初仅沪港通。时段为当地常规计划时间，半日收盘记 12 点，不能用于盘中成交、集合竞价、临时延迟开市或结算推断。
+- 2016–2018 年逐年锁定港交所 PDF 摘要，按上交所 [2016](https://www.sse.com.cn/services/hkexsc/disclo/announ/c/c_20151228_4028866.shtml)、[2017](https://www.sse.com.cn/services/hkexsc/disclo/announ/c/c_20161222_4218752.shtml)、[2018](https://www.sse.com.cn/services/hkexsc/disclo/announ/c/c_20171222_4438523.shtml) 及 [2018 年末](https://www.sse.com.cn/services/hkexsc/disclo/announ/c/c_20181221_4697264.shtml)公告核对南向安排。2019 年起校验 CSV 表头、每个工作日、周几、假期和半日标识。2023 年南向列的 `+` 表示新增交易日。
+- 香港全年安排还须扣除临时全天停市。按港交所公告核定 [2016-08-02](https://www.hkex.com.hk/News/Market-Communications/2016/1608022news?sc_lang=en)、[2016-10-21](https://www.hkex.com.hk/News/Market-Communications/2016/1610212news?sc_lang=en)、[2017-08-23](https://www.hkex.com.hk/News/Market-Communications/2017/1708232news?sc_lang=en)、[2020-10-13](https://www.hkex.com.hk/News/Market-Communications/2020/2010132news?sc_lang=en)、[2021-10-13](https://www.hkex.com.hk/News/Market-Communications/2021/2110132news?sc_lang=en)、[2023-07-17](https://www.hkex.com.hk/News/Market-Communications/2023/2307172news?sc_lang=en)、[2023-09-01](https://www.hkex.com.hk/News/Market-Communications/2023/2309012news?sc_lang=en)、[2023-09-08](https://www.hkex.com.hk/News/Market-Communications/2023/2309083news?sc_lang=en)、[2024-09-06](https://www.hkex.com.hk/News/Market-Communications/2024/2409062news?sc_lang=en)。遇到新冲突先核公告，不按日线有无自动改日历。
+- [腾讯公开行情](https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=hkHSI,day,2025-01-01,2026-12-29,640,)的 `day` 按日期、开、收、高、低解析，逐日核对开市集合。2020-10-13 和 2023-07-17 只有在零活动且四价均为前收时排除占位行。沪深300 复用 `tdx/sh000300` 证券，恒生指数使用 `tencent/hkHSI`。两者行情来源均为 `tencent`，不填股数、成交额和涨跌家数。基准为本币价格指数，单位是点，`close_cny` 留空。对照本币价格变化用两期点数之比，人民币视角还要乘以两期汇率之比。均不含红利再投资，不能直接当作组合总回报基准。
+
+### 同一发行人与两地证券
+
+[东方财富 A/H 行情对照](https://quote.eastmoney.com/center/ggsc.html)按香港代码排序分页，逐页核总量、顺序和双边市场代码。只处理当前港股通样本命中的代码对。按 `f12/f13` 与 `f191/f192` 解析两边已有证券，以 `core.instrument.company_id` 关联到同一个 `core.company`，不猜法定名称。冲突、重码和已发布代码对消失须核实。当前对应关系不证明历史双重上市日期，不能据未配对判定没有其他股类。主库中有对应 A 股不等于已纳入 500 家。组合汇总发行人敞口时合计两笔持仓价值，股数、报价和公司行动仍各自独立。
+
+### 查价结果
+
+`portfolio-prices` 读取两个当前清单和两条基准，按证券及其报价来源查不晚于目标日的最近历史日线。只读库内事实。返回当前持有数据的历史切面，不还原当时已知名单或系统版本。
+
+| 字段或状态 | 用法 |
+|---|---|
+| `market_open`、`southbound_open`、`expected_date` | 交易所开市、南向服务与截至当日最近开市日分别展示。即使港股通关闭，港股仍按港交所日历定价 |
+| `same_day`、`closed_carried` | 开市且有当日行情，或休市且已取得最近开市日行情，才给出可用 `close`。按目标日参考汇率计算每股 `close_cny` |
+| `open_day_missing`、`zero_volume` | 应有日线但未见，或原件成交量为零。保留 `last_close`、`price_date`、相隔天数和同市场同组最近日 `latest_peer_date`。缺少权威停牌证据，不推定停牌，不补可用价。中间缺交易日时周末也不沿用 |
+| `no_history`、`before_listing`、`delisted` | 无历史、主数据有明确上市前或退市日期。无日期证据不推断上市状态 |
+| `calendar_missing`、`calendar_conflict`、`invalid_close` | 无当日日历或无法确定最近开市日、行情晚于最近开市日或收盘价无效。保留行，拒绝定价 |
+| `fx_status`、`fx_date`、`fx_age_days`、`fx_cny` | 人民币为 1，港元优先同日，缺报取最近前值。无前值时港元原价仍可用，人民币折算留空 |
+
+## 5. 验收
 
 | 验收项 | 应得到的结果 |
 |---|---|

@@ -91,6 +91,21 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 
 组合查询按币种优先同日，缺报用最近前值。核对 `day`、`fixing_date`、`age_days` 和 `status`，分别报告 `same_day`、`carried_forward`、`missing`。无前值不补，不把延用计为新观测。固定版本估值汇率仍需同日。
 
+## 组合市场数据
+
+仅明确要求刷新跨市场基础数据时，使用候选库，`TO` 取两地已收盘日期，香港时间 17 点后才用当日。只查询时仅执行末条，`TO` 为目标自然日。命令使用港交所年历、腾讯指数和东方财富代码对，无需密钥，不读取理杏仁或账户。个股行情与外管局中间价分开维护。
+
+```bash
+./alphalake sync-portfolio-market "$ALPHALAKE_DB" --through "$TO" > "$ALPHALAKE_RECEIPTS/market.json"
+./alphalake sync-portfolio-market "$ALPHALAKE_DB" --through "$TO" --offline > "$ALPHALAKE_RECEIPTS/market-replay.json"
+cmp "$ALPHALAKE_RECEIPTS/market.json" "$ALPHALAKE_RECEIPTS/market-replay.json"
+./alphalake portfolio-prices "$ALPHALAKE_DB" --date "$TO"
+```
+
+如东方财富断连且当前任务允许继续使用已发布对照，可显式加 `--reuse-pairs` 重新执行第一条，报告 `pairs_fetched_at` 和名单沿用，不能声称本轮更新了对应关系。
+
+按[组合市场契约](../../../docs/portfolio-market-data-spec.md)核对收据的两条指数、日历跨度及 A/H 配对变化。收据不一致或交易日不符先核原件及交易所公告。按当前两池分别报告应有、可用、缺日、零成交、报价日和汇率日。休市沿用须对应最近开市日，港股通关闭不能代替香港休市。缺日不能自行解释为停牌。指数为价格点位，不计入股票和人民币金额。重开核对后按主库切换约定发布，保持网页与研究范围不变。
+
 ## 分派补证
 
 只在指定补证时运行。按范围执行对应一条，日常沪深行情不触发港股请求。

@@ -7,7 +7,8 @@
 - `tdx/`：主库血缘引用的不可变原始证据；旧版本不覆盖，不参与日常手工缓存管理。
 - `sse/`、`szse/` 保存港股通入选日原名单，`futu/` 保存富途压缩原件。`derived/hk-tracking/` 保留[港股追踪](futu.md)选样凭据和采集收据，重放及增量使用。
 - `damodaran/`：按可识别的原文件名直接落盘，主库不可变证据文件追加12位内容摘要区分版本；无objects或哈希分层，行业名称映射保留在industry_lookup。
-- `eastmoney/`：业绩预告原始JSON按报告期／页码／12位内容摘要平铺，完整哈希记主库，不新增objects树。
+- `eastmoney/`：业绩预告原始JSON按报告期／页码／12位内容摘要平铺，A/H 对照按页码和摘要平铺，完整哈希记主库，不新增objects树。
+- `hkex/` 归档港交所年历，`tencent/` 按指数窗口和摘要平铺日线原件。`derived/portfolio-market/` 只留[组合基础数据](../portfolio-market-data-spec.md)验收收据。
 - `nbs/`、`pbc/`、`mof/`：宏观官方发布及目录原文按数据集／原文件名／12位摘要平铺，完整哈希和版本在主库；不按月份复制目录，不另建宏观库。已有该来源的其他原文保留，见[宏观维护](macro-data.md)。
 - `derived/earnings-guidance/`：同步锁、证券范围、候选、运行收据及验收；候选和回滚库验收后清理。
 - `cninfo/objects/<摘要前2位>/<完整SHA-256>.pdf`：巨潮PDF唯一原文；`cninfo/documents/<官方URL日期>/<公告ID>.PDF`仅为相对软链接，扩展名大小写沿用URL。相邻`.json`保存官方URL、哈希、原文相对路径和原始取得时间。公司、报告期、公告类型由主库目录及研究清单登记，不再按公司或研究批次复制PDF。

@@ -20,7 +20,7 @@ description: 检查 AlphaLake 数据状态，手工刷新 TDX 财务、收盘行
 | 用户需要 | 操作边界 |
 |---|---|
 | 查看状态／数据新鲜度 | 读取主库、发布收据及来源日志，不触网刷新，不重算估值 |
-| 明确查询理杏仁港股或汇率 | 在项目根目录按 `docs/guides/lixinger.md` 使用 `./alphalake lixinger`，凭据由命令读取，勿查看或转述 Token。核对财报原值、公告日与除净日，空数组保留缺项。只读查询不纳入日常同步或发布 |
+| 组合日历、A/H 关联、基准和指定日查价 | 按[组合市场数据](references/daily-sync.md#组合市场数据)用公开来源。理杏仁仅有测试权限，不调用其接口或读取其缓存作依据。仅查价不触发个股采集 |
 | 验证富途 API Key 或港股行情权限 | 在项目根目录运行 `./alphalake futu permissions`，由命令读取凭据，勿展示或索取密钥内容。报告授权状态与行情档位，`./alphalake futu quota` 查可用历史日线额度。见 `docs/guides/futu.md` |
 | 明确刷新港股追踪 | 仅用固定100只，按 `docs/guides/futu.md` 运行 `./alphalake futu sync-hk workspace/alphalake.duckdb YYYY-MM-DD`。香港时间17点前用上一完整交易日。核对 `market.tracking_status` 中 `list_code='southbound_100' AND provider='futu'` 各股最新交易日、三表期间、异常与剩余额度。对账读 `fundamental.report`，分清财年、期间、报表币种与交易币种。一般沪深维护不触发港股，不扩估值池 |
 | 补证公司行动或现金分派 | 先核对既有行动，再按[分派补证](references/daily-sync.md#分派补证)单独刷新明确的名单，区分来源登记日和已核实日期 |

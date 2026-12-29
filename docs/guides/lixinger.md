@@ -1,4 +1,6 @@
-# 理杏仁港股只读查询
+# 理杏仁港股只读测试
+
+本项目只有测试权限。以下命令保留用于显式测试，不用于生产、日常同步、组合数据、核验或缺项回退。组合数据见[公开来源与查价](../portfolio-market-data-spec.md)。
 
 从项目根目录运行 `./alphalake lixinger <接口路径> --params '<JSON对象>'`。路径使用[官方目录](https://www.lixinger.com/api/open-api/url-doc)中 `/api/` 后的部分，支持 `hk/company`、`hk/industry`、`hk/index` 及其子路径，另支持 `macro/currency-exchange-rate`。每次只发一个请求，权限和配额由当前账户决定。
 
