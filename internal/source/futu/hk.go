@@ -115,7 +115,11 @@ type Page struct {
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 func (p Page) File() string {
-	return filepath.Join("futu", "HK."+p.Code+"-"+p.Kind+"-"+p.SHA256[:16]+".json.gz")
+	symbol, length := "HK."+p.Code, 16
+	if p.Kind == "dividends" {
+		symbol, length = p.Code, 12
+	}
+	return filepath.Join("futu", symbol+"-"+p.Kind+"-"+p.SHA256[:length]+".json.gz")
 }
 
 // Read checks an archived page before replay, migration or source export.
@@ -238,6 +242,34 @@ func walk(s Stock, start, end string, read func(kind, path string) ([]byte, erro
 	return nil
 }
 
+func fetchPage(ctx context.Context, root, code, kind, path string) (Page, []byte, error) {
+	raw, err := quote(ctx, http.DefaultTransport, path)
+	if err != nil {
+		return Page{}, nil, err
+	}
+	p := Page{code, kind, digest(raw), digest([]byte(path)), time.Now().UTC(), len(raw)}
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	if _, err = z.Write(raw); err != nil {
+		return Page{}, nil, err
+	}
+	if err = z.Close(); err != nil {
+		return Page{}, nil, err
+	}
+	path = filepath.Join(root, p.File())
+	if _, err = os.Stat(path); err == nil {
+		_, err = p.Read(root)
+		if err != nil {
+			return Page{}, nil, err
+		}
+	} else if !os.IsNotExist(err) {
+		return Page{}, nil, err
+	} else if err = writeFile(path, b.Bytes()); err != nil {
+		return Page{}, nil, err
+	}
+	return p, raw, nil
+}
+
 func fetch(ctx context.Context, root string, s Stock, start, end string, tick <-chan time.Time) ([]Page, error) {
 	var pages []Page
 	err := walk(s, start, end, func(kind, path string) ([]byte, error) {
@@ -248,28 +280,8 @@ func fetch(ctx context.Context, root string, s Stock, start, end string, tick <-
 			case <-tick:
 			}
 		}
-		raw, err := quote(ctx, http.DefaultTransport, path)
+		p, raw, err := fetchPage(ctx, root, s.Code, kind, path)
 		if err != nil {
-			return nil, err
-		}
-		p := Page{s.Code, kind, digest(raw), digest([]byte(path)), time.Now().UTC(), len(raw)}
-		var b bytes.Buffer
-		z := gzip.NewWriter(&b)
-		if _, err = z.Write(raw); err != nil {
-			return nil, err
-		}
-		if err = z.Close(); err != nil {
-			return nil, err
-		}
-		path = filepath.Join(root, p.File())
-		if _, err = os.Stat(path); err == nil {
-			_, err = p.Read(root)
-			if err != nil {
-				return nil, err
-			}
-		} else if !os.IsNotExist(err) {
-			return nil, err
-		} else if err = writeFile(path, b.Bytes()); err != nil {
 			return nil, err
 		}
 		pages = append(pages, p)

@@ -182,6 +182,9 @@ func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock
 			if e := applyFutuActionTerms(ctx, c, root); e != nil {
 				return e
 			}
+			if e := applyDividends(ctx, c, root, "futu", 0, out.Run); e != nil {
+				return e
+			}
 		}
 		if e := c.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(daily_rows),0),coalesce(sum(statements),0),coalesce(sum(actions),0),
  (SELECT count(*) FROM meta.validation_result WHERE ingest_run_id=? AND rule_code='invalid_ohlcv')

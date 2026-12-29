@@ -19,6 +19,10 @@ type CanonicalFundamentalResult struct{ Candidates, Materialized, Inserted, Upda
 // FinancialArchiveRoot uses the caller's explicit workspace or the database's
 // directory for ingestion or explicit source audits. Consumers need only the database.
 func FinancialArchiveRoot(ctx context.Context, db *sql.DB) (string, error) {
+	return archiveRoot(ctx, db)
+}
+
+func archiveRoot(ctx context.Context, db snapshotDB) (string, error) {
 	if root := os.Getenv("ALPHALAKE_WORKSPACE"); root != "" {
 		return filepath.Abs(root)
 	}

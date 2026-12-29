@@ -109,6 +109,11 @@ func ReplaceCorporateActionSnapshotForRun(
 		}
 	}
 
+	if source == "tdx" {
+		if err := applyDividends(ctx, tx, "", source, instrumentID, ingestRunID); err != nil {
+			return fmt.Errorf("refresh dividend terms: %w", err)
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit corporate action snapshot replace: %w", err)
 	}
