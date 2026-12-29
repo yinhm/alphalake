@@ -1,4 +1,4 @@
-// Package futu 只读查询富途 REST 行情权限。
+// Package futu 只读接入富途 REST 行情与财报。
 package futu
 
 import (
@@ -91,27 +91,11 @@ func QuotePermissions(ctx context.Context) (Permissions, error) {
 }
 
 func permissions(ctx context.Context, transport http.RoundTripper) (Permissions, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://webapi.futunn.com/api/v1.0/quote/permissions", nil)
+	raw, err := quote(ctx, transport, "permissions")
 	if err != nil {
 		return Permissions{}, err
 	}
-	if err := signGET(req); err != nil {
-		return Permissions{}, err
-	}
-	client := http.Client{
-		Transport: transport, Timeout: 15 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return Permissions{}, ctx.Err()
-		}
-		return Permissions{}, errors.New("富途请求失败，请检查网络或超时")
-	}
-	defer resp.Body.Close()
 	var result struct {
-		Code *int `json:"ret_code"`
 		Data struct {
 			Permissions
 			Markets []struct {
@@ -123,13 +107,8 @@ func permissions(ctx context.Context, transport http.RoundTripper) (Permissions,
 			} `json:"markets"`
 		} `json:"data"`
 	}
-	const limit = 1 << 20
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || len(raw) > limit || json.Unmarshal(raw, &result) != nil || result.Code == nil {
-		return Permissions{}, fmt.Errorf("富途 HTTP %d，行情权限响应无效", resp.StatusCode)
-	}
-	if resp.StatusCode != http.StatusOK || *result.Code != 0 {
-		return Permissions{}, fmt.Errorf("富途 HTTP %d，ret_code=%d，请检查密钥配对、时钟、权限及限频", resp.StatusCode, *result.Code)
+	if json.Unmarshal(raw, &result) != nil {
+		return Permissions{}, errors.New("富途权限响应无效")
 	}
 	p := result.Data.Permissions
 	if p.OpenAPIGranted == nil {
@@ -151,4 +130,53 @@ func permissions(ctx context.Context, transport http.RoundTripper) (Permissions,
 		}
 	}
 	return Permissions{}, errors.New("富途未返回可识别的港股证券行情权限")
+}
+
+func quote(ctx context.Context, transport http.RoundTripper, route string) ([]byte, error) {
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://webapi.futunn.com/api/v1.0/quote/"+route, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := signGET(req); err != nil {
+			return nil, err
+		}
+		client := http.Client{
+			Transport: transport, Timeout: 15 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, errors.New("富途请求失败，请检查网络或超时")
+		}
+
+		const limit = 8 << 20
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+		resp.Body.Close()
+		var envelope struct {
+			Code *int `json:"ret_code"`
+		}
+		if err != nil || len(raw) > limit || json.Unmarshal(raw, &envelope) != nil || envelope.Code == nil {
+			return nil, fmt.Errorf("富途 HTTP %d，响应无效", resp.StatusCode)
+		}
+		code := *envelope.Code
+		if resp.StatusCode == 200 && code == 0 {
+			return raw, nil
+		}
+		if (code != -11 && resp.StatusCode != 429) || attempt >= 3 {
+			return nil, fmt.Errorf("富途 HTTP %d，ret_code=%d", resp.StatusCode, code)
+		}
+		delay, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+		if delay > 120 {
+			return nil, fmt.Errorf("富途限频，%d 秒后重试", delay)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Duration(max(delay, 2<<attempt)) * time.Second):
+		}
+	}
 }
