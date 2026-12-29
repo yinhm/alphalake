@@ -25,6 +25,7 @@ from .macro import router as macro_router
 from .valuation_results import router as valuation_results_router
 from .stock import router as stock_router
 from .frontend import mount_frontend
+from .portfolios import PrivatePortfolio, router as portfolio_router
 
 app = FastAPI(title="Valuation Engine API", version="0.1.0")
 
@@ -36,7 +37,7 @@ class CalculationRequestLimit:
 
     async def __call__(self, scope, receive, send):
         if (scope['type'] != 'http' or scope['method'] not in ('POST', 'PATCH')
-                or not scope['path'].startswith('/api/valuation')):
+                or not scope['path'].startswith(('/api/valuation', '/api/portfolios'))):
             return await self.app(scope, receive, send)
         body = bytearray()
         while True:
@@ -45,7 +46,7 @@ class CalculationRequestLimit:
                 return
             chunk = message.get('body', b'')
             if len(body) + len(chunk) > 2 * 1024 * 1024:
-                response = JSONResponse(status_code=413, content={'detail': 'Calculation request exceeds the 2 MiB service budget'})
+                response = JSONResponse(status_code=413, content={'detail': 'Request exceeds the 2 MiB service budget'})
                 return await response(scope, receive, send)
             body.extend(chunk)
             if not message.get('more_body', False):
@@ -92,6 +93,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
+app.add_middleware(PrivatePortfolio)
+app.include_router(portfolio_router)
 
 app.include_router(alphalake_router)
 app.include_router(router)

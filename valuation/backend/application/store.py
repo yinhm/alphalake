@@ -8,7 +8,30 @@ from data_sources.paths import workspace_path
 from knowledge.schema import DDL as KB_DDL
 
 APP_ID = 0x414C414B
-VERSION = 1
+VERSION = 2
+PORTFOLIO_DDL = """
+ALTER TABLE account_snapshot ADD COLUMN reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE position ADD COLUMN instrument_id INTEGER;
+ALTER TABLE position ADD COLUMN channel TEXT;
+ALTER TABLE position ADD COLUMN cost TEXT;
+CREATE UNIQUE INDEX portfolio_name ON portfolio(owner_id,name);
+CREATE UNIQUE INDEX account_alias ON account(owner_id,alias);
+CREATE TABLE portfolio_view (
+    owner_id TEXT NOT NULL, portfolio_id TEXT NOT NULL, version INTEGER NOT NULL,
+    pricing_date TEXT NOT NULL, mode TEXT NOT NULL, created_at TEXT NOT NULL,
+    sha256 TEXT NOT NULL, result TEXT NOT NULL,
+    PRIMARY KEY(owner_id,portfolio_id,version),
+    UNIQUE(owner_id,portfolio_id,sha256),
+    FOREIGN KEY(owner_id,portfolio_id) REFERENCES portfolio
+);
+CREATE INDEX portfolio_history ON portfolio_view(owner_id,portfolio_id,mode,pricing_date,version);
+CREATE TABLE portfolio_limit (
+    id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, portfolio_id TEXT NOT NULL,
+    effective_from TEXT NOT NULL, subject TEXT NOT NULL, max_bp INTEGER CHECK(max_bp BETWEEN 0 AND 10000),
+    reason TEXT NOT NULL, report_id TEXT REFERENCES research_report, recorded_at TEXT NOT NULL,
+    FOREIGN KEY(owner_id,portfolio_id) REFERENCES portfolio
+);
+"""
 SCHEMA = f"""
 PRAGMA application_id = {APP_ID};
 PRAGMA user_version = {VERSION};
@@ -87,6 +110,7 @@ CREATE TABLE cash_balance (
     cents INTEGER NOT NULL CHECK(typeof(cents)='integer' AND cents>=0),
     PRIMARY KEY(snapshot_id,currency)
 );
+{PORTFOLIO_DDL}
 """
 
 
