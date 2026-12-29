@@ -52,7 +52,7 @@ func TestCalculateTDXAdjustmentsBuildsSegmentsAndSkipsCleanInputs(t *testing.T) 
 		t.Fatalf("ReplaceCorporateActionSnapshotForRun() error = %v", err)
 	}
 
-	first, err := CalculateTDXAdjustments(ctx, db)
+	first, err := CalculateTDXAdjustmentsWithOptions(ctx, db, AdjustmentOptions{Scope: MarketScope{AllMarket: true}})
 	if err != nil {
 		t.Fatalf("first CalculateTDXAdjustments() error = %v", err)
 	}
@@ -73,7 +73,7 @@ func TestCalculateTDXAdjustmentsBuildsSegmentsAndSkipsCleanInputs(t *testing.T) 
 		t.Fatalf("segments count/qfqAdd/hfqAdd = %d/%.3f/%.3f", count, oldAdd, newHFQAdd)
 	}
 
-	second, err := CalculateTDXAdjustments(ctx, db)
+	second, err := CalculateTDXAdjustmentsWithOptions(ctx, db, AdjustmentOptions{Scope: MarketScope{AllMarket: true}})
 	if err != nil {
 		t.Fatalf("second CalculateTDXAdjustments() error = %v", err)
 	}
@@ -98,7 +98,7 @@ func TestCalculateTDXAdjustmentsBuildsSegmentsAndSkipsCleanInputs(t *testing.T) 
 	if err := duckstore.UpsertDailyBarsForRun(ctx, db, seedRunID, []domain.DailyBar{bars[0]}); err != nil {
 		t.Fatalf("historical UpsertDailyBarsForRun() error = %v", err)
 	}
-	third, err := CalculateTDXAdjustments(ctx, db)
+	third, err := CalculateTDXAdjustmentsWithOptions(ctx, db, AdjustmentOptions{Scope: MarketScope{AllMarket: true}})
 	if err != nil {
 		t.Fatalf("third CalculateTDXAdjustments() error = %v", err)
 	}
@@ -164,7 +164,7 @@ func TestCalculateTDXAdjustmentsContinuesAfterInvalidInstrument(t *testing.T) {
 		t.Fatalf("seed bad action: %v", err)
 	}
 
-	summary, err := CalculateTDXAdjustments(ctx, db)
+	summary, err := CalculateTDXAdjustmentsWithOptions(ctx, db, AdjustmentOptions{Scope: MarketScope{AllMarket: true}})
 	var batchErr *AdjustmentBatchError
 	if !errors.As(err, &batchErr) {
 		t.Fatalf("error = %v, want AdjustmentBatchError", err)

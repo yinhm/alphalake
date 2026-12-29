@@ -51,7 +51,7 @@ func TestHKTracking(t *testing.T) {
 			}
 			if kind == "rehab" {
 				path = "corporate-actions/rehab"
-				data = `"rehabs":[{"ex_div_date":"2026-05-15","action_types":["DIVIDEND"],"desc_sc":"股息","per_cash_div":5.3,"cum_forward_adj_factorA":1,"cum_forward_adj_factorB":-5.3,"cum_backward_adj_factorA":5.4243193,"cum_backward_adj_factorB":128.144087732},{"ex_div_date":"2026-12-30","action_types":["ALLOT"],"desc_sc":null,"per_cash_div":0,"cum_forward_adj_factorA":0,"cum_forward_adj_factorB":0,"cum_backward_adj_factorA":0,"cum_backward_adj_factorB":0}]`
+				data = `"rehabs":[{"ex_div_date":"2026-05-15","action_types":["DIVIDEND","SPECIALDIVIDEND","ALLOT","BONUS_STK","INTOSHARES"],"desc_sc":"股息5.3HKD，特别股息0.0175HKD，10股配1股@14HKD","per_cash_div":5.3,"special_dividend":0.0175,"allot_base":1000000,"allot_ert":100000,"allotment_price":14,"bonus_base":10,"bonus_ert":1,"transfer_base":100,"transfer_ert":20,"cum_forward_adj_factorA":1,"cum_forward_adj_factorB":-5.3,"cum_backward_adj_factorA":5.4243193,"cum_backward_adj_factorB":128.144087732},{"ex_div_date":"2026-12-30","action_types":["ALLOT"],"desc_sc":null,"per_cash_div":0,"cum_forward_adj_factorA":0,"cum_forward_adj_factorB":0,"cum_backward_adj_factorA":0,"cum_backward_adj_factorB":0}]`
 			}
 			raw := []byte(`{"ret_code":0,"data":{` + data + `},"pagination":{"has_more":false}}`)
 			page := futu.Page{Code: "00700", Kind: kind, SHA256: fmt.Sprintf("%x", sha256.Sum256(raw)), RequestSHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("HK.00700/"+path))), Retrieved: time.Now().UTC(), Size: len(raw)}
@@ -75,6 +75,15 @@ func TestHKTracking(t *testing.T) {
 		t.Fatal(a, e)
 	}
 	var ok bool
+	checkTerms := func() {
+		t.Helper()
+		if err := db.QueryRow(`SELECT count(*)=1 AND bool_and(cash_dividend_per_10=53 AND special_dividend_per_10=0.175 AND distribution_currency='HKD'
+            AND rights_price=14 AND rights_per_10=1 AND bonus_or_split_per_10=3 AND scale_factor IS NULL)
+            FROM market.corporate_action`).Scan(&ok); err != nil || !ok {
+			t.Fatal(err, ok)
+		}
+	}
+	checkTerms()
 	if e = db.QueryRow(`SELECT count(*)=3 AND bool_and(report_period=DATE '2025-12-31' AND currency='CNY' AND quote_currency='HKD' AND coalesce(total_operating_revenue,total_assets,operating_cash_flow_cumulative)=12345678910.57) FROM fundamental.report`).Scan(&ok); e != nil || !ok {
 		t.Fatal(ok, e)
 	}
@@ -106,6 +115,31 @@ func TestHKTracking(t *testing.T) {
 	if e = db.QueryRow(`SELECT count(*)=2 AND (SELECT count(*)=1 FROM market.ohlcv_daily) AND (SELECT count(*)=3 FROM fundamental.report) FROM market.quote_evidence`).Scan(&ok); e != nil || !ok {
 		t.Fatal(ok, e)
 	}
+	if _, err := db.Exec(removeActionTerms + `UPDATE meta.schema_version SET version=63;
+        UPDATE market.corporate_action SET rights_price=NULL,rights_per_10=NULL,bonus_or_split_per_10=NULL`); err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(root, batch.Pages["00700"][1].File())
+	original, err := os.ReadFile(page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(page, []byte("damaged"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = UpgradeMarketModel(ctx, db); err == nil {
+		t.Fatal("accepted damaged corporate action evidence")
+	}
+	if v, e := CurrentSchemaVersion(ctx, db); e != nil || v != 63 {
+		t.Fatal(v, e)
+	}
+	if err = os.WriteFile(page, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = UpgradeMarketModel(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	checkTerms()
 	if err := os.WriteFile(filepath.Join(root, batch.Pages["00700"][2].File()), []byte("damaged"), 0600); err != nil {
 		t.Fatal(err)
 	}

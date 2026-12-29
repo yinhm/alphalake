@@ -3,6 +3,7 @@ package duckdb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,29 +12,30 @@ import (
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
-// ListProviderInstruments returns the provider's current open primary
+// ListTDXInstruments returns TDX's current open primary
 // identifiers only. valid_to follows half-open interval semantics, so an
 // identifier with valid_to=today is already inactive today.
-func ListProviderInstruments(ctx context.Context, db *sql.DB, provider string) ([]domain.InstrumentObservation, error) {
+func ListTDXInstruments(ctx context.Context, db *sql.DB, symbols ...string) ([]domain.InstrumentObservation, error) {
 	if db == nil {
 		return nil, errors.New("duckdb is nil")
 	}
-	provider = strings.TrimSpace(provider)
-	if provider == "" {
-		return nil, errors.New("provider is required")
+	selected, err := json.Marshal(symbols)
+	if err != nil {
+		return nil, err
 	}
-
 	rows, err := db.QueryContext(ctx, `
 		SELECT i.instrument_id, i.instrument_type,
 		       i.exchange_mic, i.currency, i.name, i.list_date, i.delist_date,
 		       x.provider, x.identifier_type, x.identifier_value, x.valid_from, x.valid_to
 		FROM core.instrument_identifier x
 		JOIN core.instrument i ON i.instrument_id = x.instrument_id
-		WHERE x.provider = ? AND x.is_primary = true
+		WHERE x.provider = 'tdx' AND x.is_primary = true AND x.identifier_type='symbol'
+          AND (i.exchange_mic IN ('XSHG','XSHE') OR (? AND i.exchange_mic='XBSE'))
+          AND (? OR x.identifier_value IN (SELECT unnest(?::JSON::VARCHAR[])))
 		  AND x.valid_to IS NULL
 		  AND (x.valid_from IS NULL OR x.valid_from <= current_date)
 		ORDER BY i.instrument_id
-	`, provider)
+	`, domain.IncludesBSE(ctx), symbols == nil, string(selected))
 	if err != nil {
 		return nil, fmt.Errorf("query provider instruments: %w", err)
 	}

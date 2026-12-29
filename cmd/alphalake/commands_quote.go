@@ -128,31 +128,47 @@ func runMarketCapitalExport(ctx context.Context, args []string) error {
 
 func runSyncQuoteWindow(ctx context.Context, args []string) error {
 	if len(args) < 1 {
-		return usageError("usage: sync-valuation-quotes <db> --symbols sh600004,... --date YYYY-MM-DD")
+		return usageError("usage: sync-valuation-quotes <db> [--symbols sh600004,...] --date YYYY-MM-DD")
 	}
 	fs := flag.NewFlagSet("sync-valuation-quotes", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	symbols := fs.String("symbols", "", "explicit resolved SH/SZ symbols")
+	var symbols []string
+	fs.Func("symbols", "explicit resolved SH/SZ symbols", func(s string) error {
+		if s == "" {
+			return usageError("empty --symbols")
+		}
+		symbols = append(symbols, strings.Split(s, ",")...)
+		return nil
+	})
 	period := fs.String("date", "", "completed market date; inclusive 14-day lookback")
 	report := fs.String("report", "", "new structured source receipt path")
 	if e := fs.Parse(args[1:]); e != nil {
 		return parseError(e)
 	}
 	end, e := time.Parse("2006-01-02", *period)
-	if e != nil || *symbols == "" || fs.NArg() != 0 {
-		return usageError("valid --date and --symbols required")
+	if e != nil || fs.NArg() != 0 {
+		return usageError("valid --date required")
 	}
 	db, e := duckstore.OpenInitialized(ctx, args[0])
 	if e != nil {
 		return e
 	}
 	defer db.Close()
+	if symbols == nil {
+		members, err := duckstore.CoverageInstruments(ctx, db)
+		if err != nil {
+			return err
+		}
+		for _, m := range members {
+			symbols = append(symbols, m.Identifier.Value)
+		}
+	}
 	source, e := tdx.DialDefault()
 	if e != nil {
 		return e
 	}
 	defer source.Close()
-	result, e := ingest.SyncValuationQuoteWindow(ctx, db, source, strings.Split(*symbols, ","), end)
+	result, e := ingest.SyncValuationQuoteWindow(ctx, db, source, symbols, end)
 	if *report != "" {
 		var status string
 		if writeErr := db.QueryRowContext(ctx, `SELECT status FROM meta.ingest_run WHERE ingest_run_id=?`, result.RunID).Scan(&status); writeErr != nil {
@@ -163,7 +179,7 @@ func runSyncQuoteWindow(ctx context.Context, args []string) error {
 			return errors.Join(e, writeErr)
 		}
 		writeErr = json.NewEncoder(file).Encode(map[string]any{
-			"contract": "alphalake-quote-sync-v1", "date": end.Format("2006-01-02"), "symbols": strings.Split(*symbols, ","), "run_status": status, "result": result,
+			"contract": "alphalake-quote-sync-v1", "date": end.Format("2006-01-02"), "symbols": symbols, "run_status": status, "result": result,
 		})
 		if writeErr = errors.Join(writeErr, file.Sync(), file.Close()); writeErr != nil {
 			return errors.Join(e, writeErr)

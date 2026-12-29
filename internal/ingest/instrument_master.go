@@ -19,9 +19,9 @@ type InstrumentMasterFailure struct {
 }
 
 type InstrumentMasterRefreshResult struct {
-	Observations  []domain.InstrumentObservation
-	InstrumentIDs []int64
-	Failures      []InstrumentMasterFailure
+	Observations []domain.InstrumentObservation
+	unresolved   []MarketFailure
+	Failures     []InstrumentMasterFailure
 }
 
 // refreshInstrumentMaster requires a partitioned provider snapshot; only
@@ -39,13 +39,14 @@ func refreshInstrumentMaster(ctx context.Context, db *sql.DB, ingestRunID int64,
 		return refresh, fmt.Errorf("apply instrument master snapshot: %w", err)
 	}
 	refresh.Observations = make([]domain.InstrumentObservation, 0, len(snapshot.Observations))
-	refresh.InstrumentIDs = make([]int64, 0, len(snapshot.Observations))
 	for i, id := range result.InstrumentIDs {
 		if id <= 0 {
 			continue
 		}
-		refresh.Observations = append(refresh.Observations, snapshot.Observations[i])
-		refresh.InstrumentIDs = append(refresh.InstrumentIDs, id)
+		o := snapshot.Observations[i]
+		o.Instrument.InstrumentID = id
+		o.Identifier.InstrumentID = id
+		refresh.Observations = append(refresh.Observations, o)
 	}
 	if len(refresh.Observations) == 0 {
 		return refresh, fmt.Errorf("instrument master had no successfully applied partitions")
@@ -94,4 +95,73 @@ func SyncTDXInstrumentMaster(ctx context.Context, db *sql.DB, source instrumentS
 		retErr = fmt.Errorf("instrument master incomplete: %d partition failures; first %s: %w", len(result.Failures), result.Failures[0].Partition, result.Failures[0].Err)
 	}
 	return result, retErr
+}
+
+// MarketScope selects the registered coverage by default. Only the explicit
+// all-market operation is allowed to refresh the entire instrument directory.
+type MarketScope struct {
+	AllMarket bool
+	Symbols   []string
+}
+
+func (scope MarketScope) instruments(ctx context.Context, db *sql.DB, run int64, src instrumentSnapshotSource) (InstrumentMasterRefreshResult, error) {
+	var m InstrumentMasterRefreshResult
+	if scope.Symbols == nil {
+		if scope.AllMarket && src != nil {
+			return refreshInstrumentMaster(ctx, db, run, src)
+		}
+		var err error
+		if scope.AllMarket {
+			m.Observations, err = duckstore.ListTDXInstruments(ctx, db)
+		} else {
+			m.Observations, err = duckstore.CoverageInstruments(ctx, db)
+		}
+		return m, err
+	}
+	if scope.AllMarket || len(scope.Symbols) == 0 {
+		return m, fmt.Errorf("invalid explicit TDX selection")
+	}
+	rows, err := duckstore.ListTDXInstruments(ctx, db, scope.Symbols...)
+	if err != nil {
+		return m, err
+	}
+	bySymbol := map[string]domain.InstrumentObservation{}
+	for _, o := range rows {
+		if !equityOrETF(o.Instrument.Type) {
+			continue
+		}
+		if _, dup := bySymbol[o.Identifier.Value]; dup {
+			return m, fmt.Errorf("ambiguous TDX identity %s", o.Identifier.Value)
+		}
+		bySymbol[o.Identifier.Value] = o
+	}
+	seen := map[string]bool{}
+	for _, sym := range scope.Symbols {
+		if seen[sym] {
+			continue
+		}
+		seen[sym] = true
+		o, ok := bySymbol[sym]
+		if !ok {
+			m.unresolved = append(m.unresolved, MarketFailure{sym, fmt.Errorf("TDX symbol not registered or not supported")})
+			continue
+		}
+		m.Observations = append(m.Observations, o)
+	}
+	return m, nil
+}
+
+type MarketFailure struct {
+	Symbol string
+	Err    error
+}
+
+func countMarketEligible(instruments []domain.InstrumentObservation) int {
+	count := 0
+	for _, o := range instruments {
+		if equityOrETF(o.Instrument.Type) {
+			count++
+		}
+	}
+	return count
 }

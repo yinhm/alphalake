@@ -55,12 +55,38 @@ func TestImportCoverageWatchlist(t *testing.T) {
 	if err = ImportCoverageWatchlist(ctx, db); err != nil {
 		t.Fatal(err)
 	}
+	if members, e := CoverageInstruments(ctx, db); e != nil || len(members) != 500 || members[0].Instrument.InstrumentID != 1 || members[499].Identifier.Value != "sz000500" {
+		t.Fatal(e, len(members))
+	}
+	if _, err = db.Exec(`INSERT INTO market.ohlcv_daily(instrument_id,trade_date,source,version_id,history_synced,ingest_run_id)
+        VALUES(1,'2026-12-25','tdx',1,true,1),(1,'2026-12-29','tdx',2,false,2),(2,'2026-12-29','tdx',3,false,2);
+        INSERT INTO market.share_capital(instrument_id,effective_date,source,source_category,source_record_id,total_shares,float_shares)
+        VALUES(1,'2026-12-25','tdx',5,'first',100,70),(1,'2026-12-28','tdx',5,'later',200,90),
+              (2,'2026-12-25','tdx',5,'first',100,50);
+        INSERT INTO market.corporate_action(instrument_id,action_date,action_type,source)
+        VALUES(1,'2026-12-25','distribution','tdx'),(1,'2026-12-28','share_capital_change','tdx');`); err != nil {
+		t.Fatal(err)
+	}
+	var checked bool
+	if err = db.QueryRow(`SELECT countif(instrument_id=1 AND daily_rows=2 AND history_rows=1 AND history_through='2026-12-25'
+        AND last_trade_date='2026-12-29' AND actions=2 AND actions_after_history=1 AND capital_date='2026-12-25'
+        AND total_shares=100 AND float_shares=70)=1
+        AND countif(instrument_id=2 AND history_rows=0 AND actions_after_history IS NULL AND total_shares IS NULL)=1
+        FROM market.tracking_status`).Scan(&checked); err != nil || !checked {
+		t.Fatal(err, checked)
+	}
 	write("scope.json", members[:499])
+	if _, err = CoverageInstruments(ctx, db); err == nil {
+		t.Fatal("used tampered scope for sync")
+	}
 	if err = ImportCoverageWatchlist(ctx, db); err == nil {
 		t.Fatal("tampered scope accepted")
 	}
 	members[0]["instrument_id"] = 500
 	save()
+	if _, e := CoverageInstruments(ctx, db); e == nil {
+		t.Fatal("used crossed identities for sync")
+	}
 	if err = ImportCoverageWatchlist(ctx, db); err == nil {
 		t.Fatal("crossed identity accepted")
 	}

@@ -62,14 +62,14 @@ func usageError(format string, args ...any) error {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "  research doctor | {research|coverage|valuation|delivery} --help")
-	fmt.Fprintln(os.Stderr, "  sync-earnings-guidance <db> --period YYYY-MM-DD --start YYYY-MM-DD --end YYYY-MM-DD --scope-file file [--offline --metadata-only]")
-	fmt.Fprintln(os.Stderr, "  earnings-guidance <db> --period YYYY-MM-DD --scope-file file")
+	fmt.Fprintln(os.Stderr, "  sync-earnings-guidance <db> --period YYYY-MM-DD --start YYYY-MM-DD --end YYYY-MM-DD [--scope-file file] [--offline --metadata-only]")
+	fmt.Fprintln(os.Stderr, "  earnings-guidance <db> --period YYYY-MM-DD [--scope-file file]")
 	fmt.Fprintln(os.Stderr, "  upgrade-earnings-guidance <unpublished-schema57-copy>")
 	fmt.Fprintln(os.Stderr, "usage: alphalake <command> [args] [--include-bse] (default: Shanghai/Shenzhen)")
 	fmt.Fprintln(os.Stderr, "commands:")
 	fmt.Fprintln(os.Stderr, "  futu permissions | quota | sync-hk <db> <YYYY-MM-DD> (港股通固定100只)")
 	fmt.Fprintln(os.Stderr, "  import-coverage-watchlist <db>")
-	fmt.Fprintln(os.Stderr, "  upgrade-market-model <schema61-or-62-source-db> <new-candidate-db>")
+	fmt.Fprintln(os.Stderr, "  upgrade-market-model <schema61-63-source-db> <new-candidate-db>")
 	fmt.Fprintln(os.Stderr, `  lixinger <hk/company|hk/industry|hk/index 及子路径，或 macro/currency-exchange-rate> --params '<JSON>'`)
 	fmt.Fprintln(os.Stderr, `    例: alphalake lixinger hk/company --params '{"stockCodes":["00700"]}' (只读，凭据见 config/lixinger.json)`)
 	fmt.Fprintln(os.Stderr, "  financial-statements <db-path> <code> --period YYYY-MM-DD --as-of RFC3339 [--include-evidence]")
@@ -103,11 +103,11 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  init <db-path>")
 	fmt.Fprintln(os.Stderr, "  upgrade-daily-bars <schema60-source-db> <new-candidate-db>")
 	fmt.Fprintln(os.Stderr, "  sync-daily <db-path> <tdx-symbol>")
-	fmt.Fprintln(os.Stderr, "  sync-valuation-quotes <db-path> --symbols sh600004,... --date YYYY-MM-DD")
+	fmt.Fprintln(os.Stderr, "  sync-valuation-quotes <db-path> [--symbols sh600004,...] --date YYYY-MM-DD (默认 coverage_500)")
 	fmt.Fprintln(os.Stderr, "  sync-instruments <db-path>")
-	fmt.Fprintln(os.Stderr, "  sync-daily-all <db-path> [--symbols sh600519,sz002032,...]")
-	fmt.Fprintln(os.Stderr, "  sync-actions <db-path> [--force]")
-	fmt.Fprintln(os.Stderr, "  calc-adjustments <db-path>")
+	fmt.Fprintln(os.Stderr, "  sync-daily-all <db-path> [--symbols sh600519,... | --all-market] (默认 coverage_500)")
+	fmt.Fprintln(os.Stderr, "  sync-actions <db-path> [--symbols sh600519,... | --all-market] [--force] (默认 coverage_500)")
+	fmt.Fprintln(os.Stderr, "  calc-adjustments <db-path> [--symbols sh600519,... | --all-market] (默认 coverage_500)")
 	fmt.Fprintln(os.Stderr, "  sync-classifications <db-path>")
 	fmt.Fprintln(os.Stderr, "  sync-industries <db-path>")
 	fmt.Fprintln(os.Stderr, "  sync-financial <db-path> [--all | --latest N] [--from YYYY-MM-DD --through YYYY-MM-DD] [--offline] [--report path]")
@@ -219,44 +219,23 @@ func main() {
 			fatal(err)
 		}
 
-	case "sync-daily":
-		if len(os.Args) != 4 {
-			usage()
-			os.Exit(2)
+	case "sync-daily", "sync-daily-all":
+		if len(os.Args) < 3 {
+			fatal(usageError("%s <db> required", os.Args[1]))
 		}
-		db, err := duckstore.OpenInitialized(ctx, os.Args[2])
-		if err != nil {
-			fatal(err)
-		}
-		defer db.Close()
-
-		source, err := tdxsource.DialDefault()
-		if err != nil {
-			fatal(err)
-		}
-		defer source.Close()
-
-		summary, err := ingest.SyncTDXDailyWithSummary(ctx, db, source, os.Args[3])
-		fmt.Printf("TDX daily sync: run=%d symbol=%s written=%d quarantined=%d master_failures=%d\n",
-			summary.RunID, os.Args[3], summary.Written, summary.Quarantined, len(summary.MasterFailures))
-		if err != nil {
-			fatal(err)
-		}
-
-	case "sync-daily-all":
-		if len(os.Args) != 3 && (len(os.Args) != 5 || os.Args[3] != "--symbols") {
-			usage()
-			os.Exit(2)
-		}
-		var symbols []string
-		if len(os.Args) == 5 {
-			symbols = strings.Split(os.Args[4], ",")
-			for _, symbol := range symbols {
-				key, err := tdxsource.NormalizeSymbol(symbol)
-				if err != nil || key.ProviderSymbol != symbol {
-					fatal(fmt.Errorf("invalid TDX symbol %q", symbol))
-				}
+		args := os.Args[3:]
+		if os.Args[1] == "sync-daily" {
+			if len(args) != 1 || strings.Contains(args[0], ",") {
+				fatal(usageError("sync-daily <db> <symbol>"))
 			}
+			if strings.HasPrefix(args[0], "bj") {
+				ctx = domain.WithBSE(ctx)
+			}
+			args = []string{"--symbols", args[0]}
+		}
+		scope, _, err := parseMarketScope(os.Args[1], args)
+		if err != nil {
+			fatal(err)
 		}
 		db, err := duckstore.OpenInitialized(ctx, os.Args[2])
 		if err != nil {
@@ -272,8 +251,8 @@ func main() {
 
 		lastFailures := 0
 		lastQuarantined := 0
-		options := ingest.TDXDailySyncOptions{Symbols: symbols, OnProgress: func(p ingest.TDXDailyProgress) {
-			if p.Processed%100 == 0 || p.Processed == p.Total || p.Failed > lastFailures || p.Quarantined > lastQuarantined {
+		options := ingest.TDXDailySyncOptions{Scope: scope, OnProgress: func(p ingest.TDXDailyProgress) {
+			if p.Processed%25 == 0 || p.Processed == p.Total || p.Failed > lastFailures || p.Quarantined > lastQuarantined {
 				fmt.Printf("TDX daily progress: run=%d %d/%d synced=%d failed=%d quarantined=%d current=%s\n",
 					p.RunID, p.Processed, p.Total, p.Synced, p.Failed, p.Quarantined, p.Symbol)
 			}
@@ -285,21 +264,17 @@ func main() {
 			summary.RunID, summary.Instruments, summary.Attempted, summary.Synced, summary.Skipped,
 			summary.Bars, summary.Quarantined, len(summary.Failures), len(summary.MasterFailures))
 		if syncErr != nil {
-			fatal(syncErr)
+			reportMarketFailures(summary.Failures)
+			fatal(errors.Join(syncErr, db.Close()))
 		}
 
 	case "sync-actions":
-		if len(os.Args) != 3 && len(os.Args) != 4 {
-			usage()
-			os.Exit(2)
+		if len(os.Args) < 3 {
+			fatal(usageError("%s <db> required", os.Args[1]))
 		}
-		force := false
-		if len(os.Args) == 4 {
-			if os.Args[3] != "--force" {
-				usage()
-				os.Exit(2)
-			}
-			force = true
+		scope, force, err := parseMarketScope(os.Args[1], os.Args[3:])
+		if err != nil {
+			fatal(err)
 		}
 		db, err := duckstore.OpenInitialized(ctx, os.Args[2])
 		if err != nil {
@@ -314,10 +289,10 @@ func main() {
 		defer source.Close()
 
 		lastFailures := 0
-		options := ingest.TDXCorporateActionSyncOptions{
+		options := ingest.TDXCorporateActionSyncOptions{Scope: scope,
 			ForceReplace: force,
 			OnProgress: func(p ingest.TDXCorporateActionProgress) {
-				if p.Processed%100 == 0 || p.Processed == p.Total || p.Failed > lastFailures {
+				if p.Processed%25 == 0 || p.Processed == p.Total || p.Failed > lastFailures {
 					fmt.Printf("TDX action progress: run=%d %d/%d synced=%d failed=%d current=%s\n",
 						p.RunID, p.Processed, p.Total, p.Synced, p.Failed, p.Symbol)
 				}
@@ -329,13 +304,17 @@ func main() {
 			summary.RunID, summary.Instruments, summary.Attempted, summary.Synced, summary.Skipped,
 			summary.Actions, summary.ShareCapital, len(summary.Failures), len(summary.MasterFailures), force)
 		if syncErr != nil {
-			fatal(syncErr)
+			reportMarketFailures(summary.Failures)
+			fatal(errors.Join(syncErr, db.Close()))
 		}
 
 	case "calc-adjustments":
-		if len(os.Args) != 3 {
-			usage()
-			os.Exit(2)
+		if len(os.Args) < 3 {
+			fatal(usageError("%s <db> required", os.Args[1]))
+		}
+		scope, _, err := parseMarketScope(os.Args[1], os.Args[3:])
+		if err != nil {
+			fatal(err)
 		}
 		db, err := duckstore.OpenInitialized(ctx, os.Args[2])
 		if err != nil {
@@ -344,8 +323,8 @@ func main() {
 		defer db.Close()
 
 		lastFailures := 0
-		options := ingest.AdjustmentOptions{OnProgress: func(p ingest.AdjustmentProgress) {
-			if p.Processed%100 == 0 || p.Processed == p.Total || p.Failed > lastFailures {
+		options := ingest.AdjustmentOptions{Scope: scope, OnProgress: func(p ingest.AdjustmentProgress) {
+			if p.Processed%25 == 0 || p.Processed == p.Total || p.Failed > lastFailures {
 				fmt.Printf("adjustment progress: run=%d %d/%d calculated=%d failed=%d current=%s\n",
 					p.RunID, p.Processed, p.Total, p.Calculated, p.Failed, p.Symbol)
 			}
@@ -356,7 +335,8 @@ func main() {
 			summary.RunID, summary.Instruments, summary.Attempted, summary.Calculated, summary.Skipped,
 			summary.Segments, len(summary.Failures))
 		if calcErr != nil {
-			fatal(calcErr)
+			reportMarketFailures(summary.Failures)
+			fatal(errors.Join(calcErr, db.Close()))
 		}
 
 	case "sync-classifications":

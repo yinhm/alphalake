@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/yinhm/alphalake/internal/domain"
 	"github.com/yinhm/alphalake/internal/ingest"
 	"github.com/yinhm/alphalake/internal/source/cninfo"
 	"github.com/yinhm/alphalake/internal/source/eastmoney"
@@ -44,8 +45,8 @@ func runEarningsGuidance(ctx context.Context, command string, args []string) err
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || *period == "" || *scopeFile == "" {
-		return usageError("%s <db> --period YYYY-MM-DD --scope-file file [--start YYYY-MM-DD --end YYYY-MM-DD --offline --metadata-only]", command)
+	if fs.NArg() != 0 || *period == "" {
+		return usageError("%s <db> --period YYYY-MM-DD [--scope-file file] [--start YYYY-MM-DD --end YYYY-MM-DD --offline --metadata-only]", command)
 	}
 	lockPath := filepath.Join(*root, "derived", "earnings-guidance", "sync.lock")
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0700); err != nil {
@@ -60,6 +61,15 @@ func runEarningsGuidance(ctx context.Context, command string, args []string) err
 		return fmt.Errorf("guidance workspace already locked: %w", err)
 	}
 	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	sample := true
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "scope-file" {
+			sample = false
+		}
+	})
+	if sample {
+		*scopeFile = filepath.Join(*root, "derived", "earnings-guidance", "scope.json")
+	}
 	raw, err := os.ReadFile(*scopeFile)
 	if err != nil {
 		return err
@@ -73,12 +83,29 @@ func runEarningsGuidance(ctx context.Context, command string, args []string) err
 	if err = decoder.Decode(&scope); err != nil || scope.Source == "" || len(scope.Tickers) == 0 {
 		return fmt.Errorf("nonempty scope source/tickers required: %v", err)
 	}
+	open := duckstore.OpenInitialized
 	if command == "earnings-guidance" {
-		db, err := duckstore.OpenReadOnly(ctx, args[0])
-		if err != nil {
-			return err
+		open = duckstore.OpenReadOnly
+	} else if *start == "" || *end == "" {
+		return usageError("explicit --start and --end required")
+	}
+	db, err := open(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if sample {
+		members, e := duckstore.CoverageInstruments(ctx, db)
+		if e != nil {
+			return e
 		}
-		defer db.Close()
+		scope.Tickers = guidanceSample(scope.Tickers, members)
+		if len(scope.Tickers) == 0 {
+			return fmt.Errorf("empty guidance coverage intersection")
+		}
+		scope.Source = "coverage_500 ∩ " + scope.Source
+	}
+	if command == "earnings-guidance" {
 		version, err := duckstore.CurrentSchemaVersion(ctx, db)
 		if err != nil || version != duckstore.SchemaVersion {
 			return fmt.Errorf("guidance query requires current schema: %d (%v)", version, err)
@@ -105,18 +132,28 @@ func runEarningsGuidance(ctx context.Context, command string, args []string) err
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"contract_version": "earnings-guidance-context-v1", "period": *period, "scope_source": scope.Source, "scope_companies": len(scope.Tickers), "companies": companies, "observations": rows, "is_reported_actual": false, "growth_unit": "percent"})
 	}
-	if *start == "" || *end == "" {
-		return usageError("explicit --start and --end required")
-	}
-	db, err := duckstore.OpenInitialized(ctx, args[0])
-	if err != nil {
-		return err
-	}
-	defer db.Close()
 	ci, err := cninfo.NewDefaultClient()
 	if err != nil {
 		return err
 	}
 	result, err := ingest.SyncEarningsGuidance(ctx, db, *root, eastmoney.NewClient(), ci, ingest.GuidanceOptions{Period: *period, Start: *start, End: *end, Scope: scope.Tickers, Offline: *offline, MetadataOnly: *metadataOnly})
 	return errors.Join(err, json.NewEncoder(os.Stdout).Encode(result))
+}
+
+func guidanceSample(eligible []string, members []domain.InstrumentObservation) []string {
+	wanted := map[string]bool{}
+	for _, m := range members {
+		prefix := "SHSE:"
+		if m.Instrument.ExchangeMIC == "XSHE" {
+			prefix = "SZSE:"
+		}
+		wanted[prefix+m.Identifier.Value[2:]] = true
+	}
+	var selected []string
+	for _, ticker := range eligible {
+		if wanted[ticker] {
+			selected = append(selected, ticker)
+		}
+	}
+	return selected
 }

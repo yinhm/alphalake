@@ -11,14 +11,17 @@ import (
 )
 
 type fakeIncrementalTDXSource struct {
-	observations []domain.InstrumentObservation
-	full         map[string][]domain.DailyBar
-	incremental  map[string][]domain.DailyBar
-	fullCalls    map[string]int
-	sinceCalls   map[string]time.Time
+	snapshotCalls          int
+	windowStart, windowEnd time.Time
+	observations           []domain.InstrumentObservation
+	full                   map[string][]domain.DailyBar
+	incremental            map[string][]domain.DailyBar
+	fullCalls              map[string]int
+	sinceCalls             map[string]time.Time
 }
 
 func (f *fakeIncrementalTDXSource) InstrumentSnapshot(context.Context) (domain.InstrumentMasterSnapshot, error) {
+	f.snapshotCalls++
 	return testMasterSnapshot(time.Date(2026, 9, 3, 0, 0, 0, 0, time.UTC), true, f.observations), nil
 }
 
@@ -36,6 +39,11 @@ func (f *fakeIncrementalTDXSource) StockDailyBarsSince(_ context.Context, instru
 	}
 	f.sinceCalls[symbol] = since
 	return barsWithInstrumentID(f.incremental[symbol], instrumentID), nil
+}
+
+func (f *fakeIncrementalTDXSource) StockDailyBarsWindow(ctx context.Context, id int64, symbol string, start, end time.Time) ([]domain.DailyBar, error) {
+	f.windowStart, f.windowEnd = start, end
+	return f.StockDailyBars(ctx, id, symbol)
 }
 
 func barsWithInstrumentID(in []domain.DailyBar, instrumentID int64) []domain.DailyBar {
@@ -100,7 +108,7 @@ func TestSyncAllTDXDailyUsesPerInstrumentBoundary(t *testing.T) {
 		},
 	}
 
-	summary, err := SyncAllTDXDaily(ctx, db, source)
+	summary, err := SyncAllTDXDailyWithOptions(ctx, db, source, TDXDailySyncOptions{Scope: MarketScope{AllMarket: true}})
 	if err != nil {
 		t.Fatalf("SyncAllTDXDaily() error = %v", err)
 	}
@@ -146,7 +154,7 @@ func TestSyncAllTDXDailyQuarantinesBadRowAndRetriesUntilCorrected(t *testing.T) 
 		},
 	}
 
-	first, err := SyncAllTDXDaily(ctx, db, source)
+	first, err := SyncAllTDXDailyWithOptions(ctx, db, source, TDXDailySyncOptions{Scope: MarketScope{AllMarket: true}})
 	if err != nil {
 		t.Fatalf("first sync error = %v; row validation should not fail the symbol batch", err)
 	}
@@ -184,7 +192,7 @@ func TestSyncAllTDXDailyQuarantinesBadRowAndRetriesUntilCorrected(t *testing.T) 
 		"sh600001": {validBar(day1, 10), validBar(day2, 11)},
 		"sh600002": {validBar(day2, 20)},
 	}
-	second, err := SyncAllTDXDaily(ctx, db, source)
+	second, err := SyncAllTDXDailyWithOptions(ctx, db, source, TDXDailySyncOptions{Scope: MarketScope{AllMarket: true}})
 	if err != nil {
 		t.Fatalf("second sync error = %v", err)
 	}
@@ -216,7 +224,18 @@ func TestDailyBatchSelectedSymbolsPreservesMissingRequests(t *testing.T) {
 		observation(domain.InstrumentEquity, "XSHG", "贵州茅台", "sh600519"),
 		observation(domain.InstrumentEquity, "XSHE", "苏泊尔", "sz002032"),
 	}, full: map[string][]domain.DailyBar{"sz002032": {validBar(time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), 45)}}}
-	summary, err := SyncAllTDXDailyWithOptions(ctx, db, source, TDXDailySyncOptions{Symbols: []string{"sz002032", "sz002032", "sz999999"}})
+	if _, err = duckstore.UpsertInstruments(ctx, db, source.observations); err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []MarketScope{{}, {Symbols: []string{}}, {AllMarket: true, Symbols: []string{"sz002032"}}} {
+		if _, e := SyncAllTDXDailyWithOptions(ctx, db, source, TDXDailySyncOptions{Scope: scope}); e == nil {
+			t.Fatalf("accepted empty/invalid scope %+v", scope)
+		}
+	}
+	summary, err := SyncAllTDXDailyWithOptions(ctx, db, source, TDXDailySyncOptions{Scope: MarketScope{Symbols: []string{"sz002032", "sz002032", "sz999999"}}})
+	if source.snapshotCalls != 0 || !source.windowEnd.Equal(domain.CompletedMarketDate(time.Now())) || !source.windowStart.Equal(source.windowEnd.AddDate(-10, 0, 0)) {
+		t.Fatalf("unexpected refresh/window: %+v", source)
+	}
 	if err == nil || summary.Attempted != 1 || summary.Synced != 1 || len(summary.Failures) != 1 || summary.Failures[0].Symbol != "sz999999" {
 		t.Fatalf("summary=%+v err=%v", summary, err)
 	}

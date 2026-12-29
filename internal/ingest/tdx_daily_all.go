@@ -16,13 +16,10 @@ const tdxDailyDataset = "daily_ohlcv"
 // TDXIncrementalDailySource extends the initial source boundary with an
 // inclusive incremental fetch used by all-market synchronization.
 type TDXIncrementalDailySource interface {
-	TDXDailySource
+	instrumentSnapshotSource
+	QuoteWindowSource
+	StockDailyBars(context.Context, int64, string) ([]domain.DailyBar, error)
 	StockDailyBarsSince(context.Context, int64, string, time.Time) ([]domain.DailyBar, error)
-}
-
-type TDXDailySyncFailure struct {
-	Symbol string
-	Err    error
 }
 
 type TDXDailySyncSummary struct {
@@ -33,7 +30,7 @@ type TDXDailySyncSummary struct {
 	Skipped        int
 	Bars           int
 	Quarantined    int
-	Failures       []TDXDailySyncFailure
+	Failures       []MarketFailure
 	MasterFailures []InstrumentMasterFailure
 }
 
@@ -48,12 +45,12 @@ type TDXDailyProgress struct {
 }
 
 type TDXDailySyncOptions struct {
+	Scope      MarketScope
 	OnProgress func(TDXDailyProgress)
-	Symbols    []string
 }
 
 type TDXDailyBatchError struct {
-	Failures []TDXDailySyncFailure
+	Failures []MarketFailure
 }
 
 func (e *TDXDailyBatchError) Error() string {
@@ -64,11 +61,7 @@ func (e *TDXDailyBatchError) Error() string {
 	return fmt.Sprintf("%d TDX instruments failed; first %s: %v", len(e.Failures), first.Symbol, first.Err)
 }
 
-func SyncAllTDXDaily(ctx context.Context, db *sql.DB, source TDXIncrementalDailySource) (TDXDailySyncSummary, error) {
-	return SyncAllTDXDailyWithOptions(ctx, db, source, TDXDailySyncOptions{})
-}
-
-// SyncAllTDXDailyWithOptions refreshes the TDX instrument master, then
+// SyncAllTDXDailyWithOptions uses the selected TDX instruments and
 // synchronizes canonical daily history for equities and ETFs. Structural bad
 // rows are quarantined individually: valid rows still advance, while the
 // earliest quarantined calendar day is retained as a durable retry checkpoint.
@@ -89,35 +82,18 @@ func SyncAllTDXDailyWithOptions(ctx context.Context, db *sql.DB, source TDXIncre
 		finalizeTrackedRun(ctx, db, runID, ingestRunStatus(summary, retErr), &retErr)
 	}()
 
-	master, err := refreshInstrumentMaster(ctx, db, runID, source)
+	master, err := options.Scope.instruments(ctx, db, runID, source)
 	if err != nil {
-		return summary, fmt.Errorf("refresh TDX instrument master: %w", err)
+		return summary, fmt.Errorf("resolve TDX scope: %w", err)
 	}
 	observations := master.Observations
-	instrumentIDs := master.InstrumentIDs
-	summary.MasterFailures = master.Failures
-	summary.Instruments = len(observations)
-	eligibleTotal := countDailyEligible(observations)
-	selected := make(map[string]bool, len(options.Symbols))
-	for _, symbol := range options.Symbols {
-		selected[symbol] = false
-	}
-	if len(selected) > 0 {
-		eligibleTotal = 0
-		for _, observation := range observations {
-			if _, ok := selected[observation.Identifier.Value]; ok && equityOrETF(observation.Instrument.Type) {
-				selected[observation.Identifier.Value] = true
-				eligibleTotal++
-			}
-		}
-		for symbol, found := range selected {
-			if !found {
-				summary.Failures = append(summary.Failures, TDXDailySyncFailure{Symbol: symbol, Err: fmt.Errorf("requested symbol not found in eligible instrument master")})
-			}
-		}
-	}
 
-	for i, observation := range observations {
+	summary.MasterFailures = master.Failures
+	summary.Failures = master.unresolved
+	summary.Instruments = len(master.unresolved) + len(observations)
+	eligibleTotal := countMarketEligible(observations)
+	end := domain.CompletedMarketDate(time.Now())
+	for _, observation := range observations {
 		if err := ctx.Err(); err != nil {
 			return summary, err
 		}
@@ -125,36 +101,40 @@ func SyncAllTDXDailyWithOptions(ctx context.Context, db *sql.DB, source TDXIncre
 			summary.Skipped++
 			continue
 		}
-		if len(selected) > 0 && !selected[observation.Identifier.Value] {
-			summary.Skipped++
-			continue
-		}
-
 		summary.Attempted++
 		symbol := observation.Identifier.Value
-		instrumentID := instrumentIDs[i]
+		instrumentID := observation.Instrument.InstrumentID
 		boundary, hasBoundary, err := dailyFetchBoundary(ctx, db, observation.Identifier.Provider, instrumentID)
 		if err != nil {
-			summary.Failures = append(summary.Failures, TDXDailySyncFailure{Symbol: symbol, Err: err})
+			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 			reportTDXDailyProgress(options, summary, eligibleTotal, symbol)
 			continue
 		}
 
 		var bars []domain.DailyBar
-		if hasBoundary {
+		if !options.Scope.AllMarket {
+			start := end.AddDate(-10, 0, 0)
+			if hasBoundary {
+				start = boundary
+			}
+			bars, err = source.StockDailyBarsWindow(ctx, instrumentID, symbol, start, end)
+			if err == nil && len(bars) == 0 {
+				err = fmt.Errorf("empty historical window %s", symbol)
+			}
+		} else if hasBoundary {
 			bars, err = source.StockDailyBarsSince(ctx, instrumentID, symbol, boundary)
 		} else {
 			bars, err = source.StockDailyBars(ctx, instrumentID, symbol)
 		}
 		if err != nil {
-			summary.Failures = append(summary.Failures, TDXDailySyncFailure{Symbol: symbol, Err: err})
+			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 			reportTDXDailyProgress(options, summary, eligibleTotal, symbol)
 			continue
 		}
 
 		applied, err := applyDailyRows(ctx, db, runID, observation.Identifier.Provider, instrumentID, bars)
 		if err != nil {
-			summary.Failures = append(summary.Failures, TDXDailySyncFailure{Symbol: symbol, Err: err})
+			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 			reportTDXDailyProgress(options, summary, eligibleTotal, symbol)
 			continue
 		}
@@ -178,16 +158,6 @@ func reportTDXDailyProgress(options TDXDailySyncOptions, summary TDXDailySyncSum
 		RunID: summary.RunID, Processed: summary.Attempted, Total: total,
 		Synced: summary.Synced, Failed: len(summary.Failures) + len(summary.MasterFailures), Quarantined: summary.Quarantined, Symbol: symbol,
 	})
-}
-
-func countDailyEligible(observations []domain.InstrumentObservation) int {
-	count := 0
-	for _, observation := range observations {
-		if equityOrETF(observation.Instrument.Type) {
-			count++
-		}
-	}
-	return count
 }
 
 func ingestRunStatus(summary TDXDailySyncSummary, runErr error) string {

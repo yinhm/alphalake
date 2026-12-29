@@ -8,7 +8,10 @@ import (
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
-const removeMarketModel = `DROP VIEW market.tracking_status; DROP VIEW classification.watchlist; DROP VIEW fundamental.report;
+const removeActionTerms = `ALTER TABLE market.corporate_action DROP COLUMN special_dividend_per_10;
+ALTER TABLE market.corporate_action DROP COLUMN distribution_currency;`
+
+const removeMarketModel = removeActionTerms + `DROP VIEW market.tracking_status; DROP VIEW classification.watchlist; DROP VIEW fundamental.report;
 DROP TABLE fundamental.report_context;
 UPDATE fundamental.field SET unit=replace(unit,'report_currency','CNY') WHERE unit LIKE 'report_currency%'; DELETE FROM fundamental.provider_field WHERE source='futu';
 ALTER TABLE market.corporate_action DROP COLUMN source_action_types;

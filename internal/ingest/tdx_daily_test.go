@@ -31,6 +31,13 @@ func (f *fakeTDXDailySource) StockDailyBarsSince(_ context.Context, instrumentID
 	return barsWithInstrumentID(f.since, instrumentID), nil
 }
 
+func (f *fakeTDXDailySource) StockDailyBarsWindow(ctx context.Context, id int64, symbol string, start, end time.Time) ([]domain.DailyBar, error) {
+	if f.since == nil {
+		return f.StockDailyBars(ctx, id, symbol)
+	}
+	return f.StockDailyBarsSince(ctx, id, symbol, start)
+}
+
 func TestSyncTDXDailyPersistsLineageAndThenUsesIncrementalBoundary(t *testing.T) {
 	ctx := context.Background()
 	db, err := duckstore.OpenInitialized(ctx, filepath.Join(t.TempDir(), "alphalake.duckdb"))
@@ -52,11 +59,15 @@ func TestSyncTDXDailyPersistsLineageAndThenUsesIncrementalBoundary(t *testing.T)
 		}},
 	}
 
-	first, err := SyncTDXDailyWithSummary(ctx, db, source, "sh600519")
-	if err != nil {
-		t.Fatalf("first SyncTDXDailyWithSummary() error = %v", err)
+	if _, err = duckstore.UpsertInstruments(ctx, db, source.observations); err != nil {
+		t.Fatal(err)
 	}
-	if first.RunID <= 0 || first.Written != 1 || first.Quarantined != 0 {
+	opts := TDXDailySyncOptions{Scope: MarketScope{Symbols: []string{"sh600519"}}}
+	first, err := SyncAllTDXDailyWithOptions(ctx, db, source, opts)
+	if err != nil {
+		t.Fatalf("first single daily sync error = %v", err)
+	}
+	if first.RunID <= 0 || first.Bars != 1 || first.Quarantined != 0 {
 		t.Fatalf("first summary = %#v", first)
 	}
 
@@ -77,11 +88,11 @@ func TestSyncTDXDailyPersistsLineageAndThenUsesIncrementalBoundary(t *testing.T)
 		{TradeDate: day1, Open: 1501, High: 1521, Low: 1491, Close: 1511, Volume: 123, Amount: 1, Source: "tdx"},
 		{TradeDate: day2, Open: 1510, High: 1530, Low: 1500, Close: 1520, Volume: 456, Amount: 2, Source: "tdx"},
 	}
-	second, err := SyncTDXDailyWithSummary(ctx, db, source, "sh600519")
+	second, err := SyncAllTDXDailyWithOptions(ctx, db, source, opts)
 	if err != nil {
-		t.Fatalf("second SyncTDXDailyWithSummary() error = %v", err)
+		t.Fatalf("second single daily sync error = %v", err)
 	}
-	if second.Written != 2 || len(source.sinceCalls) != 1 || !source.sinceCalls[0].Equal(day1) {
+	if second.Bars != 2 || len(source.sinceCalls) != 1 || !source.sinceCalls[0].Equal(day1) {
 		t.Fatalf("second summary/calls = %#v / %#v", second, source.sinceCalls)
 	}
 
@@ -107,9 +118,12 @@ func TestSyncTDXDailyRejectsUnsupportedInstrumentType(t *testing.T) {
 		Identifier: domain.Identifier{Provider: "tdx", Type: "symbol", Value: "sh000001"},
 	}}}
 
-	_, err = SyncTDXDailyWithSummary(ctx, db, source, "sh000001")
+	if _, err = duckstore.UpsertInstruments(ctx, db, source.observations); err != nil {
+		t.Fatal(err)
+	}
+	_, err = SyncAllTDXDailyWithOptions(ctx, db, source, TDXDailySyncOptions{Scope: MarketScope{Symbols: []string{"sh000001"}}})
 	if err == nil || !strings.Contains(err.Error(), "not supported") {
-		t.Fatalf("SyncTDXDailyWithSummary() error = %v, want unsupported type error", err)
+		t.Fatalf("single daily sync error = %v, want unsupported type error", err)
 	}
 
 	var count int

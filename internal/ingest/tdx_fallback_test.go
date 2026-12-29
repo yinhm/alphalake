@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"github.com/yinhm/alphalake/internal/domain"
 	source "github.com/yinhm/alphalake/internal/source/tdx"
 	store "github.com/yinhm/alphalake/internal/store/duckdb"
 	"net"
@@ -36,7 +37,10 @@ func TestTDXExhaustedNodesPersistFailure(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	summary, e := SyncTDXDailyWithSummary(ctx, db, c, "sh600519")
+	if _, e = store.UpsertInstruments(ctx, db, []domain.InstrumentObservation{observation(domain.InstrumentEquity, "XSHG", "茅台", "sh600519")}); e != nil {
+		t.Fatal(e)
+	}
+	summary, e := SyncAllTDXDailyWithOptions(ctx, db, c, TDXDailySyncOptions{Scope: MarketScope{Symbols: []string{"sh600519"}}})
 	if e == nil {
 		t.Fatal("exhausted connections succeeded")
 	}

@@ -21,8 +21,8 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if v != 61 && v != 62 {
-		return fmt.Errorf("market upgrade requires schema61/62, got %d", v)
+	if v < 61 || v > 63 {
+		return fmt.Errorf("market upgrade requires schema61/62/63, got %d", v)
 	}
 	root, err := FinancialArchiveRoot(ctx, db)
 	if err != nil {
@@ -33,23 +33,34 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, fieldUnitsSQL+crossMarketSQL); err != nil {
-		return err
-	}
-	if v == 62 {
-		if err = migrateTracking(ctx, tx, root); err != nil {
+	if v < 63 {
+		if _, err = tx.ExecContext(ctx, fieldUnitsSQL+crossMarketSQL); err != nil {
+			return err
+		}
+		if v == 62 {
+			if err = migrateTracking(ctx, tx, root); err != nil {
+				return err
+			}
+		}
+		fields, err := loadSnapshotFields(ctx, tx)
+		if err != nil {
+			return err
+		}
+		queries, err := snapshotObservationQueries(fields)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, queries+financialQueriesSQL); err != nil {
 			return err
 		}
 	}
-	fields, err := loadSnapshotFields(ctx, tx)
-	if err != nil {
+	if _, err = tx.ExecContext(ctx, actionTermsSQL); err != nil {
 		return err
 	}
-	queries, err := snapshotObservationQueries(fields)
-	if err != nil {
+	if err = applyFutuActionTerms(ctx, tx, root); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, queries+financialQueriesSQL+`INSERT INTO meta.schema_version(version,description) VALUES (63,'Shared market, fiscal report and watchlist model')`); err != nil {
+	if _, err = tx.ExecContext(ctx, trackingStatusSQL+`INSERT INTO meta.schema_version(version,description) VALUES(64,'Shared corporate action terms and distribution currency')`); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -88,8 +99,30 @@ func migrateTracking(ctx context.Context, tx *sql.Tx, root string) error {
 		return err
 	}
 	// Re-read original pages before removing the legacy inline items. Compare every value and ordinal.
-	rows, err := tx.QueryContext(ctx, `SELECT h.instrument_id,h.code,s.statement_type,s.artifact_id,a.sha256,a.content_length,a.local_path,min(s.ingest_run_id)
- FROM fundamental.futu_statement s JOIN core.hk_tracking h USING(instrument_id) JOIN meta.artifact a USING(artifact_id) GROUP BY ALL`)
+	if err = stageFutuArchives(ctx, tx, root, `SELECT h.instrument_id,h.code,s.statement_type,s.artifact_id,a.sha256,a.content_length,a.local_path,min(s.ingest_run_id)
+ FROM fundamental.futu_statement s JOIN core.hk_tracking h USING(instrument_id) JOIN meta.artifact a USING(artifact_id) GROUP BY ALL`, stageReportsSQL); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM hk_reports r WHERE NOT EXISTS (SELECT 1 FROM fundamental.futu_statement s WHERE r.artifact_id=s.artifact_id AND r.report_index=s.report_index);
+ UPDATE hk_reports r SET ingest_run_id=s.ingest_run_id FROM fundamental.futu_statement s WHERE s.artifact_id=r.artifact_id AND s.report_index=r.report_index AND s.ingest_run_id<>r.ingest_run_id;
+ INSERT INTO hk_actions FROM market.futu_rehab;`); err != nil {
+		return err
+	}
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT * FROM fundamental.futu_statement EXCEPT SELECT * FROM hk_reports)`).Scan(&bad); err != nil {
+		return err
+	}
+	if bad {
+		return fmt.Errorf("schema62 statement differs from its archived page")
+	}
+	_, err = tx.ExecContext(ctx, futuPublishSQL+`DROP VIEW market.hk_tracking_status; DROP TABLE market.futu_rehab; DROP TABLE fundamental.futu_statement; DROP TABLE core.hk_tracking;`)
+	return err
+}
+
+const actionTermsSQL = `ALTER TABLE market.corporate_action ADD COLUMN special_dividend_per_10 DECIMAL(30,10);
+ALTER TABLE market.corporate_action ADD COLUMN distribution_currency VARCHAR;`
+
+func stageFutuArchives(ctx context.Context, tx snapshotDB, root, query, stage string) error {
+	rows, err := tx.QueryContext(ctx, query)
 	if err != nil {
 		return err
 	}
@@ -124,21 +157,67 @@ func migrateTracking(ctx context.Context, tx *sql.Tx, root string) error {
 		if e != nil {
 			return e
 		}
-		if _, e = tx.ExecContext(ctx, stageReportsSQL, p.id, p.page.Kind, p.artifact, p.run, payload, "9999-12-31"); e != nil {
+		args := []any{p.id, p.page.Kind, p.artifact, p.run, payload, "9999-12-31"}
+		if p.page.Kind == "rehab" {
+			args = []any{p.id, p.artifact, payload, p.artifact}
+		}
+		if _, e = tx.ExecContext(ctx, stage, args...); e != nil {
 			return e
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM hk_reports r WHERE NOT EXISTS (SELECT 1 FROM fundamental.futu_statement s WHERE r.artifact_id=s.artifact_id AND r.report_index=s.report_index);
- UPDATE hk_reports r SET ingest_run_id=s.ingest_run_id FROM fundamental.futu_statement s WHERE s.artifact_id=r.artifact_id AND s.report_index=r.report_index AND s.ingest_run_id<>r.ingest_run_id;
- INSERT INTO hk_actions FROM market.futu_rehab;`); err != nil {
+
+	return nil
+}
+
+// Live replacement and upgrades resolve the same hash-checked source rows.
+func applyFutuActionTerms(ctx context.Context, tx snapshotDB, root string) error {
+	if _, err := tx.ExecContext(ctx, `CREATE TEMP TABLE _terms(
+        instrument_id BIGINT,artifact_id BIGINT,day DATE,kinds VARCHAR[],details VARCHAR,
+        ordinary DECIMAL(30,12),special DECIMAL(30,12),price DECIMAL(30,12),
+        bonus DOUBLE,rights DOUBLE,scale DOUBLE,PRIMARY KEY(instrument_id,artifact_id,day));
+        CREATE TEMP MACRO _shares(active,base,entitlement) AS CASE
+            WHEN active AND base>0 AND entitlement>0 THEN entitlement/base
+            WHEN active OR coalesce(base,0)<>0 OR coalesce(entitlement,0)<>0 THEN error('invalid share entitlement') END;`); err != nil {
 		return err
 	}
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT * FROM fundamental.futu_statement EXCEPT SELECT * FROM hk_reports)`).Scan(&bad); err != nil {
+	err := stageFutuArchives(ctx, tx, root, `
+        SELECT c.instrument_id,substr(d.identifier_value,4),a.dataset,c.artifact_id,a.sha256,a.content_length,a.local_path,min(c.ingest_run_id)
+        FROM market.corporate_action c JOIN meta.artifact a USING(artifact_id)
+        JOIN core.instrument_identifier d ON d.instrument_id=c.instrument_id AND d.provider='futu' AND d.identifier_type='symbol'
+            AND d.is_primary AND d.valid_to IS NULL AND starts_with(a.source_locator,d.identifier_value||'/rehab/')
+        WHERE c.source='futu' AND a.source='futu' AND a.dataset='rehab' GROUP BY ALL`, `
+        INSERT INTO _terms
+        SELECT ?,?,ex_div_date,action_types,desc_sc,per_cash_div,special_dividend,allotment_price,
+            nullif(coalesce(_shares('BONUS_STK' IN action_types,bonus_base,bonus_ert),0)
+                   +coalesce(_shares('INTOSHARES' IN action_types,transfer_base,transfer_ert),0),0)*10,
+            _shares('ALLOT' IN action_types,allot_base,allot_ert)*10,
+            coalesce(_shares('SPLIT' IN action_types,split_base,split_ert),_shares('JOIN' IN action_types,join_base,join_ert))
+        FROM (SELECT unnest(from_json_strict(?, '[{"ex_div_date":"DATE","action_types":["VARCHAR"],"desc_sc":"VARCHAR",
+            "per_cash_div":"DECIMAL(30,12)","special_dividend":"DECIMAL(30,12)","allotment_price":"DECIMAL(30,12)",
+            "bonus_base":"BIGINT","bonus_ert":"BIGINT","transfer_base":"BIGINT","transfer_ert":"BIGINT",
+            "allot_base":"BIGINT","allot_ert":"BIGINT","split_base":"BIGINT","split_ert":"BIGINT","join_base":"BIGINT","join_ert":"BIGINT"}]'),recursive:=true))
+        WHERE ex_div_date IN (SELECT action_date FROM market.corporate_action WHERE source='futu' AND artifact_id=?)`)
+	if err != nil {
 		return err
 	}
-	if bad {
-		return fmt.Errorf("schema62 statement differs from its archived page")
-	}
-	_, err = tx.ExecContext(ctx, futuPublishSQL+`DROP VIEW market.hk_tracking_status; DROP TABLE market.futu_rehab; DROP TABLE fundamental.futu_statement; DROP TABLE core.hk_tracking;`)
+	_, err = tx.ExecContext(ctx, `
+        SELECT CASE WHEN EXISTS(
+          SELECT 1 FROM market.corporate_action c LEFT JOIN _terms t
+            ON c.instrument_id=t.instrument_id AND c.artifact_id=t.artifact_id AND c.action_date=t.day
+          WHERE c.source='futu' AND (t.day IS NULL
+              OR row(c.source_action_types,c.description,c.cash_dividend_per_10) IS DISTINCT FROM row(t.kinds,t.details,t.ordinary*10)
+              OR ('DIVIDEND' IN kinds)<>(coalesce(ordinary,0)>0) OR ordinary<0
+              OR ('SPECIALDIVIDEND' IN kinds)<>(coalesce(special,0)>0) OR special<0 OR special*10<>round(special*10,10)
+              OR ('ALLOT' IN kinds)<>(coalesce(price,0)>0) OR price<0 OR price<>round(price,10)
+              OR ('SPLIT' IN kinds AND 'JOIN' IN kinds))
+        ) THEN error('invalid or unmatched corporate action terms') END;
+        UPDATE market.corporate_action c SET
+            special_dividend_per_10=CASE WHEN 'SPECIALDIVIDEND' IN kinds THEN special*10 END,
+            distribution_currency=CASE WHEN kinds && ['DIVIDEND','SPECIALDIVIDEND','ALLOT']
+                AND list_distinct(regexp_extract_all(details,'[A-Z]{3}'))=['HKD'] THEN 'HKD' END,
+            rights_price=CASE WHEN 'ALLOT' IN kinds THEN price END,rights_per_10=rights,
+            bonus_or_split_per_10=bonus,scale_factor=scale
+        FROM _terms t WHERE c.source='futu' AND c.instrument_id=t.instrument_id AND c.artifact_id=t.artifact_id AND c.action_date=t.day;
+        DROP TABLE _terms; DROP MACRO _shares;`)
 	return err
 }

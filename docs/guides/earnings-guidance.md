@@ -4,7 +4,7 @@
 
 ## 范围与运行
 
-范围文件使用原生ticker，明确已有分类依据，只纳入沪深非金融公司：
+同步和查询默认在锁内取沪深正式池与工作区 `derived/earnings-guidance/scope.json` 的交集。缺失或空交集报错。显式 `--scope-file` 才改用指定范围。范围文件使用原生ticker，明确已有分类依据，只纳入沪深非金融公司：
 
 ```json
 {"source":"既有完整发布的分类验收收据","tickers":["SZSE:300054","SHSE:600519"]}
@@ -12,17 +12,15 @@
 
 未知或重复ticker拒绝；源响应中的其他证券完整归档，目标范围之外的数值不写预告宽表、不进入查询分母。没有预告不增加估值准入要求。
 
-主库当前schema63，预告表已包含在当前模型中；旧57→58是已完成的一次性迁移，不作为正常运行入口。58→59的宏观域升级见[当前迁移契约](macro-data.md#存储与刷新)。当前库使用下列入口，资源配置沿[内存隔离](fundamental-memory-20260919.md)。
+主库当前schema64，预告表已包含在当前模型中；旧57→58是已完成的一次性迁移，不作为正常运行入口。58→59的宏观域升级见[当前迁移契约](macro-data.md#存储与刷新)。当前库使用下列入口，资源配置沿[内存隔离](fundamental-memory-20260919.md)。
 
 ```bash
 ./alphalake sync-earnings-guidance workspace/alphalake.duckdb \
   --workspace workspace --period 2026-09-30 \
-  --start 2026-01-01 --end 2026-10-09 \
-  --scope-file workspace/derived/earnings-guidance/scope.json
+  --start 2026-01-01 --end 2026-10-09
 
 ./alphalake earnings-guidance workspace/alphalake.duckdb \
-  --workspace workspace --period 2026-09-30 \
-  --scope-file workspace/derived/earnings-guidance/scope.json
+  --workspace workspace --period 2026-09-30
 ```
 
 日期窗口和报告期均显式填写；窗口限制巨潮公告日期，东财按报告期返回当前预告，不把窗口结束日称为东财历史信息截止；手工刷新，不安装调度。范围读取与整个同步受workspace锁保护。东财按报告期分页，巨潮复用90日窗口、每页30条、默认排序（显式按时间排序会使同日公告跨页不稳定）；不相信上游`totalpages`，按总数、实际行和去重核验完整性。若数量变化或跨页重叠，二分日期窗口，最小一天；完整叶窗口的划分与页面清单保存到收据，下一次在线复用划分，离线不重新探测。

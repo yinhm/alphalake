@@ -1,6 +1,30 @@
 # 估值行情窗口同步
 
-`sync-valuation-quotes`只取得原生估值实际消费的近期行情窗口。在线`publish_native_valuation`已改用此入口；完整日线同步仍由`sync-daily`/`sync-daily-all`负责，不改变其语义。
+`sync-valuation-quotes`只取得原生估值实际消费的近期行情窗口。在线`publish_native_valuation`已改用此入口；完整日线由`sync-daily`/`sync-daily-all`负责。
+
+## 行情范围契约
+
+| 入口 | 无范围参数的行为 | 明确指定 |
+|---|---|---|
+| `sync-daily-all` | 正式池逐股取最近十年可得历史，已有历史按证券续传 | `--symbols` 或 `--all-market` |
+| `sync-actions` | 正式池逐股替换完整 GBBQ 和可识别股本 | 同上，`--force` 仅用于已核实的快照缩短 |
+| `calc-adjustments` | 正式池按内容变化离线更新前后复权区间 | 同上，不联网 |
+| `sync-valuation-quotes` | 正式池按指定截止日取短窗 | `--symbols` |
+
+默认名单取 `classification.watchlist` 的 `coverage_500`，核对冻结指针、清单哈希、分层和身份。名单未登记或不一致则失败。单股 `sync-daily <db> <symbol>` 等同于日线命令显式指定一股。指定代码须已登记，重复去重，缺失单列失败。只有显式全市场日线和行动批次刷新全目录，全市场首次取该来源全部可得历史。保留池外旧记录。专业财务独立按报告期全量导入。港股通用[富途固定池](futu.md)，不混用复权系数。
+
+## 样本核验
+
+```sql
+SELECT list_code,provider,count(*) AS members,count(history_through) AS with_history,
+       sum(history_rows) AS bars,min(history_from),max(history_through),
+       count(capital_date) AS with_capital,sum(actions_after_history) AS beyond_history
+FROM market.tracking_status GROUP BY ALL;
+```
+
+`last_trade_date` 包含短窗。`history_through` 只看已同步的原价历史，用作股本生效上界。股本和公司行动源表可含未来事项，不能直接取全表最后一行。复权区间只连接同来源、同证券的历史行情，前复权按最新行情定基，后复权按首日定基。累计减去现金分红后，早期前复权价可能为负。不能据此计算比例收益、对数或投资组合盈亏。原价、股份变动和实际现金流须分别记账。
+
+## 指定短窗示例
 
 ```bash
 mkdir -p workspace/derived/quote-review

@@ -40,26 +40,26 @@ func TestAdjustmentDirtyStateSurvivesNormalSyncWorkflow(t *testing.T) {
 		errors:      map[string]error{},
 	}
 
-	if _, err := SyncAllTDXDaily(ctx, db, daily); err != nil {
+	if _, err := SyncAllTDXDailyWithOptions(ctx, db, daily, TDXDailySyncOptions{Scope: MarketScope{AllMarket: true}}); err != nil {
 		t.Fatalf("first daily sync: %v", err)
 	}
-	if _, err := SyncTDXCorporateActions(ctx, db, actions); err != nil {
+	if _, err := SyncTDXCorporateActionsWithOptions(ctx, db, actions, TDXCorporateActionSyncOptions{Scope: MarketScope{AllMarket: true}}); err != nil {
 		t.Fatalf("first action sync: %v", err)
 	}
-	first, err := CalculateTDXAdjustments(ctx, db)
+	first, err := CalculateTDXAdjustmentsWithOptions(ctx, db, AdjustmentOptions{Scope: MarketScope{AllMarket: true}})
 	if err != nil || first.Calculated != 1 {
 		t.Fatalf("first adjustment = %#v, err=%v", first, err)
 	}
 
 	// Normal refresh re-fetches the boundary bar and fully replaces the same GBBQ
 	// snapshot. Ingest lineage/sequence IDs change, canonical content does not.
-	if _, err := SyncAllTDXDaily(ctx, db, daily); err != nil {
+	if _, err := SyncAllTDXDailyWithOptions(ctx, db, daily, TDXDailySyncOptions{Scope: MarketScope{AllMarket: true}}); err != nil {
 		t.Fatalf("second daily sync: %v", err)
 	}
-	if _, err := SyncTDXCorporateActions(ctx, db, actions); err != nil {
+	if _, err := SyncTDXCorporateActionsWithOptions(ctx, db, actions, TDXCorporateActionSyncOptions{Scope: MarketScope{AllMarket: true}}); err != nil {
 		t.Fatalf("second action sync: %v", err)
 	}
-	second, err := CalculateTDXAdjustments(ctx, db)
+	second, err := CalculateTDXAdjustmentsWithOptions(ctx, db, AdjustmentOptions{Scope: MarketScope{AllMarket: true}})
 	if err != nil {
 		t.Fatalf("second adjustment: %v", err)
 	}
@@ -69,10 +69,10 @@ func TestAdjustmentDirtyStateSurvivesNormalSyncWorkflow(t *testing.T) {
 
 	// Correct the already-existing boundary day without adding a newer date.
 	daily.incremental["sh600001"] = []domain.DailyBar{validBar(day2, 9.5)}
-	if _, err := SyncAllTDXDaily(ctx, db, daily); err != nil {
+	if _, err := SyncAllTDXDailyWithOptions(ctx, db, daily, TDXDailySyncOptions{Scope: MarketScope{AllMarket: true}}); err != nil {
 		t.Fatalf("corrected daily sync: %v", err)
 	}
-	third, err := CalculateTDXAdjustments(ctx, db)
+	third, err := CalculateTDXAdjustmentsWithOptions(ctx, db, AdjustmentOptions{Scope: MarketScope{AllMarket: true}})
 	if err != nil || third.Calculated != 1 {
 		t.Fatalf("daily correction should dirty adjustments: %#v err=%v", third, err)
 	}
@@ -83,10 +83,10 @@ func TestAdjustmentDirtyStateSurvivesNormalSyncWorkflow(t *testing.T) {
 	correctedAction.Action.CashDividendPer10 = 2
 	correctedAction.Action.RawC1 = 2
 	actions.actions["sh600001"] = []domain.CorporateActionObservation{correctedAction}
-	if _, err := SyncTDXCorporateActions(ctx, db, actions); err != nil {
+	if _, err := SyncTDXCorporateActionsWithOptions(ctx, db, actions, TDXCorporateActionSyncOptions{Scope: MarketScope{AllMarket: true}}); err != nil {
 		t.Fatalf("corrected action sync: %v", err)
 	}
-	fourth, err := CalculateTDXAdjustments(ctx, db)
+	fourth, err := CalculateTDXAdjustmentsWithOptions(ctx, db, AdjustmentOptions{Scope: MarketScope{AllMarket: true}})
 	if err != nil || fourth.Calculated != 1 {
 		t.Fatalf("action correction should dirty adjustments: %#v err=%v", fourth, err)
 	}

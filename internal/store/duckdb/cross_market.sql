@@ -47,20 +47,6 @@ JOIN fundamental.source_record r USING(source_record_id)
 JOIN meta.artifact a USING(artifact_id) JOIN core.instrument i ON i.instrument_id=s.instrument_id
 LEFT JOIN fundamental.report_context c ON c.source_record_id=s.source_record_id;
 
-CREATE VIEW market.tracking_status AS
-WITH d AS (SELECT instrument_id,source AS provider,count(*) AS daily_rows,max(trade_date) AS last_trade_date
-    FROM market.ohlcv_daily GROUP BY ALL),
-f AS (SELECT instrument_id,source AS provider,count(*) AS statements,
-    max(report_period) FILTER(statement_type IN ('combined','income')) AS income_through,
-    max(report_period) FILTER(statement_type IN ('combined','balance')) AS balance_through,
-    max(report_period) FILTER(statement_type IN ('combined','cashflow')) AS cashflow_through
-    FROM fundamental.report GROUP BY ALL),
-a AS (SELECT instrument_id,source AS provider,count(*) AS actions FROM market.corporate_action GROUP BY ALL)
-SELECT w.*,coalesce(d.daily_rows,0) AS daily_rows,d.last_trade_date,coalesce(f.statements,0) AS statements,
-    f.income_through,f.balance_through,f.cashflow_through,coalesce(a.actions,0) AS actions
-FROM classification.watchlist w LEFT JOIN d USING(instrument_id,provider)
-LEFT JOIN f USING(instrument_id,provider) LEFT JOIN a USING(instrument_id,provider);
-
 -- A field number is local to its statement and layout. Never infer sign or currency from a ticker.
 INSERT INTO fundamental.provider_field(source,provider_field,canonical_field,display_name,unit,value_kind,period_basis,zero_policy,notes)
 SELECT 'futu',p.code,p.field,p.label,f.unit,f.value_kind,f.period_basis,'allow','cumulative reports v1'

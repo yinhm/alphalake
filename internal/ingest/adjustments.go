@@ -7,16 +7,11 @@ import (
 	"fmt"
 
 	"github.com/yinhm/alphalake/internal/calc"
-	"github.com/yinhm/alphalake/internal/domain"
+
 	duckstore "github.com/yinhm/alphalake/internal/store/duckdb"
 )
 
 const tdxAdjustmentDataset = "adjustment_segment"
-
-type AdjustmentFailure struct {
-	Symbol string
-	Err    error
-}
 
 type AdjustmentSummary struct {
 	RunID       int64
@@ -25,7 +20,7 @@ type AdjustmentSummary struct {
 	Calculated  int
 	Skipped     int
 	Segments    int
-	Failures    []AdjustmentFailure
+	Failures    []MarketFailure
 }
 
 type AdjustmentProgress struct {
@@ -38,11 +33,12 @@ type AdjustmentProgress struct {
 }
 
 type AdjustmentOptions struct {
+	Scope      MarketScope
 	OnProgress func(AdjustmentProgress)
 }
 
 type AdjustmentBatchError struct {
-	Failures []AdjustmentFailure
+	Failures []MarketFailure
 }
 
 func (e *AdjustmentBatchError) Error() string {
@@ -51,10 +47,6 @@ func (e *AdjustmentBatchError) Error() string {
 	}
 	first := e.Failures[0]
 	return fmt.Sprintf("%d adjustment instruments failed; first %s: %v", len(e.Failures), first.Symbol, first.Err)
-}
-
-func CalculateTDXAdjustments(ctx context.Context, db *sql.DB) (AdjustmentSummary, error) {
-	return CalculateTDXAdjustmentsWithOptions(ctx, db, AdjustmentOptions{})
 }
 
 // CalculateTDXAdjustmentsWithOptions rebuilds adjustment segments strictly from
@@ -75,12 +67,14 @@ func CalculateTDXAdjustmentsWithOptions(ctx context.Context, db *sql.DB, options
 		finalizeTrackedRun(ctx, db, runID, adjustmentRunStatus(summary, retErr), &retErr)
 	}()
 
-	instruments, err := duckstore.ListProviderInstruments(ctx, db, "tdx")
+	master, err := options.Scope.instruments(ctx, db, runID, nil)
+	instruments := master.Observations
 	if err != nil {
 		return summary, fmt.Errorf("list TDX instruments: %w", err)
 	}
-	summary.Instruments = len(instruments)
-	eligibleTotal := countAdjustmentEligible(instruments)
+	summary.Failures = master.unresolved
+	summary.Instruments = len(master.unresolved) + len(instruments)
+	eligibleTotal := countMarketEligible(instruments)
 
 	for _, instrument := range instruments {
 		if err := ctx.Err(); err != nil {
@@ -96,7 +90,7 @@ func CalculateTDXAdjustmentsWithOptions(ctx context.Context, db *sql.DB, options
 		symbol := instrument.Identifier.Value
 		inputSignature, hasDaily, err := duckstore.AdjustmentInputSignature(ctx, db, instrumentID, "tdx")
 		if err != nil {
-			summary.Failures = append(summary.Failures, AdjustmentFailure{Symbol: symbol, Err: err})
+			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
 			continue
 		}
@@ -109,7 +103,7 @@ func CalculateTDXAdjustmentsWithOptions(ctx context.Context, db *sql.DB, options
 			ctx, db, tdxAdjustmentDataset, instrumentID, "tdx", calc.AdjustmentMethodAffineGBBQV1,
 		)
 		if err != nil {
-			summary.Failures = append(summary.Failures, AdjustmentFailure{Symbol: symbol, Err: err})
+			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
 			continue
 		}
@@ -121,19 +115,19 @@ func CalculateTDXAdjustmentsWithOptions(ctx context.Context, db *sql.DB, options
 
 		bars, err := duckstore.LoadDailyBars(ctx, db, instrumentID, "tdx")
 		if err != nil {
-			summary.Failures = append(summary.Failures, AdjustmentFailure{Symbol: symbol, Err: err})
+			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
 			continue
 		}
 		actions, err := duckstore.LoadCorporateActions(ctx, db, instrumentID, "tdx")
 		if err != nil {
-			summary.Failures = append(summary.Failures, AdjustmentFailure{Symbol: symbol, Err: err})
+			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
 			continue
 		}
 		segments, err := calc.AdjustmentSegments(bars, actions, calc.AdjustmentMethodAffineGBBQV1, "tdx")
 		if err != nil {
-			summary.Failures = append(summary.Failures, AdjustmentFailure{Symbol: symbol, Err: err})
+			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
 			continue
 		}
@@ -141,7 +135,7 @@ func CalculateTDXAdjustmentsWithOptions(ctx context.Context, db *sql.DB, options
 			ctx, db, runID, instrumentID, tdxAdjustmentDataset,
 			calc.AdjustmentMethodAffineGBBQV1, "tdx", inputSignature, segments,
 		); err != nil {
-			summary.Failures = append(summary.Failures, AdjustmentFailure{Symbol: symbol, Err: err})
+			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
 			continue
 		}
@@ -156,27 +150,17 @@ func CalculateTDXAdjustmentsWithOptions(ctx context.Context, db *sql.DB, options
 	return summary, nil
 }
 
-func countAdjustmentEligible(instruments []domain.InstrumentObservation) int {
-	count := 0
-	for _, instrument := range instruments {
-		if equityOrETF(instrument.Instrument.Type) {
-			count++
-		}
-	}
-	return count
-}
-
 func reportAdjustmentProgress(options AdjustmentOptions, summary AdjustmentSummary, total int, symbol string) {
 	if options.OnProgress == nil {
 		return
 	}
 	options.OnProgress(AdjustmentProgress{
-		RunID: summary.RunID,
-		Processed: summary.Attempted,
-		Total: total,
+		RunID:      summary.RunID,
+		Processed:  summary.Attempted,
+		Total:      total,
 		Calculated: summary.Calculated,
-		Failed: len(summary.Failures),
-		Symbol: symbol,
+		Failed:     len(summary.Failures),
+		Symbol:     symbol,
 	})
 }
 

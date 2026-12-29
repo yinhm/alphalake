@@ -31,6 +31,10 @@ func (f *partitionFailureDailySource) StockDailyBarsSince(ctx context.Context, i
 	return f.StockDailyBars(ctx, instrumentID, symbol)
 }
 
+func (f *partitionFailureDailySource) StockDailyBarsWindow(context.Context, int64, string, time.Time, time.Time) ([]domain.DailyBar, error) {
+	panic("unexpected scoped fetch")
+}
+
 func TestDailySyncSurfacesMasterPartitionFailureWithoutBlockingHealthyPartition(t *testing.T) {
 	ctx := context.Background()
 	db, err := duckstore.OpenInitialized(ctx, filepath.Join(t.TempDir(), "master-visible.duckdb"))
@@ -45,7 +49,7 @@ func TestDailySyncSurfacesMasterPartitionFailureWithoutBlockingHealthyPartition(
 		{Key: "bj", ExchangeMIC: "XBSE", Complete: false, Error: "temporary BJ timeout"},
 	}}}
 
-	summary, err := SyncAllTDXDaily(ctx, db, source)
+	summary, err := SyncAllTDXDailyWithOptions(ctx, db, source, TDXDailySyncOptions{Scope: MarketScope{AllMarket: true}})
 	if err != nil {
 		t.Fatalf("healthy partition should continue, got %v", err)
 	}

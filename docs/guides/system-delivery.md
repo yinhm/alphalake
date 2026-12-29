@@ -75,7 +75,7 @@ journalctl -u alphalake-native-publish --no-pager
 
 无需重复财务／公告采集时，先使用既有参考及行情同步命令更新主库，再以`--source-mode local`发布同一证券清单。全部参考命令由`tools.refresh_valuate_alphalake.reference_commands`集中维护；按上述独立服务预算串行执行、逐项保存日志，不另建参考库。仅刷新国债可直接运行`sync-cny-yield`；完整参考刷新复用该清单的29项命令。不要给local发布附加`--sync-references`，该组合会被明确拒绝。
 
-行情身份从已审核SQLite读取，使用`sync-valuation-quotes --symbols ... --date YYYY-MM-DD`。`--date`应按交易所休市安排确定最近已完成交易日；不能把周末／节假日当新交易日，不能用旧信息截止冒充本次刷新。导出器的15:00日历边界没有节假日日历，`freshness.json`中的自然日年龄不等于落后交易日数；实际报价日期和交易所证据另行保留。
+日常先按[正式池](valuation-quote-window.md)刷新行情，再用 `local` 发布。只有明确请求全发布范围的行情时才用 `online --published-scope`。在线发布的行情身份从已审核SQLite读取，使用`sync-valuation-quotes --symbols ... --date YYYY-MM-DD`。`--date`应按交易所休市安排确定最近已完成交易日；不能把周末／节假日当新交易日，不能用旧信息截止冒充本次刷新。导出器的15:00日历边界没有节假日日历，`freshness.json`中的自然日年龄不等于落后交易日数；实际报价日期和交易所证据另行保留。
 
 该两阶段操作中，local发布收据仍正确显示“本轮未同步财务／未在发布进程请求参考刷新”。另保存实际在线参考、行情日志及发布运行的关联收据，不能把local标志改成完整在线财务同步。对同文件新解析版本、新文件哈希与标准数值变化分别比较；重复取得不重写首次取得日，未核对财务清单不声称财务上游最新。完成来源与实际API验收后才清理回滚备份。[实际刷新验收](../history/reference-refresh-20261005.md)覆盖同一126家及不重导／不重算的发布重放。
 

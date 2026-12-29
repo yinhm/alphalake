@@ -17,11 +17,6 @@ type TDXCorporateActionSource interface {
 	CorporateActions(context.Context, string) ([]domain.CorporateActionObservation, error)
 }
 
-type TDXCorporateActionFailure struct {
-	Symbol string
-	Err    error
-}
-
 type TDXCorporateActionSummary struct {
 	RunID          int64
 	Instruments    int
@@ -30,7 +25,7 @@ type TDXCorporateActionSummary struct {
 	Skipped        int
 	Actions        int
 	ShareCapital   int
-	Failures       []TDXCorporateActionFailure
+	Failures       []MarketFailure
 	MasterFailures []InstrumentMasterFailure
 }
 
@@ -44,12 +39,13 @@ type TDXCorporateActionProgress struct {
 }
 
 type TDXCorporateActionSyncOptions struct {
+	Scope        MarketScope
 	OnProgress   func(TDXCorporateActionProgress)
 	ForceReplace bool
 }
 
 type TDXCorporateActionBatchError struct {
-	Failures []TDXCorporateActionFailure
+	Failures []MarketFailure
 }
 
 func (e *TDXCorporateActionBatchError) Error() string {
@@ -58,10 +54,6 @@ func (e *TDXCorporateActionBatchError) Error() string {
 	}
 	first := e.Failures[0]
 	return fmt.Sprintf("%d TDX corporate-action instruments failed; first %s: %v", len(e.Failures), first.Symbol, first.Err)
-}
-
-func SyncTDXCorporateActions(ctx context.Context, db *sql.DB, source TDXCorporateActionSource) (TDXCorporateActionSummary, error) {
-	return SyncTDXCorporateActionsWithOptions(ctx, db, source, TDXCorporateActionSyncOptions{})
 }
 
 // SyncTDXCorporateActionsWithOptions refreshes TDX GBBQ snapshots for canonical
@@ -87,17 +79,18 @@ func SyncTDXCorporateActionsWithOptions(ctx context.Context, db *sql.DB, source 
 		finalizeTrackedRun(ctx, db, runID, corporateActionRunStatus(summary, retErr), &retErr)
 	}()
 
-	master, err := refreshInstrumentMaster(ctx, db, runID, source)
+	master, err := options.Scope.instruments(ctx, db, runID, source)
 	if err != nil {
-		return summary, fmt.Errorf("refresh TDX instrument master: %w", err)
+		return summary, fmt.Errorf("resolve TDX scope: %w", err)
 	}
 	instruments := master.Observations
-	instrumentIDs := master.InstrumentIDs
-	summary.MasterFailures = master.Failures
-	summary.Instruments = len(instruments)
-	eligibleTotal := countCorporateActionEligible(instruments)
 
-	for i, instrument := range instruments {
+	summary.MasterFailures = master.Failures
+	summary.Failures = master.unresolved
+	summary.Instruments = len(master.unresolved) + len(instruments)
+	eligibleTotal := countMarketEligible(instruments)
+
+	for _, instrument := range instruments {
 		if err := ctx.Err(); err != nil {
 			return summary, err
 		}
@@ -108,10 +101,10 @@ func SyncTDXCorporateActionsWithOptions(ctx context.Context, db *sql.DB, source 
 
 		summary.Attempted++
 		symbol := instrument.Identifier.Value
-		instrumentID := instrumentIDs[i]
+		instrumentID := instrument.Instrument.InstrumentID
 		observations, err := source.CorporateActions(ctx, symbol)
 		if err != nil {
-			summary.Failures = append(summary.Failures, TDXCorporateActionFailure{Symbol: symbol, Err: err})
+			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 			reportCorporateActionProgress(options, summary, eligibleTotal, symbol)
 			continue
 		}
@@ -121,7 +114,7 @@ func SyncTDXCorporateActionsWithOptions(ctx context.Context, db *sql.DB, source 
 		for _, observation := range observations {
 			if observation.Identifier.Provider != instrument.Identifier.Provider || observation.Identifier.Value != symbol {
 				err := fmt.Errorf("provider identifier mismatch: got %s/%s", observation.Identifier.Provider, observation.Identifier.Value)
-				summary.Failures = append(summary.Failures, TDXCorporateActionFailure{Symbol: symbol, Err: err})
+				summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 				actions = nil
 				capital = nil
 				break
@@ -143,19 +136,19 @@ func SyncTDXCorporateActionsWithOptions(ctx context.Context, db *sql.DB, source 
 		if !options.ForceReplace {
 			previous, err := duckstore.GetCorporateActionSnapshotStats(ctx, db, instrumentID, instrument.Identifier.Provider)
 			if err != nil {
-				summary.Failures = append(summary.Failures, TDXCorporateActionFailure{Symbol: symbol, Err: err})
+				summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 				reportCorporateActionProgress(options, summary, eligibleTotal, symbol)
 				continue
 			}
 			if err := validateCorporateActionSnapshotReplacement(previous, len(actions), len(capital)); err != nil {
-				summary.Failures = append(summary.Failures, TDXCorporateActionFailure{Symbol: symbol, Err: err})
+				summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 				reportCorporateActionProgress(options, summary, eligibleTotal, symbol)
 				continue
 			}
 		}
 
 		if err := duckstore.ReplaceCorporateActionSnapshotForRun(ctx, db, runID, instrumentID, instrument.Identifier.Provider, actions, capital); err != nil {
-			summary.Failures = append(summary.Failures, TDXCorporateActionFailure{Symbol: symbol, Err: err})
+			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
 			reportCorporateActionProgress(options, summary, eligibleTotal, symbol)
 			continue
 		}
@@ -185,16 +178,6 @@ func validateCorporateActionSnapshotReplacement(previous duckstore.CorporateActi
 		return fmt.Errorf("refuse suspiciously truncated share-capital snapshot: rows %d -> %d", previous.ShareCapital, capital)
 	}
 	return nil
-}
-
-func countCorporateActionEligible(instruments []domain.InstrumentObservation) int {
-	count := 0
-	for _, instrument := range instruments {
-		if equityOrETF(instrument.Instrument.Type) {
-			count++
-		}
-	}
-	return count
 }
 
 func reportCorporateActionProgress(options TDXCorporateActionSyncOptions, summary TDXCorporateActionSummary, total int, symbol string) {

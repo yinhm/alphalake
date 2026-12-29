@@ -455,8 +455,16 @@ func DecimalPayload(raw []byte, kind string) (string, error) {
 	}
 	for _, r := range records {
 		if kind == "rehab" {
-			if err := stringify(r, "per_cash_div"); err != nil {
-				return "", err
+			// Strict decoding needs explicit nulls for terms absent from this event.
+			for _, key := range []string{"special_dividend", "allotment_price", "bonus_base", "bonus_ert", "transfer_base", "transfer_ert", "allot_base", "allot_ert", "split_base", "split_ert", "join_base", "join_ert"} {
+				if _, ok := r[key]; !ok {
+					r[key] = nil
+				}
+			}
+			for _, key := range []string{"per_cash_div", "special_dividend", "allotment_price"} {
+				if err := stringify(r, key); err != nil {
+					return "", err
+				}
 			}
 			continue
 		}

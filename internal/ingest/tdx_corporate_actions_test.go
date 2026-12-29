@@ -68,7 +68,7 @@ func TestSyncTDXCorporateActionsPersistsRunLineage(t *testing.T) {
 		errors: map[string]error{},
 	}
 
-	summary, err := SyncTDXCorporateActions(ctx, db, source)
+	summary, err := SyncTDXCorporateActionsWithOptions(ctx, db, source, TDXCorporateActionSyncOptions{Scope: MarketScope{AllMarket: true}})
 	if err != nil {
 		t.Fatalf("SyncTDXCorporateActions() error = %v", err)
 	}
@@ -119,7 +119,7 @@ func TestSyncTDXCorporateActionsKeepsFailedSymbolSnapshot(t *testing.T) {
 		errors: map[string]error{"sh600001": errors.New("TDX unavailable")},
 	}
 
-	summary, err := SyncTDXCorporateActions(ctx, db, source)
+	summary, err := SyncTDXCorporateActionsWithOptions(ctx, db, source, TDXCorporateActionSyncOptions{Scope: MarketScope{AllMarket: true}})
 	var batchErr *TDXCorporateActionBatchError
 	if !errors.As(err, &batchErr) {
 		t.Fatalf("error = %v, want TDXCorporateActionBatchError", err)
@@ -168,7 +168,7 @@ func TestSyncTDXCorporateActionsRejectsEmptyResponseWhenHistoryExists(t *testing
 		actions:     map[string][]domain.CorporateActionObservation{"sh600003": {}},
 		errors:      map[string]error{},
 	}
-	summary, err := SyncTDXCorporateActions(ctx, db, source)
+	summary, err := SyncTDXCorporateActionsWithOptions(ctx, db, source, TDXCorporateActionSyncOptions{Scope: MarketScope{AllMarket: true}})
 	var batchErr *TDXCorporateActionBatchError
 	if !errors.As(err, &batchErr) || len(summary.Failures) != 1 {
 		t.Fatalf("summary/error = %#v / %v", summary, err)

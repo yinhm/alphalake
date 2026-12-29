@@ -56,18 +56,21 @@ func projectWatchlist(ctx context.Context, tx snapshotDB, run int64, code, name,
 			return fmt.Errorf("watchlist %s changed or unresolved: %+v", code, result)
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT instrument_id,symbol,group_code,exchange_mic,quote_currency FROM classification.watchlist w JOIN meta.artifact a USING(artifact_id)
- WHERE list_code=? AND provider=? AND effective_from=? AND a.sha256=? AND instrument_type='equity'`, code, provider, day, digest)
+	rows, err := tx.QueryContext(ctx, `SELECT instrument_id,symbol,group_code,exchange_mic,quote_currency,
+    coalesce(effective_from=? AND a.sha256=? AND instrument_type='equity' AND a.source='alphalake' AND a.dataset='watchlist' AND a.source_locator=w.list_code AND a.local_path=? AND a.content_length=?,false)
+ FROM classification.watchlist w LEFT JOIN meta.artifact a USING(artifact_id)
+ WHERE list_code=? AND provider=?`, day, digest, path, len(raw), code, provider)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var m watchMember
-		if err = rows.Scan(&m.id, &m.symbol, &m.group, &m.mic, &m.currency); err != nil {
+		var valid bool
+		if err = rows.Scan(&m.id, &m.symbol, &m.group, &m.mic, &m.currency, &valid); err != nil {
 			return err
 		}
-		if expected[m.symbol] != m {
+		if !valid || expected[m.symbol] != m {
 			return fmt.Errorf("watchlist identity mismatch %s", m.symbol)
 		}
 		delete(expected, m.symbol)
@@ -112,13 +115,18 @@ func trackSouthbound(ctx context.Context, tx snapshotDB, root string, stocks []f
 
 // ImportCoverageWatchlist reads the frozen formal scope only. No reserves or new selection.
 func ImportCoverageWatchlist(ctx context.Context, db *sql.DB) error {
+	_, err := coverageWatchlist(ctx, db, false)
+	return err
+}
+
+func coverageWatchlist(ctx context.Context, db *sql.DB, verify bool) ([]watchMember, error) {
 	root, err := FinancialArchiveRoot(ctx, db)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	raw, err := os.ReadFile(filepath.Join(root, "derived/coverage-universe/current.json"))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var p struct {
 		File      string    `json:"coverage_file"`
@@ -128,7 +136,7 @@ func ImportCoverageWatchlist(ctx context.Context, db *sql.DB) error {
 		Frozen    time.Time `json:"frozen_at"`
 	}
 	if err = json.Unmarshal(raw, &p); err != nil {
-		return err
+		return nil, err
 	}
 	read := func(name, sha string) ([]byte, error) {
 		if !filepath.IsLocal(name) {
@@ -145,11 +153,11 @@ func ImportCoverageWatchlist(ctx context.Context, db *sql.DB) error {
 	}
 	raw, err = read(p.File, p.SHA)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	scope, err := read(p.ScopeFile, p.ScopeSHA)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	type member struct {
 		ID           int64 `json:"instrument_id"`
@@ -161,13 +169,13 @@ func ImportCoverageWatchlist(ctx context.Context, db *sql.DB) error {
 	}
 	var approved []member
 	if err = json.Unmarshal(raw, &data); err != nil {
-		return err
+		return nil, err
 	}
 	if err = json.Unmarshal(scope, &approved); err != nil {
-		return err
+		return nil, err
 	}
 	if len(approved) != 500 || len(data.Formal) != 500 || p.Frozen.IsZero() || !p.Frozen.Equal(data.Frozen) {
-		return errors.New("unexpected coverage scope")
+		return nil, errors.New("unexpected coverage scope")
 	}
 	ids := map[string]int64{}
 	for _, m := range approved {
@@ -177,39 +185,60 @@ func ImportCoverageWatchlist(ctx context.Context, db *sql.DB) error {
 	core := 0
 	for _, m := range data.Formal {
 		if len(m.Ticker) != 11 || m.ID <= 0 || ids[m.Ticker] != m.ID {
-			return fmt.Errorf("invalid formal member %s", m.Ticker)
+			return nil, fmt.Errorf("invalid formal member %s", m.Ticker)
 		}
 		delete(ids, m.Ticker)
 		prefix := map[string]string{"SHSE:": "sh", "SZSE:": "sz"}[m.Ticker[:5]]
 		if prefix == "" || !sixDigitCode.MatchString(m.Ticker[5:]) {
-			return fmt.Errorf("invalid ticker %s", m.Ticker)
+			return nil, fmt.Errorf("invalid ticker %s", m.Ticker)
 		}
 		switch m.Pool {
 		case "core":
 			core++
 		case "expansion":
 		default:
-			return fmt.Errorf("invalid tier %s", m.Pool)
+			return nil, fmt.Errorf("invalid tier %s", m.Pool)
 		}
 		members = append(members, watchMember{m.ID, prefix + m.Ticker[5:], m.Pool, map[string]string{"sh": "XSHG", "sz": "XSHE"}[prefix], "CNY"})
 	}
 	if core != 400 {
-		return fmt.Errorf("unexpected core count %d", core)
+		return nil, fmt.Errorf("unexpected core count %d", core)
+	}
+	if verify {
+		err = projectWatchlist(ctx, db, 0, "coverage_500", "沪深研究覆盖", "tdx", dateUTC(p.Frozen), p.File, raw, members, true)
+		return members, err
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback()
 	var run int64
 	if err = tx.QueryRowContext(ctx, `INSERT INTO meta.ingest_run(source,dataset,status) VALUES('alphalake','watchlist','running') RETURNING ingest_run_id`).Scan(&run); err != nil {
-		return err
+		return nil, err
 	}
 	if err = projectWatchlist(ctx, tx, run, "coverage_500", "沪深研究覆盖", "tdx", dateUTC(p.Frozen), p.File, raw, members, false); err != nil {
-		return err
+		return nil, err
 	}
 	if err = finishIngestRun(ctx, tx, run, IngestRunCompleted, &p.SHA, nil); err != nil {
-		return err
+		return nil, err
 	}
-	return tx.Commit()
+	return members, tx.Commit()
+}
+
+// CoverageInstruments verifies the stored projection against the frozen files.
+// An empty, stale or incomplete projection must never widen a sync.
+func CoverageInstruments(ctx context.Context, db *sql.DB) ([]domain.InstrumentObservation, error) {
+	members, err := coverageWatchlist(ctx, db, true)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.InstrumentObservation, 0, len(members))
+	for _, m := range members {
+		out = append(out, domain.InstrumentObservation{
+			Instrument: domain.InstrumentRef{InstrumentID: m.id, Type: domain.InstrumentEquity, ExchangeMIC: m.mic, Currency: m.currency},
+			Identifier: domain.Identifier{InstrumentID: m.id, Provider: "tdx", Type: "symbol", Value: m.symbol},
+		})
+	}
+	return out, nil
 }

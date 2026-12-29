@@ -39,7 +39,7 @@ func TestCorporateActionForceReplaceCanClearLastGoodSnapshot(t *testing.T) {
 		actions:     map[string][]domain.CorporateActionObservation{"sh600001": {}},
 		errors:      map[string]error{},
 	}
-	defaultSummary, err := SyncTDXCorporateActions(ctx, db, source)
+	defaultSummary, err := SyncTDXCorporateActionsWithOptions(ctx, db, source, TDXCorporateActionSyncOptions{Scope: MarketScope{AllMarket: true}})
 	var batchErr *TDXCorporateActionBatchError
 	if !errors.As(err, &batchErr) || len(defaultSummary.Failures) != 1 {
 		t.Fatalf("default sync error/summary = %v / %#v, want guarded failure", err, defaultSummary)
@@ -52,7 +52,7 @@ func TestCorporateActionForceReplaceCanClearLastGoodSnapshot(t *testing.T) {
 		t.Fatalf("default guard left %d rows, want last-good row preserved", count)
 	}
 
-	forced, err := SyncTDXCorporateActionsWithOptions(ctx, db, source, TDXCorporateActionSyncOptions{ForceReplace: true})
+	forced, err := SyncTDXCorporateActionsWithOptions(ctx, db, source, TDXCorporateActionSyncOptions{Scope: MarketScope{AllMarket: true}, ForceReplace: true})
 	if err != nil {
 		t.Fatalf("forced sync: %v", err)
 	}
