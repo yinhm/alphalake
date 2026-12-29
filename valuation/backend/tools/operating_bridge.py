@@ -195,7 +195,7 @@ def report_margins(result, report_id, file_id):
 
     report = read_report(report_id)
     item, path = verified_file(report, file_id)
-    model = json.loads(path.read_text(), parse_float=Decimal, parse_int=Decimal)
+    model = json.loads(path, parse_float=Decimal, parse_int=Decimal)
     if (model.get('ticker') != result['ticker'] or model['ticker'] not in report.tickers
             or str(report.financial_period) != result['latest']
             or model.get('model_input_recent_window', {}).get('period') != result['latest']):

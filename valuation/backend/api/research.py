@@ -2,7 +2,8 @@
 from pathlib import PurePosixPath
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
+from urllib.parse import quote
 
 from data_sources.research_reports import (MEDIA, ResearchError, ResearchKind, catalog, read_report,
                                            report_detail, verified_file)
@@ -40,7 +41,11 @@ def research_file(identifier: str, file_id: str, download: bool = False):
         raise failure(exc) from exc
     suffix = PurePosixPath(item.path).suffix.lower()
     inline = not download and suffix in {'.pdf', '.png', '.jpg', '.jpeg', '.webp'}
-    return FileResponse(path, media_type=MEDIA[suffix], filename=path.name,
-                        content_disposition_type='inline' if inline else 'attachment',
-                        headers={'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache',
-                                 'Content-Security-Policy': "sandbox; default-src 'none'"})
+    headers = {'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache',
+               'Content-Security-Policy': "sandbox; default-src 'none'"}
+    name = PurePosixPath(item.path).name
+    if isinstance(path, bytes):
+        headers['Content-Disposition'] = "attachment; filename*=utf-8''" + quote(name)
+        return Response(path, media_type=MEDIA[suffix], headers=headers)
+    return FileResponse(path, media_type=MEDIA[suffix], filename=name,
+                        content_disposition_type='inline' if inline else 'attachment', headers=headers)

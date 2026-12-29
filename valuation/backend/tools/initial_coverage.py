@@ -17,6 +17,7 @@ import tempfile
 from urllib.request import Request, urlopen
 
 from data_sources.paths import workspace_path
+from data_sources.research_reports import catalog
 
 BUSINESS_URL = 'https://emweb.securities.eastmoney.com/PC_HSF10/BusinessAnalysis/PageAjax?code='
 DIMENSIONS = {'1': 'industry', '2': 'product', '3': 'region'}
@@ -150,8 +151,7 @@ def freeze(protocol_file, profile_inventory, questions_file, filing_inventory, a
     if digest(archive_file) != manifest['sha256']:
         raise ValueError('发布验收归档哈希不一致')
     previous = {}
-    for path in workspace_path('research').glob('*/research.json'):
-        report = json.loads(path.read_text())
+    for report in catalog(kind='initial_coverage', limit=None)['reports']:
         if report.get('kind') == 'initial_coverage' and len(report.get('tickers', [])) == 1:
             ticker = report['tickers'][0]
             order = lambda item:(item.get('research_date') or '',item['published_at'],item['id'])

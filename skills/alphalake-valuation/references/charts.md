@@ -67,6 +67,6 @@ python -m pip install -e './valuation/backend[research]'
 
 ## 接入现有研究页面
 
-在正文合适位置写`![中文图名](charts/revenue.png)`，不要只交图片下载包；`gallery.md`可作为附文。将每张图片、绘图数据及所引用源文件加入现有`research.json`的`files`，使用manifest中的path／sha256。报告发布仍走`./alphalake research report publish/validate`，不另建图表服务或报告schema。
+在正文合适位置写`![中文图名](charts/revenue.png)`，不要只交图片下载包；`gallery.md`可作为附文。将每张图片、绘图数据及所引用源文件加入发布清单的`files`，图像保留在报告目录，库内仅存元数据，使用manifest中的path／sha256。报告发布仍走`./alphalake research report publish/validate`，不另建图表服务或报告schema。
 
 登记前逐图对照输入／结果，检查零点、正负号、缺项、期间、单位、标签和中文字体；尤其检查价值桥闭合及事实／预测标识。登记后实际读取图片URL并在桌面、窄屏打开报告，确认非缺字、可加载、图未横向溢出、来源可点；生成文件不等于已成功展示。

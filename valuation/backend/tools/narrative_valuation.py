@@ -133,7 +133,7 @@ def read_json(path):
         return result
     def nonfinite(value):
         raise ValueError('nonfinite JSON number: '+value)
-    return json.loads(path.read_text(), object_pairs_hook=pairs, parse_constant=nonfinite)
+    return json.loads(path if isinstance(path, bytes) else path.read_text(), object_pairs_hook=pairs, parse_constant=nonfinite)
 
 
 def save(path, value):

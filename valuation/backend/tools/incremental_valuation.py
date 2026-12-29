@@ -1,7 +1,5 @@
 """复用批次入口：先核验当前输入，只对经济输入/证据/引擎变化重新估值。"""
 from datetime import datetime
-import hashlib
-from pathlib import Path
 
 from api.alphalake import ENGINE_REVISION, evaluate
 from data_sources.alphalake import AlphaLakeRequest, build_inputs, content_hash
@@ -45,9 +43,9 @@ def evaluate_changed(request, previous, run_directory):
             return dict(prior, refresh=dict(action='reused_unchanged', checked_as_of=request.data.information_as_of.isoformat(),
                 last_success=previous, comparison=None))
     result = evaluate(request)
-    path = Path(run_directory)/(result['run_id']+'.json')
+    _, receipt = load_run(run_directory, result['run_id'])
     success = dict(run_id=result['run_id'], signature=signature,
-                   run_file_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+                   run_file_sha256=receipt['sha256'])
     comparison = None
     if prior is not None:
         try:

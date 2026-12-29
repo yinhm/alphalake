@@ -6,6 +6,7 @@ from copy import deepcopy
 import hashlib
 import json
 import sqlite3
+from pathlib import Path
 
 from fastapi import FastAPI
 import httpx
@@ -40,8 +41,8 @@ def manifest():
 
 @pytest.fixture
 def database(tmp_path, monkeypatch, manifest):
-    path = tmp_path / "knowledge" / "knowledge.sqlite"
-    monkeypatch.setenv("ALPHALAKE_KNOWLEDGE_DB", str(path))
+    path = tmp_path / "alphalake.sqlite"
+    monkeypatch.setenv("ALPHALAKE_WORKSPACE", str(tmp_path))
     build_database(manifest, path)
     return path
 
@@ -58,9 +59,8 @@ def request(path, **kwargs):
 
 
 def test_missing_database_is_explicit_and_never_created(tmp_path, monkeypatch):
-    monkeypatch.delenv("ALPHALAKE_KNOWLEDGE_DB", raising=False)
     monkeypatch.setenv("ALPHALAKE_WORKSPACE", str(tmp_path))
-    assert database_path() == tmp_path / "knowledge" / "knowledge.sqlite"
+    assert database_path() == tmp_path / "alphalake.sqlite"
     result = request("/api/knowledge/index")
     assert result.status_code == 200
     assert result.json() == {"status": "unavailable", "release_id": None, "schema_version": SCHEMA_VERSION, "terms": []}
@@ -84,7 +84,7 @@ def test_index_ambiguous_aliases_and_read_only(database):
         with pytest.raises(sqlite3.OperationalError):
             connection.execute("DELETE FROM kb_term")
     assert hashlib.sha256(database.read_bytes()).hexdigest() == before
-    assert list(database.parent.iterdir()) == [database]
+    assert set(database.parent.iterdir()) <= {database, Path(str(database)+"-wal"), Path(str(database)+"-shm")}
 
 
 def test_detail_separates_sources_relations_and_local_bindings(database):
@@ -118,11 +118,16 @@ def test_etag_conditional_get(database, path):
 def test_local_images_are_content_addressed_and_never_follow_symlinks(database, tmp_path):
     png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==")
     digest = hashlib.sha256(png).hexdigest()
-    directory = database.parent / "assets"
-    directory.mkdir()
+    directory = database.parent / "knowledge" / "assets"
+    directory.mkdir(parents=True)
     path = directory / f"{digest}.png"
     path.write_bytes(png)
     url = f"/api/knowledge/assets/{digest}.png"
+    assert request(url).status_code == 404
+    from tools.knowledge_db import register_images
+    from application.store import connect
+    with connect(write=True) as db:
+        register_images(db, directory)
     response = request(url)
     assert response.status_code == 200 and response.content == png
     assert response.headers["content-type"] == "image/png"
@@ -207,7 +212,7 @@ def test_failed_or_reused_release_keeps_published_database(database, manifest):
     with pytest.raises(sqlite3.IntegrityError):
         build_database(invalid, database)
     assert database.read_bytes() == original
-    assert list(database.parent.iterdir()) == [database]
+    assert set(database.parent.iterdir()) <= {database, Path(str(database)+"-wal"), Path(str(database)+"-shm")}
 
 
 def test_reused_historical_label_cannot_reuse_cache_version(database, manifest):
@@ -252,7 +257,11 @@ def test_content_validator_rejects_invalid_manifest(tmp_path, manifest, change):
         invalid["release"]["published_at"] = "2026-01-01"
     with pytest.raises((ValueError, sqlite3.IntegrityError)):
         build_database(invalid, tmp_path / "bad.sqlite")
-    assert not (tmp_path / "bad.sqlite").exists()
+    if (tmp_path / "bad.sqlite").exists():
+        from application.store import connect
+        with connect(path=tmp_path / "bad.sqlite") as db:
+            assert not db.execute('SELECT * FROM kb_release').fetchall()
+            assert not db.execute('SELECT * FROM kb_term').fetchall()
 
 
 def test_validate_detects_tampered_hash_and_alias(database):
@@ -268,7 +277,6 @@ def test_validate_detects_tampered_hash_and_alias(database):
 
 
 def test_cli_init_build_validate_and_no_overwrite(tmp_path, monkeypatch, capsys, manifest):
-    monkeypatch.delenv("ALPHALAKE_KNOWLEDGE_DB", raising=False)
     monkeypatch.setenv("ALPHALAKE_WORKSPACE", str(tmp_path))
     assert main(["init", "--release-id", "empty-test"]) == 0
     assert read_index()["status"] == "ready" and read_index()["terms"] == []

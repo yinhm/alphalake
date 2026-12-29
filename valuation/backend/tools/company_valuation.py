@@ -1,5 +1,4 @@
 """统一公司估值入口：显式配置候选政策，复用批次校验与引擎，输出紧凑JSON。"""
-from data_sources.paths import workspace_path
 
 import argparse
 from datetime import datetime
@@ -19,8 +18,8 @@ SUCCESS = {'illustrative_book_equity_scenario', 'illustrative_enterprise_value_o
 
 def summarize_run(row, run_directory):
     """只读刚由共享入口保存的运行；完整请求与证据仍通过run ID追溯。"""
-    path = Path(run_directory)/(row['run_id']+'.json')
-    run = json.loads(path.read_text())
+    from tools.compare_valuations import load_run
+    run, receipt = load_run(run_directory, row['run_id'])
     if (run['run_id'] != row['run_id'] or run['status'] != row['status']
             or content_hash(dict(request=run['request'],engine_revision=run['engine_revision'])) != row['run_id']
             or run['report']['final']['value_per_share'] != row['value_per_share']):
@@ -46,7 +45,7 @@ def summarize_run(row, run_directory):
         method_assessment=run.get('method_assessment'),
         terminal_sensitivity=run.get('terminal_sensitivity'),
         growth_sensitivity=run.get('growth_sensitivity'),
-        evidence=dict(run_file=str(path.resolve()),request_sha256=content_hash(run['request'])),
+        evidence=dict(run_file=receipt['path'],request_sha256=content_hash(run['request'])),
     )
 
 
@@ -139,7 +138,7 @@ def main():
             return json.loads(subprocess.check_output([args.alphalake,name,args.database,*extra,
                 '--period',period or args.period,'--as-of',args.as_of],text=True,stderr=subprocess.PIPE,timeout=300))
         readiness=command('valuation-readiness','--code',args.code)
-        runs=os.environ.get('ALPHALAKE_VALUATION_RUN_DIR',str(workspace_path('derived', 'valuation-runs')))
+        runs=os.environ.get('ALPHALAKE_VALUATION_RUN_DIR')
         result=company_valuation(readiness,args.code,policies,lambda code:command('export-valuation',code),runs,args.select)
         if args.cash_check:
             result['cash_check']=dict(status='blocked_no_selected_valuation')

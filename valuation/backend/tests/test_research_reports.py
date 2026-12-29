@@ -2,15 +2,14 @@
 import asyncio
 from copy import deepcopy
 import json
-import os
-import time
 
 from fastapi import FastAPI
 import httpx
 import pytest
 
 from api.research import router
-from data_sources.research_reports import catalog, publish, file_digest
+from data_sources.research_reports import catalog, publish, file_digest, manifest_digest, is_published, read_report
+from application.store import connect
 from tools.research_reports import main
 
 
@@ -74,7 +73,7 @@ def test_quarterly_review_category_is_shared_by_publish_filter_and_detail(worksp
 def test_publish_search_detail_documents_and_read_only_pdf(workspace):
     folder, body = draft(workspace)
     published = publish(folder, body)
-    before = file_digest(folder / 'research.json')
+    before = manifest_digest(read_report(folder.name))
     assert published.published_at.tzinfo is not None
     assert request('/api/research?q=３００８６６').json()['total'] == 1
     assert request('/api/research?q=missing').json()['reports'] == []
@@ -92,13 +91,13 @@ def test_publish_search_detail_documents_and_read_only_pdf(workspace):
     assert request('/api/research/test-report/files/source?download=true').headers['content-disposition'].startswith('attachment;')
     assert file.headers['x-content-type-options'] == 'nosniff' and 'sandbox' in file.headers['content-security-policy']
     assert request('/api/research/test-report/files/not-registered').status_code == 404
-    assert file_digest(folder / 'research.json') == before
+    assert manifest_digest(read_report(folder.name)) == before
     assert not (folder / '.research.pending.json').exists()
     with pytest.raises(ValueError, match='already published'):
         publish(folder, body)
 
 
-def test_order_pagination_and_corrupt_registration_are_explicit(workspace):
+def test_order_pagination_and_loose_files_cannot_publish(workspace):
     for identifier, day in [('older', '2026-10-10'), ('newer', '2026-10-17'), ('unknown-date', None)]:
         folder, body = draft(workspace, identifier, research_date=day)
         publish(folder, body)
@@ -107,12 +106,12 @@ def test_order_pagination_and_corrupt_registration_are_explicit(workspace):
     (bad / 'research.json').write_text('{not JSON')
     response = request('/api/research?limit=1&offset=0').json()
     assert response['total'] == 3 and response['reports'][0]['id'] == 'newer'
-    assert response['issues'] == [dict(id='broken', code='invalid_report', message='研究登记字段或内容无效')]
+    assert response['issues'] == []
     assert request('/api/research?limit=1&offset=1').json()['reports'][0]['id'] == 'older'
     assert request('/api/research?limit=1&offset=2').json()['reports'][0]['id'] == 'unknown-date'
     assert request('/api/research?offset=-1').status_code == 422
     assert request('/api/research?kind=unknown').status_code == 422
-    assert request('/api/research/broken').status_code == 422
+    assert request('/api/research/broken').status_code == 404
 
 
 @pytest.mark.parametrize('path', ['/etc/passwd', '../secret.txt', 'research\\secret.txt', 'research/secret.html',
@@ -122,7 +121,7 @@ def test_publish_rejects_unsafe_or_unsupported_files(workspace, path):
     body['files'][2]['path'] = path
     with pytest.raises(ValueError):
         publish(folder, body)
-    assert not (folder / 'research.json').exists()
+    assert not is_published(folder.name)
 
 
 def test_symlink_escape_and_hash_tampering_are_rejected(workspace, tmp_path_factory):
@@ -137,6 +136,9 @@ def test_symlink_escape_and_hash_tampering_are_rejected(workspace, tmp_path_fact
     assert request('/api/research/test-report/files/source').status_code == 422
     assert request('/api/research/test-report').json()['files'][2]['available'] is False
     (folder / 'report.md').write_text('tampered')
+    assert request('/api/research/test-report').status_code == 200
+    with connect(write=True) as db:
+        db.execute("UPDATE research_document SET body='corrupt'")
     assert request('/api/research/test-report').status_code == 409
     assert request('/api/research/test-report/files/report').status_code == 409
 
@@ -157,7 +159,7 @@ def test_publish_requires_id_match_known_schema_and_valid_text(workspace):
         body[field] = value
         with pytest.raises(ValueError):
             publish(folder, body)
-        assert not (folder / 'research.json').exists()
+        assert not is_published(folder.name)
     body = deepcopy(original)
     body['files'][0]['sha256'] = '0' * 64
     with pytest.raises(ValueError, match='hash mismatch'):
@@ -165,7 +167,7 @@ def test_publish_requires_id_match_known_schema_and_valid_text(workspace):
     (folder / 'report.md').write_bytes(b'\xff\xfe')
     with pytest.raises(UnicodeError):
         publish(folder, original)
-    assert not (folder / 'research.json').exists()
+    assert not is_published(folder.name)
 
 
 def test_publish_cli_and_validate(workspace, monkeypatch, capsys):
@@ -180,101 +182,28 @@ def test_publish_cli_and_validate(workspace, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)['status'] == 'verified'
 
 
-def test_catalog_and_direct_read_reject_aliased_roots(workspace):
+def test_catalog_detached_and_documents_independent_of_editing_directory(workspace):
     folder, body = draft(workspace)
     publish(folder, body)
-    assert catalog()['total'] == 1
-    root = workspace / 'research'
-    target = workspace / 'other'
-    root.rename(target)
-    root.symlink_to(target, target_is_directory=True)
-    assert request('/api/research').status_code == 422
-    assert request('/api/research/test-report').status_code == 422
-    with pytest.raises(ValueError, match='canonical'):
-        publish(folder, body)
+    first = catalog()['reports'][0]
+    first['tickers'].clear()
+    assert catalog()['reports'][0]['tickers'] == body['tickers']
+    original = (folder/'report.md').read_bytes()
+    (folder/'report.md').unlink()
+    assert request('/api/research/test-report/files/report').content == original
+    with connect() as db:
+        assert db.execute('SELECT count(*) FROM research_document').fetchone()[0] == 2
+        assert db.execute("SELECT document_sha256 FROM research_file WHERE id='source'").fetchone()[0] is None
+    (workspace/'cninfo/objects/test.pdf').write_bytes(b'changed')
+    assert request('/api/research/test-report/files/source').status_code == 409
 
 
-def test_catalog_reuses_unchanged_validation_and_returns_detached_page(workspace, monkeypatch):
-    from data_sources import research_reports as reports
-    for identifier in ('first', 'second'):
-        folder, body = draft(workspace, identifier)
-        publish(folder, body)
-    original = reports._read_manifest
-    reads = []
-
-    def tracked(path, identifier):
-        reads.append(identifier)
-        return original(path, identifier)
-
-    monkeypatch.setattr(reports, '_read_manifest', tracked)
-    first = catalog()
-    assert sorted(reads) == ['first', 'second']
-    first['reports'][0]['title'] = '外部修改不得污染缓存'
-    first['reports'][0]['tickers'].clear()
-    assert catalog(query='３００８６６')['total'] == 2
-    fresh = catalog(offset=1, limit=1)['reports'][0]
-    assert fresh['title'] == '合成安克研究' and fresh['tickers'] == ['SZSE:300866']
-    assert len(reads) == 2
-
-
-def test_cached_catalog_detects_same_size_edit_even_with_restored_mtime(workspace):
-    folder, body = draft(workspace, title='初版研究')
-    publish(folder, body)
-    assert catalog(query='初版')['total'] == 1
-    path = folder/'research.json'
-    before = path.stat()
-    encoded = path.read_text().replace('初版研究', '修订研究')
-    assert len(encoded.encode()) == before.st_size
-    # 同一内核时钟tick内ctime可能相同；本例核验ctime变化后、mtime恢复时的缓存失效。
-    time.sleep(0.01)
-    path.write_text(encoded)
-    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
-    assert path.stat().st_ctime_ns != before.st_ctime_ns
-    assert catalog(query='初版')['total'] == 0
-    assert catalog(query='修订')['reports'][0]['title'] == '修订研究'
-    path.write_text('{broken JSON')
-    rejected = catalog()
-    assert rejected['reports'] == [] and rejected['issues'][0]['code'] == 'invalid_report'
-    path.write_text(encoded)
-    assert catalog()['total'] == 1 and catalog()['issues'] == []
-
-
-def test_cached_catalog_observes_atomic_replacement_addition_and_removal(workspace):
-    folder, body = draft(workspace, 'first')
-    publish(folder, body)
-    assert catalog()['total'] == 1
-    path = folder/'research.json'
-    record = json.loads(path.read_text())
-    record['kind'] = 'thesis'
-    pending = folder/'pending.json'
-    pending.write_text(json.dumps(record))
-    pending.replace(path)
-    assert catalog(kind='thesis')['total'] == 1
-    other, metadata = draft(workspace, 'second')
-    publish(other, metadata)
-    assert catalog()['total'] == 2
-    path.unlink()
-    assert [row['id'] for row in catalog()['reports']] == ['second']
-
-
-def test_cached_catalog_rejects_folder_and_manifest_symlink_replacements(workspace):
-    folder, body = draft(workspace)
-    publish(folder, body)
-    assert catalog()['total'] == 1
-    relocated = workspace/'relocated'
-    folder.rename(relocated)
-    folder.symlink_to(relocated, target_is_directory=True)
-    assert catalog()['reports'] == [] and catalog()['issues'][0]['code'] == 'invalid_report'
-    assert request('/api/research/test-report').status_code == 422
-    folder.unlink()
-    relocated.rename(folder)
-    assert catalog()['total'] == 1
-    source = folder/'research.json'
-    target = workspace/'registration.json'
-    source.rename(target)
-    source.symlink_to(target)
-    assert catalog()['reports'] == [] and catalog()['issues'][0]['code'] == 'invalid_report'
-    assert request('/api/research/test-report').status_code == 422
+def test_unregistered_previous_rolls_back_documents(workspace):
+    with pytest.raises(ValueError, match='前序'):
+        publish(*draft(workspace, previous_id='unknown'))
+    assert catalog()['total'] == 0
+    with connect() as db:
+        assert db.execute('SELECT count(*) FROM research_document').fetchone()[0] == 0
 
 
 def test_catalog_cache_isolated_between_workspaces(workspace, tmp_path, monkeypatch):

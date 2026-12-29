@@ -11,6 +11,7 @@ import shutil
 import unicodedata
 
 from data_sources.paths import workspace_path
+from data_sources.research_reports import is_published
 
 CONTRACT = 'alphalake-research-charts-v1'
 COLORS = ['#28556b', '#319488', '#c18b45', '#7c779b', '#718292']
@@ -306,7 +307,7 @@ def render(payload, output):
     research = workspace / 'research'
     if not output.is_relative_to(research) or output == research:
         raise ValueError('图表只写入workspace/research下的新目录')
-    if output.exists() or any((p / 'research.json').exists() for p in [output, *output.parents] if p.is_relative_to(research)):
+    if output.exists() or any(is_published(p.name) for p in [output, *output.parents] if p.parent == research):
         raise ValueError('不能覆盖图表或已登记的冻结报告')
     verified = validate(payload, workspace)
     # pyplot.close解除登记后仍有循环引用，及时回收前一份公司的图形及像素缓冲。

@@ -1,18 +1,16 @@
 """宏观消费快照及不可变期次；请求侧不连接主库或启动采集。"""
 from datetime import date, datetime
 from decimal import Decimal
-import fcntl
+import sqlite3
 import hashlib
 import json
-import os
 import re
-from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from data_sources.paths import workspace_path
+from application.store import connect
 
 IDENTIFIER = r'^[a-z0-9][a-z0-9-]{1,100}$'
 CODE = r'^cn_[a-z0-9_]{2,100}$'
@@ -194,49 +192,55 @@ def content_hash(snapshot, commentary):
     return hashlib.sha256(encoded([facts, commentary.model_dump(mode='json')])).hexdigest()
 
 
-def root_path():
-    root = workspace_path('macro').resolve()
-    if not root.is_relative_to(workspace_path().resolve()):
-        raise MacroPageError(422, '宏观发布目录越界')
-    return root
-
-
-def read_json(path):
-    root = root_path()
-    resolved = path.resolve()
-    if not resolved.is_relative_to(root) or not resolved.is_file():
-        raise MacroPageError(404, '宏观发布文件不存在或路径越界')
-    try:
-        if resolved.stat().st_size > MAX_BYTES:
-            raise MacroPageError(422, '宏观发布文件超出限制')
-        raw = resolved.read_bytes()
-        return json.loads(raw), raw
-    except (ValueError, UnicodeError, OSError) as exc:
-        raise MacroPageError(422, '宏观发布文件无效') from exc
+def _catalog(db):
+    entries = []
+    for key, raw, digest in db.execute('SELECT id,entry,content_hash FROM macro_publication ORDER BY rowid DESC'):
+        entry = json.loads(raw)
+        if entry['id'] != key or entry['content_hash'] != digest:
+            raise ValueError('宏观期次登记不符')
+        entries.append(entry)
+    index = dict(contract='alphalake-macro-index-v1', current_id=entries[0]['id'] if entries else None,
+                 publications=entries)
+    return Index.model_validate(index).model_dump(mode='json')
 
 
 def catalog():
-    path = root_path() / 'index.json'
-    if not path.exists() and not path.is_symlink():
-        return {'contract': 'alphalake-macro-index-v1', 'current_id': None, 'publications': []}
-    value, _ = read_json(path)
     try:
-        return Index.model_validate(value).model_dump(mode='json')
-    except ValueError as exc:
+        with connect() as db:
+            return _catalog(db)
+    except FileNotFoundError:
+        return dict(contract='alphalake-macro-index-v1', current_id=None, publications=[])
+    except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as exc:
         raise MacroPageError(422, '宏观发布目录无效') from exc
 
 
 def read_page(identifier):
     if not re.fullmatch(IDENTIFIER, identifier):
         raise MacroPageError(404, '宏观期次不存在')
-    entry = next((p for p in catalog()['publications'] if p['id'] == identifier), None)
-    if entry is None:
+    try:
+        with connect() as db:
+            row = db.execute('SELECT entry,page,content_hash FROM macro_publication WHERE id=?',(identifier,)).fetchone()
+    except FileNotFoundError:
+        row = None
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        raise MacroPageError(503, '宏观期次不可用') from exc
+    if row is None:
         raise MacroPageError(404, '宏观期次不存在')
-    value, raw = read_json(workspace_path('macro', 'publications', identifier + '.json'))
-    if hashlib.sha256(raw).hexdigest() != entry['sha256']:
+    try:
+        entry = Entry.model_validate_json(row[0]).model_dump(mode='json')
+    except ValueError as exc:
+        raise MacroPageError(422, '宏观发布目录无效') from exc
+    if row[2] != entry['content_hash'] or entry['id'] != identifier:
+        raise MacroPageError(409, '宏观登记与期次不符')
+    return validate_page(entry, row[1].encode())
+
+
+def validate_page(entry, raw):
+    identifier = entry['id']
+    if len(raw) > MAX_BYTES or hashlib.sha256(raw).hexdigest() != entry['sha256']:
         raise MacroPageError(409, '宏观发布哈希不匹配')
     try:
-        page = Page.model_validate(value)
+        page = Page.model_validate_json(raw)
     except ValueError as exc:
         raise MacroPageError(422, '宏观发布数据或点评绑定无效') from exc
     if (page.id != identifier or page.content_hash != entry.get('content_hash')
@@ -255,52 +259,30 @@ def publish(snapshot, commentary, identifier):
     if identifier == 'history' or not re.fullmatch(IDENTIFIER, identifier):
         raise ValueError('宏观期次ID无效')
     snapshot, commentary = Snapshot.model_validate(snapshot), Commentary.model_validate(commentary)
-    folder = root_path()
-    folder.mkdir(parents=True, exist_ok=True)
-    work = workspace_path('derived', 'macro-pages').resolve()
-    if not work.is_relative_to(workspace_path().resolve()):
-        raise ValueError('宏观发布工作目录越界')
-    work.mkdir(parents=True, exist_ok=True)
-    with (work / 'publish.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        index = catalog()
+    with connect(write=True) as db:
+        index = _catalog(db)
         digest = content_hash(snapshot, commentary)
         for entry in index['publications']:
             if entry['id'] == identifier and entry['content_hash'] != digest:
                 raise ValueError('宏观期次已发布，不允许覆盖；请使用新ID')
+        for entry in index['publications']:
             if entry['content_hash'] == digest:
                 return read_page(entry['id'])
         now = datetime.now(timezone.utc)
         page = Page(id=identifier, published_at=now, previous_id=index['current_id'], content_hash=digest,
                     snapshot=snapshot, commentary=commentary)
-        publications = folder / 'publications'
-        publications.mkdir(exist_ok=True)
-        path = publications / (page.id + '.json')
-        if not publications.resolve().is_relative_to(folder.resolve()):
-            raise ValueError('宏观发布目录越界')
         raw = encoded(page.model_dump(mode='json'))
-        if len(raw) > MAX_BYTES:
-            raise ValueError('宏观发布文件超出限制')
-        with path.open('xb') as stream:
-            stream.write(raw)
-            stream.flush()
-            os.fsync(stream.fileno())
         entry = dict(id=page.id, title=commentary.title, summary=commentary.summary,
                      published_at=now.isoformat(), exported_at=snapshot.exported_at.isoformat(),
                      content_hash=digest, sha256=hashlib.sha256(raw).hexdigest(),
                      series_count=len(snapshot.series), observation_count=sum(len(s.points) for s in snapshot.series),
                      latest_statistical_period=max(p.period_end for s in snapshot.series for p in s.points).isoformat())
-        index['current_id'] = page.id
-        index['publications'].insert(0, entry)
-        pending = work / 'index.pending.json'
-        try:
-            with pending.open('xb') as stream:
-                stream.write(encoded(Index.model_validate(index).model_dump(mode='json')))
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(pending, folder / 'index.json')
-        except BaseException:
-            path.unlink(missing_ok=True)
-            pending.unlink(missing_ok=True)
-            raise
+        insert_page(db, entry, raw)
+        _catalog(db)
         return page
+
+
+def insert_page(db, entry, raw):
+    page = validate_page(entry, raw)
+    db.execute('INSERT INTO macro_publication VALUES(?,?,?,?)',
+               (page.id, encoded(entry).decode(), raw.decode(), page.content_hash))

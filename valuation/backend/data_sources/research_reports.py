@@ -1,17 +1,15 @@
 """读取workspace内已登记的研究交付；不访问财务库或估值引擎。"""
 from datetime import date, datetime, timezone
-from functools import lru_cache
 import hashlib
 import json
-import os
-from pathlib import Path, PurePosixPath
-import re
-import stat
+import sqlite3
+from pathlib import PurePosixPath
 import unicodedata
 from typing import Literal, get_args
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from application.store import connect
 from .paths import workspace_path
 
 CONTRACT = 'alphalake-research-v1'
@@ -100,87 +98,53 @@ def file_path(value):
     return path
 
 
+def manifest_digest(report):
+    raw = (report.model_dump_json(indent=2) + '\n').encode()
+    if len(raw) > MAX_MANIFEST:
+        raise ValueError('research registration exceeds size limit')
+    return hashlib.sha256(raw).hexdigest()
+
+
+def is_published(identifier):
+    try:
+        with connect() as db:
+            return db.execute('SELECT 1 FROM research_report WHERE id=?', (identifier,)).fetchone() is not None
+    except FileNotFoundError:
+        return False
+
+
 def read_report(identifier):
-    if not re.fullmatch(IDENTIFIER, identifier):
-        raise ResearchError(404, 'report_missing', '研究报告不存在')
-    folder = workspace_path('research', identifier)
     try:
-        if (workspace_path('research').is_symlink() or folder.is_symlink()
-                or not folder.resolve().is_relative_to(workspace_path().resolve())):
-            raise ResearchError(422, 'invalid_report', '研究目录不能使用别名')
-    except (OSError, RuntimeError) as exc:
-        raise ResearchError(422, 'invalid_report', '研究目录无法解析') from exc
-    return _read_manifest(folder / 'research.json', identifier)
-
-
-def _read_manifest(path, identifier):
-    try:
-        info = path.lstat()
-        if info.st_size > MAX_MANIFEST or stat.S_ISLNK(info.st_mode):
-            raise ResearchError(422, 'invalid_report', '研究登记文件不合格')
-        body = ResearchReport.model_validate_json(path.read_bytes())
-    except FileNotFoundError as exc:
-        raise ResearchError(404, 'report_missing', '研究报告不存在') from exc
-    except (OSError, ValidationError) as exc:
-        raise ResearchError(422, 'invalid_report', '研究登记字段或内容无效') from exc
-    if body.id != identifier:
-        raise ResearchError(422, 'invalid_report', '研究ID与目录不一致')
-    return body
-
-
-@lru_cache(maxsize=16384)
-def _catalog_entry(path, signature):
-    # 文件身份、大小及纳秒mtime/ctime进入缓存键，原地修改与替换均须重新校验。
-    path = Path(path)
-    report = _read_manifest(path, path.parent.name)
-    fields = [report.title, report.summary, *report.tickers]
-    return ((report.research_date or date.min, report.published_at, report.id), report.kind,
-            unicodedata.normalize('NFKC', ' '.join(fields)).casefold(),
-            report.model_dump_json(exclude={'files'}))
+        with connect() as db:
+            row = db.execute('SELECT metadata,manifest_sha256 FROM research_report WHERE id=?', (identifier,)).fetchone()
+            if row:
+                files = [dict(f) for f in db.execute(
+                    'SELECT id,path,label,sha256 FROM research_file WHERE report_id=? ORDER BY ordinal', (identifier,))]
+                report = ResearchReport.model_validate(dict(json.loads(row[0]), files=files))
+                if report.id != identifier or manifest_digest(report) != row[1]:
+                    raise ValueError('登记与研究编号不符')
+                return report
+    except FileNotFoundError:
+        pass
+    except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
+        raise ResearchError(503, 'invalid_report', '研究登记或哈希无效') from exc
+    raise ResearchError(404, 'report_missing', '研究报告不存在')
 
 
 def catalog(query='', kind=None, offset=0, limit=20):
-    reports, issues = [], []
-    root = workspace_path('research')
     needle = unicodedata.normalize('NFKC', query).casefold().strip()
-    if root.is_symlink() or (root.exists() and not root.is_dir()):
-        raise ResearchError(422, 'invalid_directory', '研究根目录必须是workspace内的实际目录')
-    if root.exists():
-        root = root.resolve()
-        with os.scandir(root) as entries:
-            folders = sorted(entries, key=lambda entry: entry.name)
-        for folder in folders:
-            identifier = folder.name
-            path = os.path.join(folder.path, 'research.json')
-            try:
-                if not folder.is_dir():
-                    continue
-                try:
-                    info = os.stat(path, follow_symlinks=False)
-                except FileNotFoundError:
-                    continue
-                if not re.fullmatch(IDENTIFIER, identifier):
-                    raise ResearchError(404, 'report_missing', '研究报告不存在')
-                if folder.is_symlink():
-                    raise ResearchError(422, 'invalid_report', '研究目录不能使用别名')
-                if stat.S_ISLNK(info.st_mode) or info.st_size > MAX_MANIFEST:
-                    raise ResearchError(422, 'invalid_report', '研究登记文件不合格')
-                signature = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-                order, category, text, encoded = _catalog_entry(path, signature)
-            except ResearchError as exc:
-                issues.append(dict(id=identifier, code=exc.code, message=str(exc)))
-                continue
-            except OSError:
-                issues.append(dict(id=identifier, code='invalid_report', message='研究登记字段或内容无效'))
-                continue
-            if kind and kind != category:
-                continue
-            if needle and needle not in text:
-                continue
-            reports.append((order, encoded))
-    reports.sort(key=lambda row: row[0], reverse=True)
-    return dict(contract=CONTRACT, total=len(reports), offset=offset, limit=limit, issues=issues,
-                reports=[json.loads(encoded) for _, encoded in reports[offset:None if limit is None else offset + limit]])
+    where = " FROM research_report WHERE (? IS NULL OR kind=?) AND (?='' OR instr(search_text,?))"
+    args = (kind, kind, needle, needle)
+    try:
+        with connect() as db:
+            total = db.execute('SELECT count(*)' + where, args).fetchone()[0]
+            sql = 'SELECT metadata' + where + ' ORDER BY research_date DESC,published_at DESC,id DESC LIMIT ? OFFSET ?'
+            reports = [json.loads(row[0]) for row in db.execute(sql, (*args, -1 if limit is None else limit, offset))]
+    except FileNotFoundError:
+        total, reports = 0, []
+    except (sqlite3.Error, OSError, ValueError) as exc:
+        raise ResearchError(503, 'invalid_directory', '研究目录不可用') from exc
+    return dict(contract=CONTRACT, total=total, offset=offset, limit=limit, issues=[], reports=reports)
 
 
 def registered_file(report, identifier):
@@ -190,12 +154,24 @@ def registered_file(report, identifier):
     return item
 
 
+TEXT = {'.md', '.json', '.csv', '.txt'}
+
+
 def verified_file(report, identifier):
     item = registered_file(report, identifier)
+    if PurePosixPath(item.path).suffix.lower() in TEXT:
+        with connect() as db:
+            row = db.execute('SELECT body FROM research_document WHERE sha256=?', (item.sha256,)).fetchone()
+        if row is None:
+            raise ResearchError(404, 'file_missing', '研究内容缺失')
+        data = row[0].encode()
+        if hashlib.sha256(data).hexdigest() != item.sha256:
+            raise ResearchError(409, 'file_changed', '研究内容哈希与登记不一致')
+        return item, data
     path = file_path(item.path)
     try:
         if file_digest(path) != item.sha256:
-            raise ResearchError(409, 'file_changed', '研究文件已变化，请核对登记版本')
+            raise ResearchError(409, 'file_changed', '研究附件已变化，请核对登记版本')
     except OSError as exc:
         raise ResearchError(404, 'file_missing', '登记的研究文件无法读取') from exc
     return item, path
@@ -206,28 +182,58 @@ def report_detail(identifier, document=None):
     item = registered_file(report, document or report.report_file)
     if not item.path.endswith('.md'):
         raise ResearchError(422, 'not_document', '所选文件不是Markdown文档')
-    path = file_path(item.path)
-    try:
-        with path.open('rb') as stream:
-            content = stream.read(MAX_DOCUMENT + 1)
-        if len(content) > MAX_DOCUMENT:
-            raise ResearchError(422, 'document_too_large', '研究正文超过阅读大小限制')
-        if hashlib.sha256(content).hexdigest() != item.sha256:
-            raise ResearchError(409, 'file_changed', '研究正文已变化，请核对登记版本')
-        markdown = content.decode('utf-8')
-    except (OSError, UnicodeDecodeError) as exc:
-        raise ResearchError(422, 'invalid_document', '研究正文无法按UTF-8读取') from exc
+    _, content = verified_file(report, item.id)
+    if len(content) > MAX_DOCUMENT:
+        raise ResearchError(422, 'document_too_large', '研究正文超过阅读大小限制')
+    markdown = content.decode()
+    with connect() as db:
+        sizes = dict(db.execute('SELECT id,size_bytes FROM research_file WHERE report_id=?', (identifier,)))
     files = []
     for entry in report.files:
-        try:
-            size = file_path(entry.path).stat().st_size
-        except (ResearchError, OSError):
-            size = None
+        suffix = PurePosixPath(entry.path).suffix.lower()
+        size = sizes[entry.id]
+        if suffix not in TEXT:
+            try:
+                if size != file_path(entry.path).stat().st_size:
+                    size = None
+            except (ResearchError, OSError):
+                size = None
         files.append(dict(**entry.model_dump(), available=size is not None, size_bytes=size,
-                          media_type=MEDIA[PurePosixPath(entry.path).suffix.lower()],
-                          url=f'/api/research/{report.id}/files/{entry.id}'))
+                          media_type=MEDIA[suffix], url=f'/api/research/{report.id}/files/{entry.id}'))
     return dict(report=report.model_dump(mode='json', exclude={'files'}), files=files,
                 document=dict(id=item.id, label=item.label, path=item.path, body_md=markdown))
+
+
+def insert_report(db, report):
+    fields = [report.title, report.summary, *report.tickers]
+    db.execute('INSERT INTO research_report VALUES(?,?,?,?,?,?,?,?)', (
+        report.id, report.kind, report.research_date.isoformat() if report.research_date else None,
+        report.published_at.astimezone(timezone.utc).isoformat(timespec='microseconds'), report.previous_id,
+        unicodedata.normalize('NFKC', ' '.join(fields)).casefold(),
+        report.model_dump_json(exclude={'files'}), manifest_digest(report)))
+    db.executemany('INSERT INTO research_security VALUES(?,?)', ((report.id, t) for t in set(report.tickers)))
+    for i, item in enumerate(report.files):
+        path = file_path(item.path)
+        size = path.stat().st_size
+        suffix = PurePosixPath(item.path).suffix.lower()
+        doc = None
+        if suffix != path.suffix.lower():
+            raise ValueError("登记文件类型和路径不符")
+        if suffix in TEXT:
+            if suffix == '.md' and size > MAX_DOCUMENT:
+                raise ValueError('Markdown document exceeds reading limit')
+            raw = path.read_bytes()
+            actual = hashlib.sha256(raw).hexdigest()
+            if b'\x00' in raw:
+                raise ValueError('文本含有二进制内容')
+            db.execute('INSERT OR IGNORE INTO research_document VALUES(?,?)', (actual, raw.decode()))
+            doc = actual
+        else:
+            actual = file_digest(path)
+        if actual != item.sha256:
+            raise ValueError('supplied file hash mismatch: ' + item.id)
+        db.execute('INSERT INTO research_file VALUES(?,?,?,?,?,?,?,?)',
+                   (report.id, item.id, i, item.path, item.label, actual, size, doc))
 
 
 def publish(directory, metadata):
@@ -237,8 +243,7 @@ def publish(directory, metadata):
     expected = workspace_path('research', directory.name).resolve()
     if directory != expected or directory.is_symlink():
         raise ValueError('publish into workspace/research/<id>')
-    target = directory / 'research.json'
-    if target.exists():
+    if is_published(directory.name):
         raise ValueError('research ID already published; use a new version ID')
     body = json.loads(json.dumps(metadata))
     body.setdefault('published_at', datetime.now(timezone.utc).isoformat())
@@ -252,20 +257,9 @@ def publish(directory, metadata):
     report = ResearchReport.model_validate(body)
     if report.id != directory.name:
         raise ValueError('research ID differs from directory')
-    for item in report.files:
-        if item.path.endswith('.md'):
-            path = file_path(item.path)
-            if path.stat().st_size > MAX_DOCUMENT:
-                raise ValueError('Markdown document exceeds reading limit')
-            path.read_text(encoding='utf-8')
-    encoded = report.model_dump_json(indent=2) + '\n'
-    if len(encoded.encode('utf-8')) > MAX_MANIFEST:
-        raise ValueError('research registration exceeds size limit')
-    pending = directory / '.research.pending.json'
-    with pending.open('x', encoding='utf-8') as stream:
-        stream.write(encoded)
     try:
-        target.hardlink_to(pending)
-    finally:
-        pending.unlink()
+        with connect(write=True) as db:
+            insert_report(db, report)
+    except sqlite3.IntegrityError as exc:
+        raise ValueError('研究版本已存在或前序报告未登记') from exc
     return report

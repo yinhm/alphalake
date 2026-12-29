@@ -276,47 +276,58 @@ def test_etag_scoped_to_query_and_tampering_invalidates_cache(workspace, publish
     etag = response.headers['etag']
     assert client.get(url,headers={'If-None-Match':etag}).status_code == 304
     assert client.get(url+'?q=600001',headers={'If-None-Match':etag}).status_code == 200
-    path = workspace / 'derived/valuation-results/first/index.json'
-    data = json.loads(path.read_text());data['rows'][0]['condition_value_cny_per_share'] += 1
-    save(path,data)
+    with source.connect(write=True) as db:
+        data = json.loads(db.execute("SELECT payload FROM screen_row WHERE ordinal=0").fetchone()[0])
+        data['condition_value_cny_per_share'] += 1
+        db.execute("UPDATE screen_row SET payload=? WHERE ordinal=0", (source.encoded(data),))
     assert client.get(url).status_code == 503
     with pytest.raises(ValueError,match='摘要字节发生变化'):
         tool.build('all-test','first',activate=True)
 
 
 def test_bad_sources_and_failed_publication_preserve_previous_pointer(workspace, published, monkeypatch):
-    before = (workspace/'derived/valuation-results/current.json').read_bytes()
-    original = tool.atomic_json
-    def fail_pointer(path, body):
-        if path.name == 'current.json': raise OSError('synthetic pointer failure')
-        return original(path,body)
-    monkeypatch.setattr(tool,'atomic_json',fail_pointer)
+    before = source.registry()
+    original = tool.save_selection
+    def fail_pointer(db, body):
+        original(db, body)
+        raise OSError('synthetic pointer failure')
+    monkeypatch.setattr(tool,'save_selection',fail_pointer)
     with pytest.raises(OSError): tool.build('all-test','next',activate=True)
-    assert (workspace/'derived/valuation-results/current.json').read_bytes() == before
-    monkeypatch.setattr(tool,'atomic_json',original)
+    assert source.registry() == before
+    monkeypatch.setattr(tool,'save_selection',original)
     tool.build('all-test','next',activate=True)
     tool.activate('first')
     assert source.registry()['current'] == 'first'
-    model = workspace/'research/company-1/valuation.json'
-    model.write_text('{}')
+    corrupt('company-1', 'valuation')
     with pytest.raises(ValueError): tool.build('all-test','corrupt',activate=True)
     assert source.registry()['current'] == 'first'
+
+
+def corrupt(report, identifier):
+    with source.connect(write=True) as db:
+        changed = db.execute("UPDATE research_document SET body='{}' WHERE sha256=("
+                             "SELECT sha256 FROM research_file WHERE report_id=? AND id=?)", (report, identifier))
+        assert changed.rowcount == 1
 
 
 def test_resigned_numeric_mismatch_still_rejected(workspace, published):
     path = workspace/'research/all-test/results.json'
     value = json.loads(path.read_text());value['results'][0]['condition_value_cny_per_share'] = 1
     save(path,value)
-    manifest = workspace/'research/all-test/research.json'
-    data = json.loads(manifest.read_text())
-    next(row for row in data['files'] if row['id']=='results')['sha256'] = file_digest(path)
-    save(manifest,data)
+    report = tool.read_report('all-test')
+    with source.connect(write=True) as db:
+        sha = file_digest(path)
+        next(f for f in report.files if f.id == 'results').sha256 = sha
+        db.execute("UPDATE research_report SET manifest_sha256=? WHERE id='all-test'", (tool.manifest_digest(report),))
+        db.execute("INSERT INTO research_document VALUES(?,?)", (sha, path.read_text()))
+        db.execute("UPDATE research_file SET sha256=?,document_sha256=?,size_bytes=? WHERE id='results' AND report_id='all-test'",
+                   (sha, sha, path.stat().st_size))
     with pytest.raises(ValueError,match='数值或报价不一致'): tool.build('all-test','bad',activate=True)
     assert source.registry()['current'] == 'first'
 
 
 def test_alias_paths_and_invalid_ids_rejected(workspace, published, client):
-    path = workspace/'derived/valuation-results/first/index.json'
+    path = workspace/'alphalake.sqlite'
     alias = path.with_name('source.json');path.rename(alias);path.symlink_to(alias)
     assert client.get('/api/valuation-results/first').status_code == 503
     with pytest.raises(ValueError): tool.project('all-test','../outside')
@@ -401,8 +412,8 @@ def test_screen_story_requires_explicit_evidence_and_registered_hashes(workspace
     register_story('base','2026-06-30')
     register_story('update','2026-09-30','base')
     assert max(candidates(seed)[ticker], key=rank)[0].id == 'update'
-    (workspace/'research/update/screen-story.json').write_text('{}')
-    with pytest.raises(ValueError,match='文件已变化'):
+    corrupt('update','screen-story')
+    with pytest.raises(ValueError,match='哈希与登记不一致'):
         candidates(seed)
 
 
@@ -429,17 +440,18 @@ def test_pending_research_binds_filing_without_borrowing_a_value(workspace):
     note('base', 'complete', 'initial_coverage')
     note('filing', 'complete', 'research_note',
          evidence=dict(ticker=ticker, documents={k:dict(pages=[1]) for k in ('FY','H1','Q3')}))
-    manifest = workspace/'research/filing/research.json'
+    manifest = tool.manifest_digest(tool.read_report('filing'))
     note('pending', 'partial', 'research_note', **{'screen-pending': dict(
         contract='screen-pending-v1', role='pending', ticker=ticker, period=period,
-        thesis='未算', counterevidence='研发不足', filing_id='filing', filing_sha256=file_digest(manifest))})
+        thesis='未算', counterevidence='研发不足', filing_id='filing', filing_sha256=manifest)})
     seed = {ticker:dict(ticker=ticker, report_id='base', financial_period=period, admission='ready', reference_industry='test')}
     current = dict(name='test', admission='ready', missing_fields=[], value=200, market={}, period=period)
     row, _ = build_row(seed[ticker], candidates(seed)[ticker], current, '', {})
     assert row['admission'] == 'not_calculated' and row['research']['filing_id'] == 'filing'
     assert row['condition_value_cny_per_share'] is row['run_id'] is None
-    manifest.write_text(manifest.read_text()+'\n')
-    with pytest.raises(ValueError, match='原文研究'):
+    with source.connect(write=True) as db:
+        db.execute("UPDATE research_report SET manifest_sha256='changed' WHERE id='filing'")
+    with pytest.raises(ValueError, match='研究登记或哈希无效'):
         candidates(seed)
 
 
@@ -493,8 +505,7 @@ def test_story_replacement_checks_evidence_on_both_switch_paths(workspace, monke
     tool.publish_projection(old, True)
     tool.publish_projection(proposal)
     facts['release_id'] = 'other-source-release'
-    pointer = source.result_path('current.json')
-    before = pointer.read_bytes()
+    before = source.registry()
     with pytest.raises(ValueError, match='缺少同版事实'):
         tool.activate('alternative')
     frozen_basis(bundle, create=True)
@@ -502,7 +513,7 @@ def test_story_replacement_checks_evidence_on_both_switch_paths(workspace, monke
         tool.activate('alternative')
     with pytest.raises(ValueError, match='story-revision'):
         tool.publish_projection(proposal, True)
-    assert pointer.read_bytes() == before
+    assert source.registry() == before
     changed = deepcopy(old)
     changed['dataset']['id'] = 'changed'
     row = changed['rows'][0]

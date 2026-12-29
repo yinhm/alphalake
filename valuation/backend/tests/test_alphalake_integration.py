@@ -104,15 +104,19 @@ def near(a,b):
 @pytest.mark.parametrize('company', ['anker','moutai'])
 @pytest.mark.parametrize('scenario', ['cautious','central','expansive'])
 def test_real_http_forecast_bridge_and_replay(exports,tmp_path,monkeypatch,company,scenario):
-    monkeypatch.setenv('ALPHALAKE_VALUATION_RUN_DIR',str(tmp_path))
+    monkeypatch.delenv('ALPHALAKE_VALUATION_RUN_DIR', raising=False)
+    monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
     req = request_for(exports,company,scenario)
     with TestClient(app) as client:
         response = client.post('/api/valuation/from-alphalake',json=req)
         assert response.status_code == 200,response.text
         result = response.json()
         assert client.post('/api/valuation/from-alphalake',json=req).json() == result
-    stored, = tmp_path.glob('*.json')
-    assert json.loads(stored.read_text()) == result
+    from tools.compare_valuations import load_run
+    from tools.list_valuation_runs import list_runs
+    assert load_run(None, result['run_id'])[0] == result
+    assert list_runs([None], req['data']['code'])['matched_count'] == 1
+    assert not list(tmp_path.glob('*.json'))
     assert result['terminal_sensitivity'] is None
     assert result['method_assessment'] is None
     report,p = result['report'],req['policy']['parameters']

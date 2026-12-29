@@ -4,13 +4,13 @@ from copy import deepcopy
 from functools import lru_cache
 import hashlib
 import json
-from pathlib import Path
+import sqlite3
 import re
 import unicodedata
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .paths import workspace_path
+from application.store import connect
 from .research_reports import IDENTIFIER, ResearchError
 
 CONTRACT = 'alphalake-valuation-results-v1'
@@ -42,23 +42,14 @@ def normalized(value):
     return ' '.join(unicodedata.normalize('NFKC', value).casefold().split())
 
 
-def result_path(*parts):
-    root = workspace_path().resolve()
-    path = root
-    for part in ('derived', 'valuation-results', *parts):
-        if part not in ('current.json', 'index.json', 'publish.lock') and not re.fullmatch(IDENTIFIER, part):
-            raise ResearchError(404, 'dataset_missing', '估值结果批次不存在')
-        path = path / part
-        if path.is_symlink():
-            raise ResearchError(503, 'invalid_results', '估值结果路径不能使用别名')
-    return path
-
-
 def read_json(path, maximum=64 * 1024 * 1024):
     try:
-        if not path.is_file() or path.stat().st_size > maximum:
-            raise ValueError('文件过大')
-        data = path.read_bytes()
+        if isinstance(path, bytes):
+            data = path
+        else:
+            if not path.is_file() or path.stat().st_size > maximum:
+                raise ValueError('文件过大')
+            data = path.read_bytes()
         if len(data) > maximum:
             raise ValueError('文件过大')
         body = json.loads(data, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
@@ -67,59 +58,97 @@ def read_json(path, maximum=64 * 1024 * 1024):
         raise ResearchError(503, 'invalid_results', '已发布估值结果无法读取或内容无效') from exc
 
 
+def encoded(value):
+    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+
+
+def screen_registry(db):
+    selection = db.execute('SELECT current,previous FROM screen_selection').fetchone()
+    records = dict(contract=CONTRACT, current=None, datasets={})
+    if selection:
+        records.update(dict(selection))
+    for row in db.execute('SELECT id,header,sha256,universe_count FROM screen_dataset'):
+        key, header, digest, count = row
+        meta = json.loads(header)['dataset']
+        if (not re.fullmatch(IDENTIFIER, key) or not re.fullmatch(r'[a-f0-9]{64}', digest)
+                or meta['id'] != key):
+            raise ValueError('选股批次信息不符')
+        records['datasets'][key] = dict(dataset=meta, universe_count=count, sha256=digest)
+    for key in ('current','previous'):
+        if records.get(key) is not None and records[key] not in records['datasets']:
+            raise ValueError('选股指针无效')
+    return records
+
+
 def registry():
-    path = result_path('current.json')
-    if not path.exists():
+    try:
+        with connect() as db:
+            return screen_registry(db)
+    except FileNotFoundError:
         return dict(contract=CONTRACT, current=None, datasets={})
-    data, _ = read_json(path, 1024 * 1024)
-    if (not isinstance(data, dict) or data.get('contract') != CONTRACT
-            or not isinstance(data.get('datasets'), dict)
-            or (data.get('current') is not None and (not isinstance(data['current'], str)
-                or data['current'] not in data['datasets']))):
-        raise ResearchError(503, 'invalid_results', '估值结果登记无效')
-    for key, entry in data['datasets'].items():
-        if (not re.fullmatch(IDENTIFIER, key) or not isinstance(entry, dict)
-                or not isinstance(entry.get('sha256'), str) or not re.fullmatch(r'[a-f0-9]{64}', entry['sha256'])
-                or not isinstance(entry.get('dataset'), dict) or entry['dataset'].get('id') != key
-                or type(entry.get('universe_count')) is not int or entry['universe_count'] < 0):
-            raise ResearchError(503, 'invalid_results', '估值结果登记无效')
-    return data
+    except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as exc:
+        raise ResearchError(503, 'invalid_results', '已发布估值结果登记无效') from exc
+
+
+def insert_dataset(db, body, digest):
+    identifier = body['dataset']['id']
+    if (not re.fullmatch(IDENTIFIER, identifier) or body['contract'] != CONTRACT
+            or body['universe_count'] != len(body['rows'])):
+        raise ValueError('选股摘要格式不符')
+    # 保留原有键序，逐行重组后必须与冻结摘要逐字节相同。
+    header = dict(body, rows=None)
+    db.execute('INSERT INTO screen_dataset VALUES(?,?,?,?)',
+               (identifier, digest, encoded(header), len(body['rows'])))
+    db.executemany('INSERT INTO screen_row VALUES(?,?,?,?)',
+                   ((identifier, i, row['ticker'], encoded(row)) for i, row in enumerate(body['rows'])))
+    read_dataset(db, identifier)
+
+
+def save_selection(db, records):
+    db.execute('INSERT OR REPLACE INTO screen_selection VALUES(1,?,?)',
+               (records['current'], records.get('previous')))
 
 
 @lru_cache(maxsize=2)
-def _load(path, signature, expected_hash):
-    data, digest = read_json(Path(path))
-    if (digest != expected_hash or not isinstance(data, dict) or data.get('contract') != CONTRACT
-            or not isinstance(data.get('rows'), list)
-            or data.get('universe_count') != len(data['rows'])):
-        raise ResearchError(503, 'invalid_results', '估值结果摘要哈希或契约不匹配')
+def _load(header, rows, expected_hash):
+    data = json.loads(header)
+    data['rows'] = [json.loads(row) for _, row in rows]
+    if (data['contract'] != CONTRACT or data['universe_count'] != len(rows)
+            or any(ticker != record['ticker'] for (ticker,_),record in zip(rows, data['rows']))
+            or hashlib.sha256(encoded(data).encode()).hexdigest() != expected_hash):
+        raise ResearchError(503, 'invalid_results', '已发布估值结果摘要字节发生变化或契约不匹配')
     search = tuple(normalized(row['ticker'] + ' ' + row['name']) for row in data['rows'])
     return data, search
 
 
-def load_dataset(identifier):
-    records = registry()
-    if identifier not in records['datasets']:
+def read_dataset(db, identifier):
+    head = db.execute('SELECT header,sha256,universe_count FROM screen_dataset WHERE id=?',(identifier,)).fetchone()
+    if not head:
         raise ResearchError(404, 'dataset_missing', '估值结果批次不存在')
-    entry = records['datasets'][identifier]
-    path = result_path(identifier, 'index.json')
+    rows = tuple((r[0],r[1]) for r in db.execute(
+        'SELECT ticker,payload FROM screen_row WHERE dataset_id=? ORDER BY ordinal',(identifier,)))
+    data, search = _load(head[0], rows, head[1])
+    if data['dataset']['id'] != identifier or head[2] != len(rows):
+        raise ValueError('选股摘要登记不符')
+    return data, search, head[1]
+
+
+def load_dataset(identifier):
     try:
-        info = path.stat()
-        signature = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-    except OSError as exc:
-        raise ResearchError(503, 'invalid_results', '已发布估值结果摘要缺失') from exc
-    data, search = _load(str(path), signature, entry['sha256'])
-    if data['dataset'] != entry['dataset']:
-        raise ResearchError(503, 'invalid_results', '估值结果摘要与登记不一致')
-    return data, search, entry['sha256']
+        with connect() as db:
+            return read_dataset(db, identifier)
+    except FileNotFoundError as exc:
+        raise ResearchError(404, 'dataset_missing', '估值结果批次不存在') from exc
+    except ResearchError:
+        raise
+    except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as exc:
+        raise ResearchError(503, 'invalid_results', '已发布估值结果摘要无效') from exc
 
 
 def datasets():
     records = registry()
     items = []
     for identifier, entry in records['datasets'].items():
-        if not result_path(identifier, 'index.json').is_file():
-            raise ResearchError(503, 'invalid_results', '已发布估值结果摘要缺失')
         items.append(dict(**deepcopy(entry['dataset']), content_hash=entry['sha256'], universe_count=entry['universe_count']))
     items.sort(key=lambda item: (item['research_date'] or '', item['id']), reverse=True)
     return dict(contract=CONTRACT, current=records['current'], datasets=items)

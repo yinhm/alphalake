@@ -1,5 +1,4 @@
 """只读比较两个估值run ID；当前引擎重算核验，不覆盖历史运行。"""
-from data_sources.paths import workspace_path
 
 import argparse
 from copy import deepcopy
@@ -22,14 +21,20 @@ CONTRACT = 'alphalake-valuation-comparison-v1'
 def load_run(directory, run_id):
     if not re.fullmatch(r'[0-9a-f]{64}',run_id):
         raise ValueError('run ID must be 64 lowercase hex characters')
-    path=Path(directory)/(run_id+'.json')
-    raw=path.read_bytes()
+    if directory is None:
+        from application.runs import read_run
+        raw = read_run(run_id)
+        location = 'alphalake.sqlite#valuation_run/' + run_id
+    else:
+        path = Path(directory)/(run_id+'.json')
+        raw = path.read_bytes()
+        location = str(path.resolve())
     def invalid_number(value):
         raise ValueError('nonfinite JSON number: '+value)
     run=json.loads(raw,parse_constant=invalid_number)
     if run['run_id']!=run_id or content_hash(dict(request=run['request'],engine_revision=run['engine_revision']))!=run_id:
         raise ValueError('saved request/engine hash differs from run ID')
-    return run,dict(path=str(path.resolve()),sha256=hashlib.sha256(raw).hexdigest())
+    return run,dict(path=location,sha256=hashlib.sha256(raw).hexdigest())
 
 
 def replay(run):
@@ -137,7 +142,7 @@ def compare_runs(before,after,max_changes=100):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('before_run_id');parser.add_argument('after_run_id')
-    default=os.environ.get('ALPHALAKE_VALUATION_RUN_DIR',str(workspace_path('derived', 'valuation-runs')))
+    default=os.environ.get('ALPHALAKE_VALUATION_RUN_DIR')
     parser.add_argument('--run-dir',default=default)
     parser.add_argument('--after-run-dir',help='另一独立运行目录；默认与run-dir相同')
     parser.add_argument('--max-changes',type=int,default=100,help='每组最多列出的差异数，保留总数及截断计数')

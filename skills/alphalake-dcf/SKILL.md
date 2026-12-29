@@ -74,7 +74,7 @@ license: Apache-2.0，完整文本见 LICENSE.txt
 
 只核有限模块就写“部分独立校验”。复杂税务尾部、转债或期权尚未实现时列未比较范围，不能删去或抄原生结果声称全模型通过。疑似BUG给最小输入和逐项反例，生产修正另走复现流程。
 
-完整独立报告用 `kind=independent_dcf`。正式产物放`workspace/research/<id>/`，不提交Git；最后登记 `research.json`，依次用`./alphalake research report publish "$REPORT_DIR" --metadata "$META"` 和 `./alphalake research report validate "$REPORT_DIR"`核验，交付`/research/<id>`链接。临时计算留derived，旧冻结证据可显式引用，不复制PDF；更新用新ID及`previous_id`，旧研究不覆盖。交付事实／补证、显式条件、模型定义及实现签名、独立计算JSON、中文报告、公式Excel、敏感性和逐层对照；运行标识由独立执行程序产生，原生run ID另记。记录源、结果哈希和环境，主库及发布保持不变。
+完整独立报告用 `kind=independent_dcf`。正式产物放`workspace/research/<id>/`，不提交Git；最后向用户库登记报告和附件元数据，依次用`./alphalake research report publish "$REPORT_DIR" --metadata "$META"` 和 `./alphalake research report validate "$REPORT_DIR"`核验，交付`/research/<id>`链接。临时计算留derived，旧冻结证据可显式引用，不复制PDF；更新用新ID及`previous_id`，旧研究不覆盖。交付事实／补证、显式条件、模型定义及实现签名、独立计算JSON、中文报告、公式Excel、敏感性和逐层对照；运行标识由独立执行程序产生，原生run ID另记。记录源、结果哈希和环境，主库及发布保持不变。
 
 报告包含条件每股值／币种、各时点、关键假设、终值占比、缺项及对照结论。仅当币种、股类、股本与权益范围可比且收盘价为正时，报价差为 `条件值/收盘价−1`。否则留空并说明原因；条件值不称认证目标价。独立算术、原生算术、事实证据、经济依据及预测有效性分开，未做的公式重算或完整比较如实说明。
 

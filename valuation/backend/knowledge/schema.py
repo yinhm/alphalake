@@ -20,8 +20,6 @@ TABLE_COLUMNS = {
 }
 
 DDL = """
-PRAGMA foreign_keys = ON;
-PRAGMA user_version = 1;
 CREATE TABLE kb_release (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     release_id TEXT NOT NULL UNIQUE CHECK (length(release_id) > 0),

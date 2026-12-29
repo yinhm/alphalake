@@ -40,6 +40,6 @@ def test_valuation_watch_example_matches_feedback_contract(tmp_path, monkeypatch
     sample = page.split('## 下期观察项')[1].split('```json')[1].split('```')[0]
     path = tmp_path / 'watch.json'
     path.write_text(sample)
-    monkeypatch.setattr(research_feedback, 'verified_file', lambda report, name: (None, path))
+    monkeypatch.setattr(research_feedback, 'verified_file', lambda report, name: (None, path.read_bytes()))
     claims = research_feedback.company_watch(SimpleNamespace(id='example'))
     assert all(research_feedback.target(c['period']) == c['period'] for c in claims)

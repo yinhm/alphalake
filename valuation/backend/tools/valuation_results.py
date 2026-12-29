@@ -3,7 +3,7 @@ import argparse
 from collections import Counter
 from datetime import datetime, timezone
 from functools import lru_cache
-import fcntl
+from application.store import connect
 import hashlib
 import json
 import math
@@ -12,10 +12,10 @@ from pathlib import Path
 import re
 import tempfile
 
-from data_sources.paths import workspace_path
-from data_sources.research_reports import IDENTIFIER, read_report, verified_file
+from data_sources.research_reports import IDENTIFIER, manifest_digest, read_report, verified_file
 from data_sources.valuation_results import (ADMISSIONS, ASSUMPTIONS, COMPARISONS, CONTRACT,
-                                            FLAGS, read_json, registry, result_path)
+                                            FLAGS, encoded, insert_dataset, read_dataset, read_json,
+                                            save_selection, screen_registry)
 from tools.initial_coverage_report import model_review_flags
 
 BUILD_VERSION = 'valuation-results-projection-v1'
@@ -120,7 +120,6 @@ def project_row(row, frozen, protocol, summary):
 
 def project(report_id, dataset_id, tickers=None):
     checked(re.fullmatch(IDENTIFIER, dataset_id), '摘要ID须为规范小写字母、数字和连字符')
-    result_path(dataset_id)
     report = read_report(report_id)
     summary, source = registered_json(report, 'results')
     protocol, protocol_source = registered_json(report, 'protocol')
@@ -156,7 +155,7 @@ def project(report_id, dataset_id, tickers=None):
         share_dates=dict(Counter(row['share_date'] or 'unknown' for row in rows)),
         quote_dates=dict(Counter(row['close_date'] or 'unknown' for row in rows)),
         condition_type='统一原生条件；未认证为公司预测', source_result_sha256=source.sha256,
-        source_manifest_sha256=hashlib.sha256(workspace_path('research', report_id, 'research.json').read_bytes()).hexdigest(),
+        source_manifest_sha256=manifest_digest(report),
         protocol_sha256=protocol_source.sha256, sqlite_sha256=summary['sqlite_sha256'],
         reference_snapshot_id=protocol['reference_snapshot_id'], runtime_stages={key: protocol['runtime']['stages'][key]
             for key in ('calculation', 'review')}, build_version=BUILD_VERSION,
@@ -182,7 +181,7 @@ def atomic_json(path, body):
 
 
 def select_dataset(records, body, rollback_from=None):
-    """持有发布锁时以实际在用批次为基准，候选登记与正式切换分开。"""
+    """在写事务中以实际在用批次为基准，候选登记与正式切换分开。"""
     from data_sources.valuation_results import load_dataset
 
     current, target = records['current'], body['dataset']['id']
@@ -228,26 +227,20 @@ def select_dataset(records, body, rollback_from=None):
 
 def publish_projection(body, activate=False):
     dataset_id = body['dataset']['id']
-    target = result_path(dataset_id, 'index.json')
-    result_path().mkdir(parents=True, exist_ok=True)
-    with result_path('publish.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        records = registry()
+    with connect(write=True) as db:
+        records = screen_registry(db)
         if activate:
             select_dataset(records, body)
-        if target.exists():
-            existing, digest = read_json(target)
-            if dataset_id in records['datasets']:
-                checked(digest == records['datasets'][dataset_id]['sha256'], '已发布摘要字节发生变化，不重签旧ID')
+        if dataset_id in records['datasets']:
+            existing, _, digest = read_dataset(db, dataset_id)
             body['dataset']['built_at'] = existing['dataset']['built_at']
             checked(existing == body, '摘要ID已存在且内容不同；修订请新建ID')
         else:
-            target.parent.mkdir(exist_ok=True)
-            digest = atomic_json(target, body)
-        records['datasets'][dataset_id] = dict(sha256=digest, dataset=body['dataset'], universe_count=body['universe_count'])
-        atomic_json(result_path('current.json'), records)
+            digest = hashlib.sha256(encoded(body).encode()).hexdigest()
+            insert_dataset(db, body, digest)
+        save_selection(db, records)
     return dict(id=dataset_id, count=body['universe_count'], admission_counts=body['admission_counts'],
-                review_flag_counts=body['review_flag_counts'], sha256=digest, bytes=target.stat().st_size,
+                review_flag_counts=body['review_flag_counts'], sha256=digest, bytes=len(encoded(body).encode()),
                 current=records['current'], url='/screen?dataset=' + dataset_id)
 
 
@@ -271,8 +264,7 @@ def import_snapshot(path, activate=False):
         checked(entry.sha256 == reference['sha256'], '转换来源哈希与登记不一致')
         source_hashes.add(entry.sha256)
     checked(metadata['source_result_sha256'] in source_hashes, '结果来源未登记')
-    checked(metadata['source_manifest_sha256'] == hashlib.sha256(
-        workspace_path('research', report.id, 'research.json').read_bytes()).hexdigest(), '研究登记发生变化')
+    checked(metadata['source_manifest_sha256'] == manifest_digest(report), '研究登记发生变化')
     checked(set(('title', 'csv_url', 'research_date', 'financial_period', 'information_as_of', 'research_frozen_at',
                  'company_evidence_acquired_at', 'condition_type', 'sqlite_sha256', 'reference_snapshot_id',
                  'runtime_stages', 'build_version', 'built_at', 'limitations')) <= metadata.keys(), '缺少批次上下文')
@@ -323,13 +315,11 @@ def import_snapshot(path, activate=False):
 
 
 def activate(identifier, rollback_from=None):
-    from data_sources.valuation_results import load_dataset
-    with result_path('publish.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        body = load_dataset(identifier)[0]
-        records = registry()
+    with connect(write=True) as db:
+        body = read_dataset(db, identifier)[0]
+        records = screen_registry(db)
         select_dataset(records, body, rollback_from)
-        atomic_json(result_path('current.json'), records)
+        save_selection(db, records)
 
 
 def main():

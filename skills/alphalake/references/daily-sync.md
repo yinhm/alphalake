@@ -104,7 +104,7 @@ cmp "$ALPHALAKE_RECEIPTS/market.json" "$ALPHALAKE_RECEIPTS/market-replay.json"
 
 如东方财富断连且当前任务允许继续使用已发布对照，可显式加 `--reuse-pairs` 重新执行第一条，报告 `pairs_fetched_at` 和名单沿用，不能声称本轮更新了对应关系。
 
-按[组合市场契约](../../../docs/portfolio-market-data-spec.md)核对收据的两条指数、日历跨度及 A/H 配对变化。收据不一致或交易日不符先核原件及交易所公告。按当前两池分别报告应有、可用、缺日、零成交、报价日和汇率日。休市沿用须对应最近开市日，港股通关闭不能代替香港休市。缺日不能自行解释为停牌。指数为价格点位，不计入股票和人民币金额。重开核对后按主库切换约定发布，保持网页与研究范围不变。
+核对收据的两条指数、日历跨度及 A/H 配对变化。收据不一致或交易日不符先核原件及交易所公告。按当前两池分别报告应有、可用、缺日、零成交、报价日和汇率日。休市沿用须对应最近开市日，港股通关闭不能代替香港休市。缺日不能自行解释为停牌。指数为价格点位，不计入股票和人民币金额。重开核对后按主库切换约定发布，保持网页与研究范围不变。
 
 ## 分派补证
 
@@ -115,7 +115,7 @@ cmp "$ALPHALAKE_RECEIPTS/market.json" "$ALPHALAKE_RECEIPTS/market-replay.json"
 ./alphalake futu sync-dividends "$ALPHALAKE_DB" southbound_100
 ```
 
-同日按收据续采并验原件。对照每批的证券数、现金行动、匹配、登记日和支付日。分开汇报全历史与日线区间，来源冲突查看 `market.corporate_action.dividend_match`。按[分派规则](../../../docs/portfolio-market-data-spec.md#补证如何落库)分列精度差和异币关联。多笔数 `Combined` 可与精度项重叠。展开 `dividend_components` 逐笔看原币、财年及来源，不累加复权金额和分派金额。异币不推定换汇价，支付日不同不合并。港股 `reported_record_date` 不能推定资格，`record_date` 仅用已复核公告，支付日不等于到账。刷新行情时自动用已有证据重验，无需重新联网取派息。
+同日按收据续采并验原件。对照每批的证券数、现金行动、匹配、登记日和支付日。分开汇报全历史与日线区间，来源冲突查看 `market.corporate_action.dividend_match`。按收据分列精度差和异币关联。多笔数 `Combined` 可与精度项重叠。展开 `dividend_components` 逐笔看原币、财年及来源，不累加复权金额和分派金额。异币不推定换汇价，支付日不同不合并。港股 `reported_record_date` 不能推定资格，`record_date` 仅用已复核公告，支付日不等于到账。刷新行情时自动用已有证据重验，无需重新联网取派息。
 
 ## 行情、参考与公告
 

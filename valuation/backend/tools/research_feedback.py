@@ -1,6 +1,7 @@
 """匿名三季报滚动复验与已登记经营主张的披露复核。"""
 import argparse
 import csv
+import io
 import hashlib
 import json
 import math
@@ -233,7 +234,7 @@ def progress(report_id, period, output):
     """按原主请求和已披露季度核算剩余要求，季度不完整时保留缺项。"""
     report = read_report(report_id)
     item, path = verified_file(report, 'main-request')
-    req = json.loads(path.read_bytes())['inputs']
+    req = json.loads(path)['inputs']
     ticker = req['ticker']
     origin = report.financial_period
     if ticker not in report.tickers or not origin or period not in [quarter(origin, -n) for n in (1, 2, 3, 4)]:
@@ -320,7 +321,7 @@ WATCH_FIELDS = dict(metric='指标', period='观察期', source='来源', test='
 
 def company_watch(report):
     _, evidence = verified_file(report, 'watch')
-    claims = json.loads(evidence.read_bytes())
+    claims = json.loads(evidence)
     if not isinstance(claims, list) or not claims:
         raise ValueError(report.id + ' 原始研究不符，观察项须为非空数组')
     seen = set()
@@ -339,7 +340,7 @@ def company_watch(report):
 def watch_rows(report, expected=None):
     """先核对登记，不读取行情、财务或预告。整批验收另要求逐项覆盖本轮公司。"""
     item, path = verified_file(report, 'watch')
-    with path.open(encoding='utf-8-sig', newline='') as f:
+    with io.StringIO(path.decode('utf-8-sig'), newline='') as f:
         table = csv.DictReader(f)
         headers = table.fieldnames or []
         required = {'证券', '名称', '本次链接', *WATCH_FIELDS.values()}

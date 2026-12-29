@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from data_sources.research_reports import file_digest, publish
+from data_sources.research_reports import manifest_digest, file_digest, publish
 from tools import coverage_progress as cp
 
 
@@ -66,7 +66,7 @@ def test_batch_requires_matching_report_screen_and_receipts(batch, monkeypatch):
             files.append(dict(id=path.split('.')[0], path=f'research/{name}/{path}', label=path))
         publish(dest, dict(contract='alphalake-research-v1', id=name, title=name, summary=name,
                            kind=kind, tickers=tickers, files=files, published_at='2026-01-02T00:00:00Z'))
-        return dict(report=name, manifest=file_digest(dest / 'research.json'))
+        return dict(report=name, manifest=manifest_digest(cp.read_report(dest.name)))
 
     claim = dict(metric='收入', period='2027-03-31', source='季报', test='出货增量', consequence='修订')
     company = register('one', 'initial_coverage', [ticker],

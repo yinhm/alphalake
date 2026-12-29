@@ -14,6 +14,7 @@ import re
 import sqlite3
 
 from data_sources.paths import workspace_path
+from data_sources.research_reports import is_published
 from tools.initial_coverage import business_data, digest, report_folder, save, verify_inputs
 from tools.research_charts import CONTRACT as CHART_CONTRACT, render
 
@@ -577,7 +578,7 @@ def build(protocol_file, tickers=None, revision=None):
                 continue
             base_folder = report_folder(ticker, protocol)
             folder = base_folder.with_name(base_folder.name+'-'+revision) if revision else base_folder
-            if (folder/'research.json').exists():
+            if is_published(folder.name):
                 existing = read_report(folder.name)
                 if existing.kind != 'research_note' or existing.status != 'partial':
                     raise ValueError('旧报告未区分原生基线与公司研究；请新建revision，不改写冻结报告：'+ticker)
@@ -677,7 +678,7 @@ def build(protocol_file, tickers=None, revision=None):
                     '统一解释本次消费快照的原生条件；没有新增经济参数自动选择、概率或默认采用。',
                     '财务、消费快照截止、研究冻结及经营来源实际取得分别留痕，不认证历史PIT。',
                     '现金／投资／A股市值、未来研发税务、期后资本结构及员工权利未闭合限制保留。'])
-            previous_id = base_folder.name if revision and (base_folder/'research.json').exists() else row.get('previous_id')
+            previous_id = base_folder.name if revision and is_published(base_folder.name) else row.get('previous_id')
             if previous_id:
                 metadata['previous_id'] = previous_id
             report = publish(folder, metadata)
@@ -803,7 +804,7 @@ def catalogue(protocol_file, revision=None):
     base_folder = workspace_path('research', protocol['catalogue_id'])
     folder = base_folder.with_name(base_folder.name+'-'+revision) if revision else base_folder
     folder.mkdir(parents=True, exist_ok=True)
-    if (folder/'research.json').exists():
+    if is_published(folder.name):
         raise ValueError('总览已登记，修订须新建ID')
     summary = dict(contract='initial-coverage-all-v1', count=len(results), source_universe=protocol['source_universe'],
         admissions=dict(admissions), research_statuses=dict(research_states), modes=dict(modes), risk_and_diagnostic_counts=dict(risks),

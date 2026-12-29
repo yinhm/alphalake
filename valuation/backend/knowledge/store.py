@@ -1,15 +1,14 @@
-"""每次请求读取一个 SQLite 快照；文件原子替换后下一次请求立即可见。"""
+"""每次请求在用户库内固定一个知识库版本。"""
 
 from contextlib import contextmanager
 import hashlib
 import json
-import os
 from pathlib import Path
 import sqlite3
 from threading import Lock
 from urllib.parse import urlparse
 
-from data_sources.paths import workspace_path
+from application.store import connect, database_path
 
 from .schema import ID_PATTERN, SCHEMA_VERSION, TABLE_COLUMNS, content_hash, normalize_alias
 
@@ -22,15 +21,8 @@ class KnowledgeError(Exception):
         self.status_code = status_code
 
 
-def database_path() -> Path:
-    override = os.environ.get("ALPHALAKE_KNOWLEDGE_DB")
-    return Path(override) if override else workspace_path("knowledge", "knowledge.sqlite")
-
-
 def validate_database(connection: sqlite3.Connection, *, full: bool = False) -> dict:
     """发布及首次读取每个文件版本时检查内容及完整性。"""
-    if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-        raise ValueError("不支持的知识库结构版本")
     for table, expected in TABLE_COLUMNS.items():
         columns = tuple(row[1] for row in connection.execute(f"PRAGMA table_info({table})"))
         if columns != expected:
@@ -42,10 +34,9 @@ def validate_database(connection: sqlite3.Connection, *, full: bool = False) -> 
     if release["singleton"] != 1 or release["schema_version"] != SCHEMA_VERSION or not release["release_id"]:
         raise ValueError("知识库发布版本无效")
     if full:
-        if connection.execute("PRAGMA quick_check").fetchone()[0] != "ok":
-            raise ValueError("知识库完整性检查失败")
-        if connection.execute("PRAGMA foreign_key_check").fetchone():
-            raise ValueError("知识库存在无效关联")
+        for table in TABLE_COLUMNS:
+            if connection.execute(f"PRAGMA foreign_key_check({table})").fetchone():
+                raise ValueError("知识库存在无效关联")
         for row in connection.execute("SELECT * FROM kb_term"):
             term = dict(row)
             if not ID_PATTERN.fullmatch(term["term_id"]):
@@ -77,56 +68,48 @@ def publication_token(connection: sqlite3.Connection) -> str:
     return hashlib.sha256(json.dumps(tables, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-# 发布库单文件原子替换。只保留最近一次校验的元数据，不共享连接。
+# 使用文件身份和 WAL 变更标识避免在已切换的版本上复用旧校验。
 _release_lock = Lock()
 _last_release = None
 
 
-def _generation(path: Path):
-    stat = path.stat()
-    if any(Path(str(path) + suffix).exists() for suffix in ("-wal", "-journal")):
-        return None
-    return (path, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-
-
-def _verified_release(connection, path, before):
-    global _last_release
-    with _release_lock:
-        # 先读以固定 SQLite 快照。若打开期间发生切换，当前连接独立校验且不缓存。
-        connection.execute("SELECT 1 FROM kb_release").fetchone()
-        stable = before is not None and before == _generation(path)
-        if stable and _last_release and _last_release[0] == before:
-            return _last_release[1].copy()
-        release = validate_database(connection, full=True)
-        release["release_label"] = release["release_id"]
-        release["release_id"] = publication_token(connection)
-        if stable:
-            _last_release = before, release.copy()
-        return release
+def _generation(path):
+    def identity(p):
+        info = p.stat()
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    try:
+        wal = identity(Path(str(path) + "-wal"))
+        if wal[2] == 0:
+            wal = None
+    except FileNotFoundError:
+        wal = None
+    return path, identity(path), wal
 
 
 @contextmanager
 def open_database(path: Path | None = None):
+    global _last_release
     path = path or database_path()
-    connection = None
     try:
-        if not path.exists():
-            raise KnowledgeError("knowledge_unavailable", "词条库尚未配置。")
-        path = path.resolve()
         before = _generation(path)
-        connection = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA query_only = ON")
-        connection.execute("BEGIN")
-        yield connection, _verified_release(connection, path, before)
+        with connect(path=path) as connection:
+            with _release_lock:
+                stable = before == _generation(path)
+                if stable and _last_release and _last_release[0] == before:
+                    release = _last_release[1].copy()
+                else:
+                    release = validate_database(connection, full=True)
+                    release["release_label"] = release["release_id"]
+                    release["release_id"] = publication_token(connection)
+                    if stable:
+                        _last_release = before, release.copy()
+            yield connection, release
     except KnowledgeError:
         raise
+    except FileNotFoundError as exc:
+        raise KnowledgeError("knowledge_unavailable", "词条库尚未配置。") from exc
     except (sqlite3.Error, OSError, ValueError, TypeError) as exc:
-        # 不通过公共 API 暴露本机路径、SQL 或内容细节。
         raise KnowledgeError("knowledge_invalid", "词条库不可读取或结构版本不受支持，请联系维护者。") from exc
-    finally:
-        if connection is not None:
-            connection.close()
 
 
 def require_release(release: dict, requested: str | None) -> None:

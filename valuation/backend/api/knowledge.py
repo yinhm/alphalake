@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+import sqlite3
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 
+from application.store import connect
 from knowledge.store import KnowledgeError, database_path, read_index, read_term, search_terms
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
@@ -27,7 +29,7 @@ def api_error(error: KnowledgeError) -> HTTPException:
 
 @router.get("/assets/{digest}.png")
 def knowledge_image(request: Request, digest: str = Path(pattern=r"^[0-9a-f]{64}$")):
-    directory = database_path().parent / "assets"
+    directory = database_path().parent / "knowledge" / "assets"
     path = directory / f"{digest}.png"
     # 内容寻址只允许本目录的普通文件，不能沿软链接读取其他文件。
     if path.is_symlink() or not path.is_file():
@@ -35,10 +37,14 @@ def knowledge_image(request: Request, digest: str = Path(pattern=r"^[0-9a-f]{64}
     try:
         if directory.is_symlink() or path.stat().st_size > 16 * 1024 * 1024:
             raise ValueError("invalid asset")
+        with connect() as db:
+            row = db.execute("SELECT size_bytes FROM kb_image WHERE sha256=?", (digest,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="未登记图片")
         body = path.read_bytes()
-        if not body.startswith(b"\x89PNG\r\n\x1a\n") or hashlib.sha256(body).hexdigest() != digest:
+        if len(body) != row[0] or not body.startswith(b"\x89PNG\r\n\x1a\n") or hashlib.sha256(body).hexdigest() != digest:
             raise ValueError("invalid asset")
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, sqlite3.Error) as exc:
         raise HTTPException(status_code=503, detail="知识库图片校验失败") from exc
     etag = f'"{digest}"'
     headers = {"ETag": etag, "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"}

@@ -157,45 +157,40 @@ def test_invalid_path_tamper_and_bad_index_are_explicit(workspace, tmp_path_fact
     snapshot, commentary = inputs()
     with pytest.raises(ValueError): store.publish(snapshot, commentary, '../escape')
     first = store.publish(snapshot, commentary, 'macro-first')
-    path = workspace / 'macro' / 'publications' / (first.id + '.json')
-    raw = path.read_bytes()
-    path.write_bytes(raw + b' ')
+    with store.connect(write=True) as db:
+        db.execute("UPDATE macro_publication SET page=page || ' '")
     assert request('/api/macro/latest').status_code == 409
-    path.unlink()
-    outside = tmp_path_factory.mktemp('other-macro') / 'page.json'
-    outside.write_bytes(raw)
-    path.symlink_to(outside)
-    assert request('/api/macro/latest').status_code == 404
-    index = workspace / 'macro' / 'index.json'
-    index.write_text('{invalid')
+    with store.connect(write=True) as db:
+        db.execute("UPDATE macro_publication SET entry='bad'")
     assert request('/api/macro').status_code == 422
     assert request('/api/macro/latest').status_code == 422
+    assert request('/api/macro/publications/macro-first').status_code == 422
 
 
 def test_failed_index_update_keeps_previous_current(workspace, monkeypatch):
     snapshot, commentary = inputs()
     store.publish(snapshot, commentary, 'macro-first')
-    before = (workspace / 'macro' / 'index.json').read_bytes()
+    before = store.catalog()
     commentary['summary'] = '第二版'
-    def failed(*args): raise OSError('synthetic replace failure')
-    monkeypatch.setattr(store.os, 'replace', failed)
-    with pytest.raises(OSError): store.publish(snapshot, commentary, 'macro-second')
-    assert (workspace / 'macro' / 'index.json').read_bytes() == before
-    assert not (workspace / 'macro' / 'publications' / 'macro-second.json').exists()
-    assert not (workspace / 'derived' / 'macro-pages' / 'index.pending.json').exists()
+    insert = store.insert_page
+    def failed(*args):
+        insert(*args)
+        raise OSError('synthetic storage failure')
+    monkeypatch.setattr(store, 'insert_page', failed)
+    with pytest.raises(OSError):
+        store.publish(snapshot, commentary, 'macro-second')
+    assert store.catalog() == before
+    assert request('/api/macro/publications/macro-second').status_code == 404
 
 
 def test_index_metadata_and_current_registration_are_checked(workspace):
     snapshot, commentary = inputs()
     store.publish(snapshot, commentary, 'macro-first')
-    path = workspace / 'macro' / 'index.json'
-    index = json.loads(path.read_bytes())
-    index['publications'][0]['observation_count'] += 1
-    path.write_text(json.dumps(index))
+    entry = store.catalog()['publications'][0]
+    entry['observation_count'] += 1
+    with store.connect(write=True) as db:
+        db.execute('UPDATE macro_publication SET entry=?', (json.dumps(entry),))
     assert request('/api/macro/latest').status_code == 409
-    index['current_id'] = 'not-registered'
-    path.write_text(json.dumps(index))
-    assert request('/api/macro').status_code == 422
 
 
 @pytest.mark.full

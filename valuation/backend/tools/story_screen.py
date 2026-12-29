@@ -8,7 +8,7 @@ import sqlite3
 
 from engine.data_dictionary import CompanyValuationInput
 from data_sources.paths import workspace_path
-from data_sources.research_reports import file_digest, read_report, verified_file
+from data_sources.research_reports import catalog, file_digest, manifest_digest, read_report, verified_file
 from data_sources.us_cn_hk_db import input_contexts
 from data_sources.valuation_results import ASSUMPTIONS, CONTRACT, load_dataset, read_json
 from tools.initial_coverage_report import model_review_flags
@@ -27,8 +27,8 @@ def candidates(seed):
                 and (report.status == 'complete') == (row['admission'] == 'ready'),
                 '批次和报告不一致：' + ticker)
         pool[ticker].append((report, None))
-    for path in workspace_path('research').glob('*/research.json'):
-        report = read_report(path.parent.name)
+    for entry in catalog(limit=None)['reports']:
+        report = read_report(entry['id'])
         if (report.status == 'archived' or report.kind not in ('research_note', 'initial_coverage')
                 or len(report.tickers) != 1 or report.tickers[0] not in seed):
             continue
@@ -54,7 +54,7 @@ def candidates(seed):
                     '未计算研究登记不完整：' + report.id)
         elif report.id in frozen:
             binding = frozen.pop(report.id)
-            checked(binding['manifest_sha256'] == file_digest(path), '历史登记已变化：' + report.id)
+            checked(binding['manifest_sha256'] == manifest_digest(report), '历史登记已变化：' + report.id)
             spec = binding['spec']
         else:
             continue
@@ -63,7 +63,7 @@ def candidates(seed):
             checked(filing.tickers == [ticker] and filing.financial_period == report.financial_period
                     and filing.status == 'complete' and filing.information_as_of and report.information_as_of
                     and filing.information_as_of <= report.information_as_of
-                    and file_digest(workspace_path('research', filing.id, 'research.json')) == spec['filing_sha256'],
+                    and manifest_digest(filing) == spec['filing_sha256'],
                     '原文研究与证券或基期不符：' + report.id)
             verified_file(filing, filing.report_file)
             evidence, _ = registered_json(filing, 'evidence')
@@ -130,7 +130,7 @@ def model(report, spec, seed):
                     run_id=report.run_ids[0], result=prefix+'result', review=prefix+'review',
                     receipt='delivery-summary' if prefix else 'delivery', request=prefix+'request', story='judgment' if prefix else 'assumptions')
     _, story_file = verified_file(report, spec['story'])
-    checked(story_file.stat().st_size > 0 and len({spec[k] for k in ('story','request','review','result','receipt')}) == 5,
+    checked(len(story_file) > 0 and len({spec[k] for k in ('story','request','review','result','receipt')}) == 5,
             '故事或附件不完整：' + report.id)
     result, source = registered_json(report, spec['result'])
     request, _ = registered_json(report, spec['request'])
@@ -204,9 +204,9 @@ def signals():
         if (root/'macro-final.json').is_file():
             data, _ = read_json(root/'macro-final.json')
             info['macro'] = max((r['period_end'] for r in data['observations']), default=None)
-    index = workspace_path('macro', 'index.json')
-    if index.exists():
-        data, _ = read_json(index)
+    from data_sources.macro_pages import catalog
+    data = catalog()
+    if data['current_id']:
         info['macro_page'] = next((p['latest_statistical_period'] for p in data['publications']
                                    if p['id'] == data['current_id']), None)
     return latest, info

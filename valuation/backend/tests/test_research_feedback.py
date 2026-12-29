@@ -91,7 +91,7 @@ def test_watch_cycle(tmp_path, monkeypatch):
     monkeypatch.setattr(f, 'snapshot', snapshot)
     monkeypatch.setattr(f, 'read_report', lambda id: SimpleNamespace(id=id, tickers=['SHSE:600001']))
     monkeypatch.setattr(f, 'verified_file', lambda r, _: (
-        SimpleNamespace(sha256='registered'), registry if r.id=='batch' else claim))
+        SimpleNamespace(sha256='registered'), (registry if r.id=='batch' else claim).read_bytes()))
     monkeypatch.setattr(data_health, 'guidance', lambda p: dict(
         latest='2027-01-01', stale=0, scope=1, notices={'SHSE:600001':'2027-01-01'}))
 
@@ -130,7 +130,7 @@ def test_progress_two_quarters(tmp_path, monkeypatch):
         valuation_assumptions=dict(annual_forecast=[dict(growth=.10)])))))
     report = SimpleNamespace(tickers=['t'], financial_period=f.date(2025,9,30))
     monkeypatch.setattr(f, 'read_report', lambda _: report)
-    monkeypatch.setattr(f, 'verified_file', lambda *_: (SimpleNamespace(sha256='x'), req))
+    monkeypatch.setattr(f, 'verified_file', lambda *_: (SimpleNamespace(sha256='x'), req.read_bytes()))
     db = sqlite3.connect(':memory:')
     db.row_factory = sqlite3.Row
     db.execute('create table stock_financials(ticker,report_period,revenue_ttm,revenue,status_json,artifact_sha256)')

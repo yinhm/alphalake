@@ -113,7 +113,7 @@ def test_retry_reuses_only_identical_registered_company_report(tmp_path, monkeyp
     monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
     folder = tmp_path/'research'/'existing'
     folder.mkdir(parents=True)
-    (folder/'research.json').write_text('{}')
+    monkeypatch.setattr(delivery, 'is_published', lambda key: key == 'existing')
     note = tmp_path/'note.json'
     note.write_text('{}')
     note.with_suffix('.md').write_text('同一份计算前研究正文。')
@@ -165,6 +165,8 @@ def test_generation_writes_complete_snapshot_without_activating_screen(tmp_path,
         scope={ticker: 'scope', outside: 'outside_financial_scope'}, stories=[SimpleNamespace(id='story')],
         evidence=[SimpleNamespace(id='analyst-batch-index', file='batch.json'),
                   SimpleNamespace(id='szse-300866-analyst-judgment', kind='research_judgment', file='note.json')]))
+    monkeypatch.setattr(delivery, 'load_dataset', lambda key: (bodies['index.json'], None, 'same'))
+    monkeypatch.setattr(delivery, 'manifest_digest', lambda key: 'same')
     monkeypatch.setattr(delivery, 'read_json', lambda path: bodies[path.name])
     monkeypatch.setattr(delivery, 'digest', lambda _: 'same')
     monkeypatch.setattr(delivery.ResearchPlan, 'model_validate', lambda _: plan)
@@ -176,7 +178,6 @@ def test_generation_writes_complete_snapshot_without_activating_screen(tmp_path,
         SimpleNamespace(id='company-report', share_date=None), None))
 
     def publish(folder, metadata):
-        (folder/'research.json').write_text(json.dumps(metadata))
         return SimpleNamespace(id=metadata['id'], title=metadata['title'], limitations=metadata['limitations'])
 
     monkeypatch.setattr(delivery, 'publish', publish)
@@ -186,7 +187,7 @@ def test_generation_writes_complete_snapshot_without_activating_screen(tmp_path,
     assert actual['universe_count'] == 2 and [row['ticker'] for row in actual['rows']] == [ticker, outside]
     assert actual['rows'][1] == original[1] and old_rows == original
     assert actual['rows'][0]['report_id'] == 'company-report'
-    assert not delivery.result_path('current.json').exists()
+    assert not (tmp_path/'alphalake.sqlite').exists()
 
 
 def test_known_post_period_capital_change_cannot_be_hidden_by_approved_proxy():

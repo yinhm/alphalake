@@ -1,15 +1,17 @@
 """构建、初始化和校验 workspace 中的词条库；不生成估值事实或默认词条。"""
 
 import argparse
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import sqlite3
-import tempfile
+import hashlib
 
-from knowledge.schema import DDL, ID_PATTERN, SCHEMA_VERSION, TABLE_COLUMNS, content_hash, normalize_alias
+from application.store import connect
+
+from knowledge.schema import ID_PATTERN, SCHEMA_VERSION, TABLE_COLUMNS, content_hash, normalize_alias
 from knowledge.store import database_path, publication_token, validate_database
 
 MANIFEST_TABLES = {
@@ -79,17 +81,6 @@ def _timestamp(value, *, required_timezone=False):
         raise ValueError("发布时间必须包含时区")
 
 
-def _read_only(path: Path) -> sqlite3.Connection:
-    connection = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
-    connection.row_factory = sqlite3.Row
-    return connection
-
-
-def _logical_content(connection: sqlite3.Connection) -> dict:
-    return {table: sorted([tuple(row) for row in connection.execute(f"SELECT * FROM {table}")], key=repr)
-            for table in TABLE_COLUMNS}
-
-
 @contextmanager
 def _publication_lock(output: Path):
     """单写发布；并发构建显式拒绝，崩溃遗留锁交由维护者核验后清理。"""
@@ -106,44 +97,40 @@ def _publication_lock(output: Path):
         lock.unlink()
 
 
+def register_images(connection, directory):
+    if directory.is_symlink():
+        raise ValueError('知识库图片目录不能使用符号链接')
+    for path in directory.glob('*.png'):
+        if path.is_symlink() or path.stat().st_size > 16 * 1024 * 1024:
+            raise ValueError('知识库图片路径或大小无效')
+        raw = path.read_bytes()
+        if not raw.startswith(b'\x89PNG\r\n\x1a\n') or hashlib.sha256(raw).hexdigest() != path.stem:
+            raise ValueError('知识库图片内容与文件名不符')
+        connection.execute('INSERT OR IGNORE INTO kb_image VALUES(?,?)',(path.stem, len(raw)))
+
+
 def build_database(manifest: dict, output: Path, *, require_new=False) -> dict:
     tables = validate_manifest(manifest)
-    if require_new and output.exists():
-        raise ValueError("目标词条库已存在，init 不覆盖已有内容")
     output.parent.mkdir(parents=True, exist_ok=True)
-    handle, temporary_name = tempfile.mkstemp(prefix=".knowledge-", suffix=".sqlite", dir=output.parent)
-    os.close(handle)
-    temporary = Path(temporary_name)
-    try:
-        with closing(sqlite3.connect(temporary)) as connection:
-            connection.row_factory = sqlite3.Row
-            connection.executescript(DDL)
-            for table, rows in tables.items():
-                columns = TABLE_COLUMNS[table]
-                connection.executemany(
-                    f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
-                    [tuple(row[column] for column in columns) for row in rows],
-                )
-            release = validate_database(connection, full=True)
-            new_content = _logical_content(connection)
-            token = publication_token(connection)
-            connection.commit()
-        # 发布文件不使用 WAL；校验通过后单文件原子替换。
-        with _publication_lock(output):
-            if output.exists():
-                if require_new:
-                    raise ValueError("目标词条库已存在，init 不覆盖已有内容")
-                with closing(_read_only(output)) as current:
-                    current_release = validate_database(current, full=True)
-                    if current_release["release_id"] == release["release_id"] and _logical_content(current) != new_content:
-                        raise ValueError("已有发布 ID 的内容不可修改，请使用新的 release_id")
-            with temporary.open("rb") as completed:
-                os.fsync(completed.fileno())
-            os.replace(temporary, output)
-        return {"release_id": token, "release_label": release["release_id"], "schema_version": SCHEMA_VERSION,
-                "terms": len(tables["kb_term"])}
-    finally:
-        temporary.unlink(missing_ok=True)
+    with _publication_lock(output), connect(write=True, path=output) as connection:
+        existing = connection.execute('SELECT release_id FROM kb_release').fetchone()
+        if existing and require_new:
+            raise ValueError("词条库已初始化，init 不覆盖已有内容")
+        previous = publication_token(connection) if existing else None
+        for table in reversed(TABLE_COLUMNS):
+            connection.execute(f'DELETE FROM {table}')
+        for table, rows in tables.items():
+            columns = TABLE_COLUMNS[table]
+            connection.executemany(
+                f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join('?' for _ in columns)})",
+                [tuple(row[column] for column in columns) for row in rows])
+        release = validate_database(connection, full=True)
+        token = publication_token(connection)
+        if existing and existing[0] == release["release_id"] and previous != token:
+            raise ValueError("已有发布 ID 的内容不可修改，请使用新的 release_id")
+        register_images(connection, output.parent / 'knowledge' / 'assets')
+    return {"release_id": token, "release_label": release["release_id"], "schema_version": SCHEMA_VERSION,
+            "terms": len(tables["kb_term"])}
 
 
 def main(argv=None) -> int:
@@ -160,7 +147,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "validate":
-            with closing(_read_only(args.database)) as connection:
+            with connect(path=args.database) as connection:
                 release = validate_database(connection, full=True)
                 result = {"release_id": publication_token(connection), "release_label": release["release_id"], "schema_version": SCHEMA_VERSION,
                           "terms": connection.execute("SELECT count(*) FROM kb_term").fetchone()[0]}

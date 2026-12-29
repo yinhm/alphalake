@@ -10,8 +10,8 @@ from pathlib import Path
 import re
 
 from data_sources.paths import workspace_path
-from data_sources.research_reports import IDENTIFIER, publish, read_report, verified_file
-from data_sources.valuation_results import ASSUMPTIONS, CONTRACT, result_path
+from data_sources.research_reports import IDENTIFIER, is_published, manifest_digest, publish, read_report, verified_file
+from data_sources.valuation_results import ASSUMPTIONS, CONTRACT, load_dataset
 from tools.coverage_research import ResearchPlan, assess_plan, relative_path
 from tools.check_native_sqlite import value_digest
 from tools.initial_coverage import save
@@ -103,7 +103,7 @@ def company_report(identifier, source, result, story, evidence, plan, frozen, ru
     folder = root/'research'/identifier
     note, note_text = read_json(note_file), note_file.with_suffix('.md')
     model = read_json(root/result['model_file']) if result['status'] == 'calculated_company_condition' else None
-    if (folder/'research.json').exists():
+    if is_published(folder.name):
         report = read_report(identifier)
         for field, expected in [('authored-note', digest(note_file)), ('authored-text', digest(note_text)),
                                 *([('valuation', result['model_sha256'])] if model else [])]:
@@ -212,7 +212,7 @@ def deliver(run_directory, previous_dataset, baseline_report, identifier):
         raise ValueError('运行协议与冻结收据不符')
     assessment = assess_plan(frozen_file, expected_scope=plan.document.scope, expected_snapshot=run['snapshot'])
     requests = {row['id']: row['request_sha256'] for row in assessment['stories']}
-    previous = read_json(result_path(previous_dataset, 'index.json'))
+    previous = load_dataset(previous_dataset)[0]
     for field in ('sqlite_sha256', 'reference_snapshot_id'):
         if previous['dataset'][field] != run['snapshot'][field]:
             raise ValueError('累计研究不允许混接财务／参考快照')
@@ -307,7 +307,7 @@ def deliver(run_directory, previous_dataset, baseline_report, identifier):
         'condition_type': '逐公司人工研究条件；各公司沿各自冻结时间与run ID，不代表同一条经营路径',
         'limitations': report.limitations, 'share_dates': dict(Counter(row['share_date'] or 'unknown' for row in rows)),
         'quote_dates': dict(Counter(row['close_date'] or 'unknown' for row in rows)),
-        'source_result_sha256': digest(folder/'results.json'), 'source_manifest_sha256': digest(folder/'research.json'),
+        'source_result_sha256': digest(folder/'results.json'), 'source_manifest_sha256': manifest_digest(report),
         'source_files': [dict(report_id=identifier, file_id='results', sha256=digest(folder/'results.json'))]}
     snapshot = dict(contract=CONTRACT, dataset=metadata, universe_count=len(rows), rows=rows,
         admission_counts=dict(Counter(row['admission'] for row in rows)),

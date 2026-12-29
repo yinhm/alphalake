@@ -2,13 +2,14 @@
 import argparse
 from collections import Counter, defaultdict
 import csv
+import io
 from datetime import datetime
 import json
 import re
 
 from data_sources.operating_events import read_snapshot
 from data_sources.paths import workspace_path
-from data_sources.research_reports import IDENTIFIER, file_digest, read_report, verified_file
+from data_sources.research_reports import IDENTIFIER, file_digest, manifest_digest, read_report, verified_file
 from data_sources.valuation_results import load_dataset, read_json
 from tools.research_feedback import company_watch, watch_rows
 
@@ -20,7 +21,7 @@ def require(ok, message):
 
 def registered(identifier, digest):
     report = read_report(identifier)
-    require(file_digest(workspace_path('research', identifier, 'research.json')) == digest
+    require(manifest_digest(report) == digest
             and report.status != 'archived', '登记版本不符')
     return report
 
@@ -93,7 +94,7 @@ def closing(folder, scope_hash, progress_hash, progress, started):
     verified_file(report, report.report_file)
     watch_rows(report, {t: r['report'] for t, r in progress.items() if r['role'] != 'outside'})
     _, matrix = verified_file(report, 'matrix')
-    with matrix.open(encoding='utf-8-sig', newline='') as stream:
+    with io.StringIO(matrix.decode('utf-8-sig'), newline='') as stream:
         table = list(csv.DictReader(stream))
     tickers = [r['证券'] for r in table]
     require(len(tickers) == len(progress) and set(tickers) == set(progress), '下载表范围不符')

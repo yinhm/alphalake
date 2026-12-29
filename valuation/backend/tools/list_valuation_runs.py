@@ -1,5 +1,4 @@
 """只读发现已保存估值；最新按信息截止判断，同一模型同一截止保留并列。"""
-from data_sources.paths import workspace_path
 
 import argparse
 from datetime import date, datetime
@@ -49,21 +48,26 @@ def list_runs(directories,code,models=(),period=None,as_of=None,latest_per_model
     if not directories:
         raise ValueError('at least one run directory required')
     records={};digests={};conflicted=set();issues=[];scanned=0
-    roots=list(dict.fromkeys(str(Path(d).resolve()) for d in directories))
+    roots=list(dict.fromkeys(str(Path(d).resolve()) if d else None for d in directories))
     # ponytail: 逐文件扫描的耗时随历史增长；实测成为瓶颈后再加可重建索引。
     for root in roots:
         try:
-            directory=Path(root)
-            if not directory.is_dir():raise ValueError('run directory missing or not a directory')
-            # 非递归读取发布完成的JSON；不扫描workspace、数据库或临时文件。
-            paths=sorted(directory.iterdir())
+            if root is None:
+                from application.store import connect
+                with connect() as db:
+                    runs = [(r[0], 'alphalake.sqlite#valuation_run/' + r[0])
+                            for r in db.execute('SELECT run_id FROM valuation_run ORDER BY run_id')]
+            else:
+                directory = Path(root)
+                if not directory.is_dir():
+                    raise ValueError('run directory missing or not a directory')
+                runs = [(p.stem, str(p)) for p in sorted(directory.glob('*.json'))]
         except (ValueError,OSError) as error:
             issues.append(dict(path=root,reason=str(error)));continue
-        for path in paths:
-            if path.suffix!='.json':continue
+        for run_id, path in runs:
             scanned+=1
             try:
-                run,evidence=load_run(directory,path.stem)
+                run,evidence=load_run(root,run_id)
                 row=summarize(run,evidence)
                 digest=content_hash(run)
                 ident=run['run_id']
@@ -99,25 +103,25 @@ def list_runs(directories,code,models=(),period=None,as_of=None,latest_per_model
                            unique_latest_run_id=ties[0] if len(ties)==1 and not issues else None))
     return dict(contract_version=CONTRACT,status='partial' if issues else 'ok' if rows else 'no_matches',
                 query=dict(code=code,models=list(models),report_period=report_period,as_of=as_of,latest_per_model=latest_per_model),
-                directories=roots,scanned_files=scanned,matched_count=matched,result_count=len(rows),offset=offset,limit=limit,
+                directories=[r or "alphalake.sqlite" for r in roots],scanned_files=scanned,matched_count=matched,result_count=len(rows),offset=offset,limit=limit,
                 has_more=offset+limit<len(rows),results=rows[offset:offset+limit],model_groups=groups,
                 issues=issues[:100],issue_count=len(issues),omitted_issues=max(0,len(issues)-100),latest_selection_complete=not issues,
-                scan_scope='configured_directories_nonrecursive_non_atomic',
+                scan_scope='valuation_run' if roots == [None] else 'configured_directories_nonrecursive_non_atomic',
                 verification='request_engine_hash_only_not_report_replay',
-                boundary='仅配置目录中的历史运行；不代表最新市场数据或计算创建时间。同截止保留并列，文件修改时间不参与排序；价格未在查询阶段重算。')
+                boundary='仅查询选定来源的历史运行。不代表最新市场数据或计算创建时间。同截止保留并列，文件修改时间不参与排序；价格未在查询阶段重算。')
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('code')
-    parser.add_argument('--run-dir',action='append',help='可重复提供；默认ALPHALAKE_VALUATION_RUN_DIR或workspace/derived/valuation-runs')
+    parser.add_argument('--run-dir',action='append',help='可重复提供；默认ALPHALAKE_VALUATION_RUN_DIR或用户库')
     parser.add_argument('--model',action='append',default=[],help='精确policy_id，可重复')
     parser.add_argument('--period');parser.add_argument('--as-of')
     parser.add_argument('--latest-per-model',action='store_true')
     parser.add_argument('--limit',type=int,default=50);parser.add_argument('--offset',type=int,default=0)
     args=parser.parse_args()
     try:
-        dirs=args.run_dir or [os.environ.get('ALPHALAKE_VALUATION_RUN_DIR',str(workspace_path('derived', 'valuation-runs')))]
+        dirs=args.run_dir or [os.environ.get('ALPHALAKE_VALUATION_RUN_DIR')]
         result=list_runs(dirs,args.code,args.model,args.period,args.as_of,args.latest_per_model,args.limit,args.offset)
         code=2 if result['status']=='partial' else 0
         payload=json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False)
