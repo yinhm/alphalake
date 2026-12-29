@@ -37,18 +37,26 @@
 - **采集**使用[外管局区间查询](https://www.safe.gov.cn/AppStructured/hlw/RMBQuery.do)的 `startDate`、`endDate` 和 `queryYN=true`。校验响应回显范围、表头、日期倒序唯一性和两币金额。默认十行页、空响应、整窗无报价、连续至少 14 个自然日缺报、漏掉已发布日期或金额冲突都会使该窗口失败。两周是本地截断检查阈值，不能据此认定较短缺口都是休市日。失败保留原件和诊断，不替换历史，其他窗口继续。
 - **发布**每窗一份原件、一个参考版本。按[外管局标价说明](https://www.safe.gov.cn/safe/rmbhlzjj/index.html)，港元和美元原值各除以 100，写入每一外币的人民币金额，保留原值、单位、单元格、`cfets_central_parity_safe` 和 `midpoint`。批量入库，上海零点只承载报价日期。归档按来源与内容去重，消费不回读源文件。
 - **收据**逐窗返回请求范围、实际首末日、观测数、原件与版本 ID、未见报价的自然日和失败原因。失败窗口以 `error` 为准。任一窗口失败，命令返回非零。按失败窗口重试。离线用相同起止日逐窗核验已发布的原件，每个窗口必须精确匹配，不能只重放最后一窗。`--local 文件` 导入单窗原始 HTML，按首次入库取得时间记录，不回填历史可用时间。
-- **读取**按本地日期和币种返回已有观测。无报价日不产生行，同值重叠选最早的合格版本，遇到冲突拒绝。加 `--as-of RFC3339` 同时限制可用时间、入库及原发布运行完成时间。已发布版本的精确值由原有固定版本市值导出读取。
+- **读取**按自然日和币种各返回一行。同日优先，缺报时向前取最近合格报价，允许早于查询起点。无前值时状态为 `missing`，数值和日期为空。同值重叠选最早的合格版本，遇到冲突拒绝。加 `--as-of RFC3339` 同时限制可用时间、入库及原发布运行完成时间。已发布版本的精确值由原有固定版本市值导出读取。
 - **切换**使用 `sync-fx` 和 `fx-cny-central-parity-v2`，替代旧港元入口。原始历史见[原港元单币契约](history/fx-sync.md)，旧版按原提交复验。现行[市值输入](../valuation/backend/data_sources/alphalake_market.py)仍要求指定版本、同一市场日的港元价，美元不能代入。
 
-### 组合折算与缺数（待接入）
+### 按日匹配与未来持仓折算
 
 人民币参考市值按 **持仓股数 × 未复权收盘价 × 每单位报价币种的人民币中间价** 计算。人民币资产按原币值计，港元报价用港元汇率。美元只用于明确美元计价的金额。账户股数由未来的持仓记录提供，不用发行股本替代。
 
-默认按同日匹配，返回行情日、定价日、原币、汇率版本、原值、折算值及缺项原因。缺行情或缺同日汇率时，仍列原币可用项、未折算证券与可计算小计，不展示完整组合总值。最近前值和相隔自然天数只供诊断，禁止取未来值、插值或无期限沿用。后续若采用休市延用，须先用经核实来源填充现有交易日历，另定最大时滞与展示规则。
+组合查询返回 `day`、`fixing_date`、相隔自然日 `age_days`、`status` 及原版本与定位。按币种分别匹配，不使用未来报价或插值，不设额外天数上限。延用不会新增观测，也不能证明当日休市或数据源仍然新鲜。使用者应展示报价日和时滞。行情或历史报价缺失时保留缺项，不计算完整组合总值。现有固定版本估值输入继续要求同日价。
+
+```sql
+SELECT day,base_currency,value,fixing_date,age_days,status
+FROM market.fx_rates_for_dates('2026-02-23','2026-02-24')
+ORDER BY day,base_currency;
+```
+
+`value` 以十进制字符串返回，运算时转为 `DECIMAL(38,12)`。追溯查询传入第三参数 `known_at := ...`，先过滤截止时不可知的版本，再匹配报价。
 
 [港股通参考汇率和结算汇兑比率](https://www.sse.com.cn/services/hkexsc/disclo/ratios/)按实际交易渠道区分。中间价只作组合展示参考，不能替代成交、换汇或红利实收汇率。理杏仁本地两组汇率样本均发现最高价低于最低价，未核清前不作回退。
 
-## 3. 再补公司行动证据
+## 3. 现金分派及其他公司行动
 
 保留 `market.corporate_action` 的来源条款和 `market.adjustment_segment` 的价格变换。**同一分派只计一次。** 持仓按未复权价和独立权益处理，禁止把复权收益再加股息。股本变动不能直接增加账户持股。
 
@@ -69,14 +77,30 @@
 
 ### 补证如何落库
 
-公司行动补证待实施。沿用 `market.corporate_action`，按需增加可空的公告日、登记日、发行人支付日、状态和补证原件定位。TDX [按证券替换快照](decisions/002-gbbq-and-adjustment-segments.md)与富途刷新均会重建行号。同步时从来源证据重新匹配并在同一事务写入完整事件，禁止依赖事后手工改行。消费只查询已核定结果。
+[按名单手工补证](guides/futu.md#现金分派补证)沿用 `market.corporate_action`，增加可空的公告日、登记日、来源支付日、状态和补证原件定位。TDX [按证券替换快照](decisions/002-gbbq-and-adjustment-segments.md)与富途刷新均会重建行号。同步时从来源证据重新匹配并在同一事务写入完整事件，禁止依赖事后手工改行。消费只查询已核定结果。
 
-| 内容 | 约束 |
+| 内容 | 核对与使用 |
 |---|---|
-| 证据身份 | 复用 `meta.artifact` 和采集运行，区分行情原件与补证原件。修订、取消、未关联披露保留原件和定位，不创建重复行动 |
-| 披露语义 | 区分公告日、分派期间、方案状态、除息日、过户截止时刻及其时区、登记日、发行人支付日。保留明确披露的币种、金额、单位及普通、特别或合计的区别 |
-| 对应事件 | 以来源、证券及源记录定位候选，绑定当时的原件或采集批次。核对分派期间、事件类型、日期、币种和金额。禁止靠自增主键或证券加日期直接合并 |
-| 冲突 | 多候选、无法确认或冲突记入 `meta.validation_result`，受影响字段留空。源快照更新后重验，撤销或失效补证退出计算，原行情仍可读 |
+| 原件 | 行情证据保持原样。补证用 `dividend_artifact_id` 关联 `meta.artifact`，`dividend_index` 为原件列表内从 1 开始的行号。证券与当前源代码绑定到 `meta.checkpoint`，保留未关联及历史原件 |
+| 条款 | 同一证券、来源及除息日只接受唯一现金候选，核对类型、实施状态、财年和日期顺序。原行情无财年时，`dividend_fiscal_year` 仅为补证披露，不能独立确认分派期间 |
+| 沪深 | 严格识别每十股税前 CNY 文本。按 TDX 精度复核为 `source_precision`，仅按文本两位小数吻合为 `rounded_statement`。两者都保留原金额，后者仅用于关联信息，不能据此还原精确派息额 |
+| 港股 | `exact` 要求复权原件中的普通和特别股息分别匹配 HKD 文本，结构化每股合计也一致。币种不一致、来源内部合计冲突分别标 `currency_conflict`、`source_total_conflict`。不折汇凑数 |
+| 日期 | `announcement_date` 是来源公告日，`reported_record_date` 保存来源登记日。沪深采用通过检查的登记日。港股 `record_date` 及 `transfer_deadline` 仅取已核对的发行人公告，`record_evidence_id` 指向公告。来源 `payable_date` 可为未来日期，未逐份核验，不代表到账 |
+| 退出 | `dividend_status` 只接纳 `Implementation`。多候选、非实施、无匹配、条款或日期冲突在 `dividend_match` 与 `meta.validation_result` 留痕。匹配失败撤下旧补证。未匹配的公告、方案和实物分派只保留在原件，不另造事件 |
+
+按需维护人工核对清单 `workspace/hkex/dividend-records.json`。每项记录 `Symbol`、公告 `URL`、PDF 的 `SHA256`、`Retrieved`、`FiscalYear`、`Ex`、`PerShare`、`Deadline`（含 +08:00）、`Record` 和 `Pay`。仅支持港交所第一页明确的普通现金分派。审核人须核对原文，程序验证文件摘要、代码、日期、财年及金额。撤销时移除该项后重跑港股补证，全部撤销写空数组。首次未建清单时登记日留空，已有证据后不得丢失清单。
+
+```sql
+SELECT w.symbol,c.action_date,c.dividend_match,c.dividend_status,c.dividend_fiscal_year,
+       c.cash_dividend_per_10,c.special_dividend_per_10,c.distribution_currency,
+       c.announcement_date,c.reported_record_date,c.transfer_deadline,c.record_date,c.payable_date,
+       c.dividend_artifact_id,c.dividend_index,c.record_evidence_id
+FROM market.corporate_action c JOIN classification.watchlist w
+  ON c.instrument_id=w.instrument_id AND c.source=w.provider
+WHERE w.symbol IN ('HK.00700','sh600519') AND c.action_date<=DATE '2026-12-29'
+  AND (c.cash_dividend_per_10>0 OR c.special_dividend_per_10>0)
+ORDER BY w.symbol,c.action_date DESC;
+```
 
 普通与特别股息分别保留，按每十股统一单位。合计与组成项不能重复相加。若源端没有稳定事件 ID，用源记录定位做版本内核对，金额或日期修订后不得自动认作另一次分派。
 
@@ -85,7 +109,7 @@
 | 验收项 | 应得到的结果 |
 |---|---|
 | 双币历史与增量 | 冻结样本 5,342 个唯一观测，2026-12-29 每港元 0.85475 元、每美元 6.7002 元。离线重放不新增事实，错列、反向、漏除 100、跨日、重复和冲突均有拒绝检查 |
-| 逐日匹配 | 保留 230,183 行港股日线，严格同日命中 220,556 行。缺口细分到日期与证券，不因缺汇率删行，不用前后交易日改写原日期 |
+| 逐日匹配 | 保留 230,183 行港股日线，同日命中 220,556 行，9,627 行取最近前值，最大相隔 10 日。对每个行情日独立核对不晚于当日的最大报价日期和金额，原始汇率行数不变 |
 | 沪深精度 | [安克](https://static.cninfo.com.cn/finalpage/2026-05-20/1225316090.PDF#page=1)每十股 17 元。[茅台](https://static.cninfo.com.cn/finalpage/2026-06-22/1225379934.PDF#page=1)每股 28.02423 元，按十股重编码为 float32 后与 TDX 的 280.2423095703 一致。保留来源精度，账户实收不得套用该近似数 |
 | 腾讯登记日冲突 | 富途 `record_date` 分别为 2025-05-19、2026-05-18，恰与过户截止日一致。[2025 年公告](https://www1.hkexnews.hk/listedco/listconews/sehk/2025/0319/2025031900412.pdf#page=1)和[2026 年公告](https://www.hkexnews.hk/listedco/listconews/sehk/2026/0318/2026031800477_c.pdf#page=1)的登记日分别为 5 月 21 日、5 月 20 日。保留两方原值，采用经核验的公告日期，禁止对其他记录统一加两天 |
 | 分派组成 | 腾讯 26 条派息明细中 22 条现金金额可对齐，另有 3 条实物分派和 1 条认购权。中银香港 2026-09-10 每股 0.29 加 0.2388 港元，100 股合资格股份税前合计 52.88 港元，只计一次 |

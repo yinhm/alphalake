@@ -23,6 +23,7 @@ description: 检查 AlphaLake 数据状态，手工刷新 TDX 财务、收盘行
 | 明确查询理杏仁港股或汇率 | 在项目根目录按 `docs/guides/lixinger.md` 使用 `./alphalake lixinger`，凭据由命令读取，勿查看或转述 Token。核对财报原值、公告日与除净日，空数组保留缺项。只读查询不纳入日常同步或发布 |
 | 验证富途 API Key 或港股行情权限 | 在项目根目录运行 `./alphalake futu permissions`，由命令读取凭据，勿展示或索取密钥内容。报告授权状态与行情档位，`./alphalake futu quota` 查可用历史日线额度。见 `docs/guides/futu.md` |
 | 明确刷新港股追踪 | 仅用固定100只，按 `docs/guides/futu.md` 运行 `./alphalake futu sync-hk workspace/alphalake.duckdb YYYY-MM-DD`。香港时间17点前用上一完整交易日。核对 `market.tracking_status` 中 `list_code='southbound_100' AND provider='futu'` 各股最新交易日、三表期间、异常与剩余额度。对账读 `fundamental.report`，分清财年、期间、报表币种与交易币种。一般沪深维护不触发港股，不扩估值池 |
+| 补证公司行动或现金分派 | 先核对既有行动，再按[分派补证](references/daily-sync.md#分派补证)单独刷新明确的名单，区分来源登记日和已核实日期 |
 | 刷新或查询人民币中间价 | 沿用主库 `market.fx_rate`，按[汇率维护](references/daily-sync.md#人民币中间价)用 `sync-fx` 或只读 `fx-rates`。无需拉取个股、港股或重新发布网页 |
 | 刷新业绩预告 | 东财结构化预告＋巨潮目录／PDF入主库；不重建财务SQLite或改故事条件 |
 | 刷新财务 | 已有TDX缓存／上游清单→源同步→标准物化；未发布时明确网页仍为旧快照 |

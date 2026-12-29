@@ -89,6 +89,19 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 
 核对每窗实际起止、两币金额与 `no_fixing_dates`，不可把漏窗或无报价当作零。失败按收据的 `from`、`to` 单独重试，离线复验给同步命令加 `--offline` 并另存收据。历史可用性查询加 `--as-of`。中间价只作参考，不代替结算价格，不用未来价格填缺日。
 
+组合查询按币种优先同日，缺报用最近前值。核对 `day`、`fixing_date`、`age_days` 和 `status`，分别报告 `same_day`、`carried_forward`、`missing`。无前值不补，不把延用计为新观测。固定版本估值汇率仍需同日。
+
+## 分派补证
+
+只在指定补证时运行。按范围执行对应一条，日常沪深行情不触发港股请求。
+
+```bash
+./alphalake futu sync-dividends "$ALPHALAKE_DB" coverage_500
+./alphalake futu sync-dividends "$ALPHALAKE_DB" southbound_100
+```
+
+同日按收据续采并验原件。对照每批的证券数、现金行动、匹配、登记日和支付日。分开汇报全历史与日线区间，来源冲突查看 `market.corporate_action.dividend_match`。沪深税前文本按十股核对，港股普通和特别股息不可重复。港股 `reported_record_date` 不能推定资格，`record_date` 仅用已复核公告，支付日不等于到账。刷新行情时自动用已有证据重验，无需重新联网取派息。
+
 ## 行情、参考与公告
 
 **历史行情与公司行动**。日常维护在隔离服务中按顺序执行，默认校验冻结指针、两份文件的哈希、500 家身份及主库分组。首次建库先核对身份与名单，再用 `import-coverage-watchlist` 登记。正常续传不重新选样或登记。

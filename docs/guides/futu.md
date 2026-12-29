@@ -73,9 +73,22 @@ ORDER BY w.symbol,r.fiscal_year,r.source_record_id;
 - [富途接口规范](https://open.futunn.com/zh-cn/openapi.yaml)的累计系列返回 1、5、6、7，依次对应 Q1、H1、9M、FY。期末按香港时间转换。利润和现金流为累计，资产负债表为期末。每张分表每个财务期间计一份。最新重列值没有可靠公告时间，不纳入沪深时点查询。未列研发不补零。
 - 查询完整原始项目用 `./alphalake export-financial-source workspace/alphalake.duckdb HK.00700 --period 2025-12-31`。输出该期末所有当前分表的原始报告对象、表种、原页 SHA-256 和从 1 开始的行号。归档损坏或找不到报告时失败。历史版本沿采集收据与 `meta.artifact` 查原页。
 
+## 现金分派补证
+
+单独按指定名单运行。只访问[历史分红派息](https://open.futunn.com/zh-cn/api/quote/fundamentals/dividends)，无需请求历史日线、刷新财报或发布网页。先登记名单和对应行情源的行动，再按需执行对应的一条。
+
+```bash
+./alphalake futu sync-dividends workspace/alphalake.duckdb coverage_500
+./alphalake futu sync-dividends workspace/alphalake.duckdb southbound_100
+```
+
+按北京时间在 `workspace/derived/dividends/` 留当日收据，原件按内容归档到 `workspace/futu/`。同日重跑校验并复用已完成请求，跨日重新查询。触顶按支付日拆窗，单日触顶或分窗与无过滤结果不一致时停止该批发布。完整性以已取得的记录为限，特别注意无支付日的记录可能不在分窗内。失败可同日续采，坏原件需查明原因后恢复。
+
+`Stocks` 为证券数，`Pages` 含分窗，`SplitWindows` 为触顶证券数。`CashActions`、`Matched`、`Records`、`PayDates` 依次为当前行动快照全历史的现金行、条款匹配行、采用的登记日行及有支付日的行，可能含首根日线前或未来事项。配合[按日查询与证据约束](../portfolio-market-data-spec.md#补证如何落库)复核，勿据此入账。
+
 ## 升级
 
-schema61 至 65 先停写，确认无 WAL。在受限服务内使用新程序和未占用的候选路径。schema65 只更新[财务查询](financial-storage-redesign-20260925.md#历史补齐与共享血缘)和版本记录。schema64 及更早版本还会升级[日线存储](valuation-quote-window.md#日线存储维护)。schema63 及更早版本已有港股时必须带上原始归档，程序逐页验证原件。
+schema61 至 66 先停写，确认无 WAL。在受限服务内使用新程序和未占用的候选路径。schema66 升到 schema67 时仅扩展既有公司行动列、安装汇率查询宏并登记版本。schema65 及更早版本还更新[财务查询](financial-storage-redesign-20260925.md#历史补齐与共享血缘)和版本记录。schema64 及更早版本还会升级[日线存储](valuation-quote-window.md#日线存储维护)。schema63 及更早版本已有港股时必须带上原始归档，程序逐页验证原件。
 
 ```bash
 export ALPHALAKE_WORKSPACE="$PWD/workspace"

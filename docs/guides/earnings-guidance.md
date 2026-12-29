@@ -12,7 +12,7 @@
 
 未知或重复ticker拒绝；源响应中的其他证券完整归档，目标范围之外的数值不写预告宽表、不进入查询分母。没有预告不增加估值准入要求。
 
-主库当前schema66，预告表已包含在当前模型中；旧57→58是已完成的一次性迁移，不作为正常运行入口。58→59的宏观域升级见[当前迁移契约](macro-data.md#存储与刷新)。当前库使用下列入口，资源配置沿[内存隔离](fundamental-memory-20260919.md)。
+主库当前schema67，预告表已包含在当前模型中；旧57→58是已完成的一次性迁移，不作为正常运行入口。58→59的宏观域升级见[当前迁移契约](macro-data.md#存储与刷新)。当前库使用下列入口，资源配置沿[内存隔离](fundamental-memory-20260919.md)。
 
 ```bash
 ./alphalake sync-earnings-guidance workspace/alphalake.duckdb \
