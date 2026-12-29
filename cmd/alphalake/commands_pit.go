@@ -80,7 +80,7 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 		return true, runIssuerReference(ctx, args[0], args[1:])
 	case "extend-financial-history", "upgrade-daily-bars", "upgrade-market-model", "compact-database":
 		return true, runDatabaseCopy(ctx, args[0], args[1:])
-	case "sync-native-reference", "export-native-references", "upgrade-native-references":
+	case "sync-native-reference", "export-native-references", "audit-native-references", "upgrade-native-references":
 		return true, runNativeReference(ctx, args[0], args[1:])
 	case "financial-statements":
 		return true, runFinancialStatements(ctx, args)

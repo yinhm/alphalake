@@ -1,7 +1,6 @@
 """只读检查本地数据、消费快照与研究版本，不触发采集、发布或重估。"""
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
-import hashlib
 import json
 from pathlib import Path
 import sqlite3
@@ -25,20 +24,6 @@ def query(command, *args):
 
 def read(*parts):
     return json.loads(workspace_path('derived', *parts).read_bytes())
-
-
-def financial_package(period):
-    cache = workspace_path('tdx-cache')
-    name = 'gpcw'+period.replace('-', '')+'.zip'
-    matches = [line.split(',') for line in (cache/'gpcw.txt').read_text().splitlines()
-               if line.startswith(name+',')]
-    if len(matches) != 1:
-        raise ValueError('本地清单缺包或重名')
-    _, expected, size = matches[0]
-    with (cache/name).open('rb') as f:
-        if (cache/name).stat().st_size != int(size) or hashlib.file_digest(f,'md5').hexdigest() != expected.lower():
-            raise ValueError('本地源包与清单不符')
-    return dict(package=name, md5=expected, upstream_checked=False)
 
 
 def native():
@@ -173,7 +158,7 @@ def screen(info, notices, signatures, upcoming):
 
 
 def inspect():
-    report = dict(contract='alphalake-health-v1', checked_at=datetime.now(timezone.utc).isoformat(),
+    report = dict(contract='alphalake-health-v2', checked_at=datetime.now(timezone.utc).isoformat(),
                   errors={}, warnings=[], upstream_checked=False)
     def run(domain, check):
         try:
@@ -187,9 +172,7 @@ def inspect():
     if report.get('macro',{}).get('changed_series'):
         report['warnings'].append('宏观阅读与当前主库存在差异')
     latest = report.get('database',{}).get('latest_financial',{})
-    if latest.get('period'):
-        run('tdx',lambda:financial_package(latest['period']))
-    else:
+    if not latest.get('period'):
         report['errors']['tdx'] = '无已解析沪深财报期间'
     run('native',native)
     if 'native' in report:

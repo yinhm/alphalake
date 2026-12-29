@@ -41,13 +41,17 @@ func runNativeReference(ctx context.Context, command string, args []string) erro
 		defer db.Close()
 		return duckstore.UpgradeNativeReferences(ctx, db)
 	}
-	db, err := duckstore.OpenInitialized(ctx, args[0])
+	open := duckstore.OpenReadOnly
+	if command == "sync-native-reference" {
+		open = duckstore.OpenInitialized
+	}
+	db, err := open(ctx, args[0])
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	var out any
-	if command == "export-native-references" {
+	if command != "sync-native-reference" {
 		date, e := time.Parse(time.RFC3339Nano, *at)
 		if e != nil {
 			return parseError(e)
@@ -56,8 +60,8 @@ func runNativeReference(ctx context.Context, command string, args []string) erro
 		if exportErr != nil {
 			return exportErr
 		}
-		if err = verifyNativeReferenceEvidence(ctx, db, packet); err != nil {
-			return err
+		if command == "audit-native-references" {
+			return verifyNativeReferenceEvidence(ctx, db, packet)
 		}
 		out = packet
 	} else {

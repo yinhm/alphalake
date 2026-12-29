@@ -45,13 +45,13 @@ systemctl show alphalake-sqlite-export -p ControlGroup -p MemoryMax -p ActiveSta
 journalctl -u alphalake-sqlite-export --no-pager
 ```
 
-`--code`可重复，或显式换成`--all`选择本地全部沪深A股证券分母；身份拒绝保存在`export_universe`。默认10个年度、8个季度，可用`--years 1..10`和`--quarters 1..8`缩短。不存在的指定证券拒绝；不根据缺数据静默缩短历史。源库须关闭写入并完成checkpoint，无WAL；逐次检查文件状态，发布前复核完整SHA256，源发生变化则不发布。结果在同目录临时文件完整写入并检查后原子创建；运行失败不留下最终SQLite。
+`--code`可重复，或显式换成`--all`选择本地全部沪深A股证券分母；身份拒绝保留在范围收据。默认10个年度、8个季度，可用`--years 1..10`和`--quarters 1..8`缩短。不存在的指定证券拒绝；不根据缺数据静默缩短历史。源库须关闭写入并完成checkpoint，无WAL；逐次检查文件状态，发布前复核完整SHA256，源发生变化则不发布。结果在同目录临时文件完整写入并检查后原子创建；运行失败不留下最终SQLite。
 
 ## 数据范围与语义
 
 刷新已发布范围时沿发布入口生成的`--scope-file`读取规范证券ID与ticker，不再要求TDX标识在刷新日仍有效；普通`--code`／`--all`仍是来源范围选择，不能用它们重选既有发布分母。源标识关闭、数据缺项和正式退市分别留状态，个股缺项不会删掉整行或阻断其他证券发布；错误／复用身份的数值隔离。具体状态与拒绝边界见[发布范围契约](../valuation/data-contract.md#发布范围与个股缺项)。
 
-链路：TDX原始包→已有标准语义/校验→DuckDB标准宽表→SQLite→网页→共享估值引擎。CNINFO补充公告身份、时点与核验血缘，不作为当前金额准入前提；PDF不覆盖TDX，参考数据和模型假设不混入标准财务事实。
+同步时校验并解析 TDX 原件。导出从 DuckDB 标准宽表生成 SQLite，网页交给共享引擎计算。只需提供已入库的数据库，导出不访问财务原包、公告原件或参考工作簿。CNINFO补充公告身份、时点与核验血缘，不作为当前金额准入前提；PDF不覆盖TDX，参考数据和模型假设不混入标准财务事实。
 
 SQLite不创建`standard_facts`、`standard_records`、`export_cells`、`reviewed_source_zeros`或`export_universe`。全部标准字段、精确金额、来源和审核由主库提供。`export-financial-snapshot`在单次只读事务内批量投影实际目标字段及期间；Python批量写宽行，不逐公司启动进程。
 
@@ -126,7 +126,7 @@ curl http://127.0.0.1:8080/api/database/compatibility/SZSE:300866
 
 ## 原生参考发布
 
-当前v13另含五张既有参考表：`reference_release`、`reference_value`、`reference_company`、`reference_issuer_association`和`reference_wacc`。原生参考契约v4，从当前主库schema66已完成的发布读取；缺包或错误哈希拒绝，不读散落工作簿回退。原US行业口径、发行人关联、人民币来源初值及用户覆盖规则保持；宏观域不复制进此消费快照。见[参考边界](../valuation/native-reference-bridge.md)。
+当前v13另含五张既有参考表：`reference_release`、`reference_value`、`reference_company`、`reference_issuer_association`和`reference_wacc`。原生参考契约v4，从当前主库schema66已完成的发布读取；库内发布缺失或摘要不符即拒绝，原件核验单独使用 `audit-native-references`。原US行业口径、发行人关联、人民币来源初值及用户覆盖规则保持；宏观域不复制进此消费快照。见[参考边界](../valuation/native-reference-bridge.md)。
 
 默认参考截止等于`--as-of`；`--reference-as-of <RFC3339>`允许明确使用另一参考截止。例如固定旧财务窗口比较最新参考时，两个截止分别记录，不能称当时可用的历史估值。旧快照须显式重新导出，不能只改metadata契约标签。
 

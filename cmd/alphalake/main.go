@@ -97,6 +97,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  extend-financial-history <source-db> <new-candidate-db> (offline copy and historical financial rebuild)")
 	fmt.Fprintln(os.Stderr, "  sync-native-reference <db-path> --file workbook-stem [--local file | --offline] [--python executable] [--parser path]")
 	fmt.Fprintln(os.Stderr, "  export-native-references <db-path> --as-of RFC3339")
+	fmt.Fprintln(os.Stderr, "  audit-native-references <db-path> --as-of RFC3339")
 	fmt.Fprintln(os.Stderr, "  sync-country-risk <db-path> [--local file | --offline] [--python executable] [--parser path]")
 	fmt.Fprintln(os.Stderr, "  version")
 	fmt.Fprintln(os.Stderr, "  schema")
