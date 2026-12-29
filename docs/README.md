@@ -16,7 +16,8 @@
 - **更新与发布**：[离线财务同步](guides/tdx-offline-sync.md)、[节点轮询](guides/tdx-failover.md)、[报告期行情窗口](guides/valuation-quote-window.md)、[原生发布与恢复](guides/system-delivery.md)。
 - **Agent数据维护**：[AlphaLake Skill](../skills/alphalake/SKILL.md)：日常手工刷新、业绩预告入库、来源核验及网页交付；安装见[项目入口](../README.md)。
 - **数据与资源**：[SQLite导出](guides/valuation-sqlite-export.md)、[workspace布局](guides/workspace-layout.md)、[内存隔离](guides/fundamental-memory-20260919.md)、[财务存储性能评估](guides/financial-storage-redesign-20260925.md)。
-- **沪深与港股组合** 已有[市场数据与查价](portfolio-market-data-spec.md)。[投资组合设计提案](portfolio-design.md)说明私有快照、合并敞口、研究复核与收益边界。
+- **网页数据** [现有读取路径、用户持久库与恢复设计](decisions/027-application-storage.md)。
+- **沪深与港股组合** 已有[市场数据与查价](portfolio-market-data-spec.md)。[投资组合设计提案](portfolio-design.md)说明多账户快照、合并敞口、研究复核与收益边界。
 - **开发测试**：[默认回归、全局验收及历史测试清理](guides/testing.md)。
 - **估值数据契约**：[接入spec](valuation/data-contract.md)：累计/单季/TTM、余额、单位、研发队列、参考与会话的实际消费及转换边界。
 - **消费快照调整**：[SQLite撤表与边界spec](valuation/sqlite-input-snapshot-spec.md)：数据治理归DuckDB，保留估值宽表及必要上下文；v13已发布，数据治理不复制进消费库；[撤表验收](history/sqlite-input-snapshot-v12-20261011.md)、[产品范围验收](history/product-scope-v13-20261017.md)。

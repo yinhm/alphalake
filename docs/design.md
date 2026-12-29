@@ -43,9 +43,10 @@ AlphaLake交付事实、参考、确定性派生及显式假设，valuation消�
 | `reference` | 版本化国家/行业、风险与成本参考及同发行人审核关联；不是公司财务事实 |
 | `macro` | 全国需求、价格、经营周期、信用与财政统计；保留标准系列定义、期间及修订，不自动填公司预测 |
 | `meta` | 原始归档、发布版本、运行、检查点与治理记录 |
-| workspace派生文件 | SQLite、估值运行与研究结果，可按输入和版本重建 |
+| 网页发布 | 估值、Stock 和知识库 SQLite 以及选股、宏观期次，分别管理发布版本 |
+| 用户内容和关联 | 研究登记、正文、已引用模型、人工审阅和版本选择须独立保留。保护范围包括被引用的派生目录文件 |
 
-唯一主库是`workspace/alphalake.duckdb`。原始证据按来源归档，源ZIP已保存时不在数据库重复持久化BLOB、原位值或源字段长表。
+市场数据的唯一同步主库是`workspace/alphalake.duckdb`。多账户组合和研究已指定`workspace/alphalake.sqlite`为用户持久库，尚未迁移。各网页的实际读取位置及保护规则见[ADR027](decisions/027-application-storage.md)。原始证据按来源归档，源ZIP已保存时不在数据库重复持久化BLOB、原位值或源字段长表。
 
 `market.ohlcv_daily` 按证券、交易日保留唯一未复权日线。`source` 必填，跨源覆盖会拒绝。历史同步用 `history_synced` 标记覆盖过的日期。估值按[行情窗口契约](guides/valuation-quote-window.md)从采集记录追溯当时的价格，原生成交价和派生复权价分开。
 
@@ -73,7 +74,7 @@ AlphaLake交付事实、参考、确定性派生及显式假设，valuation消�
 
 `reference.issuer_industry_review`每次审核导入保存一份验证包及完整事件链，原文、清单与官方工作簿各自绑定归档；精确证券条目优先，最新撤销或源版本失效不复活旧关联。关联只补参考取数，不复制源名单、财务值或多股类市值。
 
-SQLite是原Investment_Valuation_Agent的可重建输入快照，交付原公司/年度/季度宽表、已有TTM、参考及每证券紧凑上下文；网页只读SQLite，不打开DuckDB或启动Go。完整事实、来源、审核和资产组成诊断由DuckDB/原始归档提供，研究显式查询数据侧。结构见[消费快照spec](valuation/sqlite-input-snapshot-spec.md)与[导出契约](guides/valuation-sqlite-export.md#sqlite证据存储契约)。保留原页面、流程与冻结引擎，默认参考、用户修改和人民币条件不混称公司市场WACC。
+`valuation.sqlite`是原Investment_Valuation_Agent的可重建输入快照，交付原公司/年度/季度宽表、已有TTM、参考及每证券紧凑上下文；网页只读SQLite，不打开DuckDB或启动Go。完整事实、来源、审核和资产组成诊断由DuckDB/原始归档提供，研究显式查询数据侧。结构见[消费快照spec](valuation/sqlite-input-snapshot-spec.md)与[导出契约](guides/valuation-sqlite-export.md#sqlite证据存储契约)。保留原页面、流程与冻结引擎，默认参考、用户修改和人民币条件不混称公司市场WACC。
 
 当前v13消费快照不保留五张事实/逐格/治理辅助表，不以别名、视图或大JSON重建第二权威库。普通已供给状态由宽表推导，实际缺项/冲突/审核引用稀疏保存；完整候选分母留在数据侧发布收据。网页响应明确来源证据尚未展开，不能因没有内嵌完整原文拒绝已验证值。
 
