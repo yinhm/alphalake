@@ -204,6 +204,9 @@ func TestUpgradeMacroPreservesExistingContent(t *testing.T) {
 	if err = UpgradeDailyBars(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	if err = UpgradeHKTracking(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}

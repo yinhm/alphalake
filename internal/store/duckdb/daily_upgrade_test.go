@@ -8,7 +8,9 @@ import (
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
-const restoreLegacyDaily = `DROP VIEW market.quote_evidence;
+const removeHK = `DROP VIEW market.hk_tracking_status; DROP TABLE market.futu_rehab; DROP TABLE fundamental.futu_statement; DROP TABLE core.hk_tracking;`
+
+const restoreLegacyDaily = removeHK + `DROP VIEW market.quote_evidence;
 	DROP TABLE meta.daily_receipt; DROP SEQUENCE meta.daily_receipt_id_seq;
 	DROP TABLE market.ohlcv_archive; DROP TABLE market.ohlcv_daily;` + legacyDailySQL
 
@@ -47,6 +49,9 @@ func TestUpgradeDailyBars(t *testing.T) {
 	}
 	if err = UpgradeDailyBars(ctx, db); err == nil {
 		t.Fatal("repeat conversion accepted")
+	}
+	if err = UpgradeHKTracking(t.Context(), db); err != nil {
+		t.Fatal(err)
 	}
 	if err = db.Close(); err != nil {
 		t.Fatal(err)

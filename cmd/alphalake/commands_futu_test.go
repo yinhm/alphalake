@@ -16,6 +16,9 @@ func TestFutuCommand(t *testing.T) {
 		{[]string{"futu"}, errUsage},
 		{[]string{"futu", "--help"}, errHelp},
 		{[]string{"futu", "trade"}, errUsage},
+		{[]string{"futu", "quota"}, os.ErrNotExist},
+		{[]string{"futu", "sync-hk", "test.db", "2026-12-28"}, os.ErrNotExist},
+		{[]string{"futu", "sync-hk", "test.db", "2026-12-28", "HK.00001"}, errUsage},
 		{[]string{"futu", "permissions", "--key=sentinel"}, errUsage},
 		{[]string{"futu", "permissions"}, os.ErrNotExist},
 	} {

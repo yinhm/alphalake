@@ -75,6 +75,10 @@ func open(ctx context.Context, path string, readOnly bool) (*sql.DB, error) {
 		attachSQL := fmt.Sprintf("ATTACH IF NOT EXISTS %s AS %s", duckdbStringLiteral(absolutePath), PersistentCatalog)
 		if readOnly {
 			attachSQL += " (READ_ONLY)"
+		} else {
+			// Match the compact financial layout. Otherwise a metadata-only checkpoint
+			// merges wide 16K groups into 122K rows and rewrites the financial matrix.
+			attachSQL += " (ROW_GROUP_SIZE 16384)"
 		}
 		connector, err = duckdbgo.NewConnector(dsn, func(execer driver.ExecerContext) error {
 			if _, err := execer.ExecContext(context.Background(), attachSQL, nil); err != nil {

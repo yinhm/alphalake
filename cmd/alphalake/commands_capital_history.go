@@ -11,7 +11,7 @@ import (
 	store "github.com/yinhm/alphalake/internal/store/duckdb"
 )
 
-// Both offline upgrades work exclusively on a new, checkpointed copy.
+// Offline upgrades work exclusively on a new, checkpointed copy.
 func runDatabaseCopy(ctx context.Context, command string, args []string) error {
 	if len(args) != 2 {
 		return usageError("%s <source-db> <new-candidate-db>", command)
@@ -25,7 +25,11 @@ func runDatabaseCopy(ctx context.Context, command string, args []string) error {
 	if err != nil {
 		return err
 	}
-	if command == "upgrade-daily-bars" {
+	if command == "upgrade-hk-tracking" {
+		if version != 61 {
+			return fmt.Errorf("HK upgrade requires schema61, got %d", version)
+		}
+	} else if command == "upgrade-daily-bars" {
 		if version != 60 {
 			return fmt.Errorf("daily upgrade requires schema60, got %d", version)
 		}
@@ -71,6 +75,11 @@ func runDatabaseCopy(ctx context.Context, command string, args []string) error {
 	}
 	if version == 59 || command == "upgrade-daily-bars" {
 		if err = store.UpgradeDailyBars(ctx, candidate); err != nil {
+			return err
+		}
+	}
+	if version != store.SchemaVersion {
+		if err = store.UpgradeHKTracking(ctx, candidate); err != nil {
 			return err
 		}
 	}

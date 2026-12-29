@@ -29,8 +29,29 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 	}
 	switch args[0] {
 	case "futu":
+		if len(args) == 2 && args[1] == "quota" {
+			q, err := futu.HistoryQuota(ctx)
+			if err != nil {
+				return true, err
+			}
+			return true, json.NewEncoder(os.Stdout).Encode(q)
+		}
+		if len(args) == 4 && args[1] == "sync-hk" {
+			if _, err := os.Stat(args[2]); err != nil {
+				return true, err
+			}
+			db, err := duckstore.OpenInitialized(ctx, args[2])
+			if err != nil {
+				return true, err
+			}
+			result, syncErr := duckstore.SyncHKTracking(ctx, db, args[3], os.Stderr)
+			if err = errors.Join(syncErr, db.Close()); err != nil {
+				return true, err
+			}
+			return true, json.NewEncoder(os.Stdout).Encode(result)
+		}
 		if len(args) != 2 || args[1] != "permissions" {
-			return true, usageError("futu permissions")
+			return true, usageError("futu permissions | quota | sync-hk <db> <YYYY-MM-DD>")
 		}
 		permissions, err := futu.QuotePermissions(ctx)
 		if err != nil {
@@ -45,7 +66,7 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 		return true, runEarningsGuidance(ctx, args[0], args[1:])
 	case "import-issuer-references", "upgrade-issuer-references":
 		return true, runIssuerReference(ctx, args[0], args[1:])
-	case "extend-financial-history", "upgrade-daily-bars":
+	case "extend-financial-history", "upgrade-daily-bars", "upgrade-hk-tracking":
 		return true, runDatabaseCopy(ctx, args[0], args[1:])
 	case "sync-native-reference", "export-native-references", "upgrade-native-references":
 		return true, runNativeReference(ctx, args[0], args[1:])
