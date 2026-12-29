@@ -207,9 +207,22 @@ func linkIssuer(ctx context.Context, c *sql.Conn, a, h string) error {
 //go:embed portfolio_prices.sql
 var portfolioSQL string
 
-func PortfolioPrices(ctx context.Context, db *sql.DB, date time.Time) (json.RawMessage, error) {
+func PortfolioPrices(ctx context.Context, db *sql.DB, date time.Time, symbols []string, since time.Time) (json.RawMessage, error) {
+	var selection any
+	if symbols != nil {
+		if len(symbols) > 2000 || since.After(date) || since.IsZero() {
+			return nil, errors.New("invalid price range or symbol count")
+		}
+		b, err := json.Marshal(symbols)
+		if err != nil {
+			return nil, err
+		}
+		selection = string(b)
+	} else {
+		since = date
+	}
 	var result string
-	if err := db.QueryRowContext(ctx, portfolioSQL, date.Format(time.DateOnly)).Scan(&result); err != nil {
+	if err := db.QueryRowContext(ctx, portfolioSQL, date.Format(time.DateOnly), selection, since.Format(time.DateOnly)).Scan(&result); err != nil {
 		return nil, err
 	}
 	return json.RawMessage(result), nil

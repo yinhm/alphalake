@@ -253,10 +253,11 @@ func runPortfolioMarket(ctx context.Context, command string, args []string) erro
 	}
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	var offline, reusePairs bool
+	var offline, reusePairs, holdings bool
 	var date string
 	if command == "portfolio-prices" {
 		fs.StringVar(&date, "date", "", "pricing day")
+		fs.BoolVar(&holdings, "holdings-stdin", false, "read symbols and action start day from stdin")
 	} else {
 		fs.StringVar(&date, "through", "", "last completed day")
 		fs.BoolVar(&offline, "offline", false, "replay approved artifacts")
@@ -278,7 +279,23 @@ func runPortfolioMarket(ctx context.Context, command string, args []string) erro
 			return err
 		}
 		defer db.Close()
-		result, err := duckstore.PortfolioPrices(ctx, db, day)
+		var input struct {
+			Symbols []string
+			Since   string
+		}
+		var since time.Time
+		if holdings {
+			dec := json.NewDecoder(io.LimitReader(os.Stdin, 65536))
+			dec.DisallowUnknownFields()
+			if dec.Decode(&input) != nil || input.Symbols == nil || dec.Decode(&struct{}{}) != io.EOF {
+				return usageError("invalid holdings request")
+			}
+			since, err = parseCLIDate(input.Since)
+			if err != nil {
+				return parseError(err)
+			}
+		}
+		result, err := duckstore.PortfolioPrices(ctx, db, day, input.Symbols, since)
 		if err != nil {
 			return err
 		}
