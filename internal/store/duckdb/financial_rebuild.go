@@ -23,6 +23,14 @@ type FinancialRebuildResult struct {
 	MetadataSeconds, FinancialSeconds                              float64
 }
 
+// The offline schema51 → 53 conversion must reproduce its original market schema.
+const legacyDailySQL = `
+CREATE SEQUENCE market.daily_observation_id_seq INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START 1 NO CYCLE;
+CREATE TABLE market.daily_observation(observation_id BIGINT DEFAULT(nextval('market.daily_observation_id_seq')) PRIMARY KEY, instrument_id BIGINT NOT NULL, trade_date DATE NOT NULL, open DECIMAL(20,6), high DECIMAL(20,6), low DECIMAL(20,6), "close" DECIMAL(20,6), volume BIGINT, amount DECIMAL(30,6), up_count BIGINT, down_count BIGINT, "source" VARCHAR NOT NULL, ingest_run_id BIGINT NOT NULL, recorded_at TIMESTAMP WITH TIME ZONE DEFAULT(current_timestamp) NOT NULL);
+CREATE TABLE market.ohlcv_daily(instrument_id BIGINT, trade_date DATE, open DECIMAL(20,6), high DECIMAL(20,6), low DECIMAL(20,6), "close" DECIMAL(20,6), volume BIGINT, amount DECIMAL(30,6), up_count BIGINT, down_count BIGINT, "source" VARCHAR, source_record_id VARCHAR, artifact_id BIGINT, ingest_run_id BIGINT, ingested_at TIMESTAMP WITH TIME ZONE DEFAULT(current_timestamp) NOT NULL, PRIMARY KEY(instrument_id, trade_date, "source"));
+CREATE INDEX daily_observation_lookup ON market.daily_observation(instrument_id, trade_date, "source");
+`
+
 // RebuildFinancialStorage builds an isolated candidate from immutable archives
 // and retained governance metadata. It never mutates or replaces the input.
 func RebuildFinancialStorage(ctx context.Context, previous, output, root, audit string) (result FinancialRebuildResult, err error) {
@@ -62,7 +70,7 @@ func RebuildFinancialStorage(ctx context.Context, previous, output, root, audit 
 	}
 	// Seed every sequence from the source before creating dependent tables. No
 	// sequence is advanced through millions of discarded financial field IDs.
-	ddl := schemaSQL
+	ddl := schemaSQL + legacyDailySQL
 	rows, err := db.QueryContext(ctx, `SELECT schema_name,sequence_name,coalesce(last_value,start_value-1)+1 FROM duckdb_sequences() WHERE database_name='previous'`)
 	if err != nil {
 		return result, err
@@ -110,7 +118,7 @@ func RebuildFinancialStorage(ctx context.Context, previous, output, root, audit 
 	}
 	// Preserve non-rebuildable reviews, identifiers, reference releases and all
 	// other domains. Original field diagnostics are archived once, not discarded.
-	for _, line := range strings.Split(schemaSQL, "\n") {
+	for _, line := range strings.Split(schemaSQL+legacyDailySQL, "\n") {
 		if !strings.HasPrefix(line, "CREATE TABLE ") {
 			continue
 		}

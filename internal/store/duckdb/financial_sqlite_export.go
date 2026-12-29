@@ -163,7 +163,7 @@ func ExportFinancialSQLiteRows(ctx context.Context, db *sql.DB, dir string, code
  observation_id:=o.observation_id,ingest_run_id:=o.ingest_run_id,recorded_at:=CAST(o.recorded_at AS VARCHAR),
  acquisition_started_at:=CAST(r.started_at AS VARCHAR),run_finished_at:=CAST(r.finished_at AS VARCHAR),
  adjustment:='unadjusted',source:='tdx') AS quote
- FROM market.daily_observation o JOIN meta.ingest_run r USING(ingest_run_id)
+ FROM market.quote_evidence o JOIN meta.ingest_run r USING(ingest_run_id)
  WHERE o.instrument_id IN(SELECT instrument_id FROM _sqlite_universe WHERE financial_status IS NULL) AND o.source='tdx' AND r.source='tdx'
  AND r.dataset IN ('daily_ohlcv','valuation_quote_window') AND r.status IN ('completed','partial') AND o.close>0
  AND o.trade_date BETWEEN `+quoteEnd+`-INTERVAL 14 DAY AND `+quoteEnd+`

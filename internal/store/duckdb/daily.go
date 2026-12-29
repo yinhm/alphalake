@@ -15,9 +15,8 @@ import (
 
 const dailyStageTable = "_alphalake_daily_stage"
 
-// LatestDailyDate returns the newest stored observation for one instrument and
-// source. It acts as the resumable boundary for incremental market ingestion.
-func LatestDailyDate(ctx context.Context, db *sql.DB, instrumentID int64, source string) (time.Time, bool, error) {
+// LatestHistoryDate excludes bars acquired only by bounded quote windows.
+func LatestHistoryDate(ctx context.Context, db *sql.DB, instrumentID int64, source string) (time.Time, bool, error) {
 	if db == nil {
 		return time.Time{}, false, errors.New("duckdb is nil")
 	}
@@ -32,7 +31,7 @@ func LatestDailyDate(ctx context.Context, db *sql.DB, instrumentID int64, source
 	if err := db.QueryRowContext(ctx, `
 		SELECT max(trade_date)
 		FROM market.ohlcv_daily
-		WHERE instrument_id = ? AND source = ?
+		WHERE history_synced AND instrument_id = ? AND source = ?
 	`, instrumentID, source).Scan(&latest); err != nil {
 		return time.Time{}, false, fmt.Errorf("query latest daily date: %w", err)
 	}
@@ -45,24 +44,15 @@ func LatestDailyDate(ctx context.Context, db *sql.DB, instrumentID int64, source
 // UpsertDailyBarsForRun writes canonical bars and records which ingest run most
 // recently inserted/refreshed each observation.
 func UpsertDailyBarsForRun(ctx context.Context, db *sql.DB, ingestRunID int64, bars []domain.DailyBar) error {
-	if ingestRunID <= 0 {
-		return errors.New("ingest run ID must be positive")
-	}
 	if db == nil {
 		return errors.New("duckdb is nil")
 	}
-	if len(bars) == 0 {
-		return nil
-	}
-	if err := validateDailyBarKeys(bars); err != nil {
-		return err
-	}
 	return withDailyWriteTransaction(ctx, db, func(conn *sql.Conn) error {
-		return mergeDailyBarsOnConn(ctx, conn, bars, ingestRunID)
+		return mergeDailyBarsOnConn(ctx, conn, bars, ingestRunID, "daily_ohlcv")
 	})
 }
 
-func validateDailyBarKeys(bars []domain.DailyBar) error {
+func validateDailyBarKeys(bars []domain.DailyBar, source string) error {
 	for i, bar := range bars {
 		if bar.InstrumentID <= 0 {
 			return fmt.Errorf("bar %d: instrument ID must be positive", i)
@@ -70,8 +60,8 @@ func validateDailyBarKeys(bars []domain.DailyBar) error {
 		if bar.TradeDate.IsZero() {
 			return fmt.Errorf("bar %d: trade date is required", i)
 		}
-		if strings.TrimSpace(bar.Source) == "" {
-			return fmt.Errorf("bar %d: source is required", i)
+		if bar.Source != source {
+			return fmt.Errorf("bar %d: source differs from ingest run", i)
 		}
 	}
 	return nil
@@ -116,64 +106,63 @@ func withDailyWriteTransaction(ctx context.Context, db *sql.DB, fn func(*sql.Con
 
 // mergeDailyBarsOnConn requires an active transaction on conn. It bulk-appends
 // into a connection-local temporary table and performs one set-based upsert.
-func mergeDailyBarsOnConn(ctx context.Context, conn *sql.Conn, bars []domain.DailyBar, ingestRunID int64) error {
+func mergeDailyBarsOnConn(ctx context.Context, conn *sql.Conn, bars []domain.DailyBar, ingestRunID int64, dataset string) error {
 	if ingestRunID <= 0 {
 		return errors.New("ingest run ID must be positive")
+	}
+	var source string
+	if err := conn.QueryRowContext(ctx, `SELECT source FROM meta.ingest_run
+		WHERE ingest_run_id=? AND dataset=? AND status='running'`, ingestRunID, dataset).Scan(&source); err != nil {
+		return fmt.Errorf("require active %s run %d: %w", dataset, ingestRunID, err)
 	}
 	if len(bars) == 0 {
 		return nil
 	}
-	if err := validateDailyBarKeys(bars); err != nil {
+	if err := validateDailyBarKeys(bars, source); err != nil {
 		return err
 	}
 	if err := stageDailyBars(ctx, conn, bars, ingestRunID); err != nil {
 		return err
 	}
 
-	mergeSQL := `
-			INSERT INTO market.ohlcv_daily (
-				instrument_id, trade_date,
-				open, high, low, close,
-				volume, amount, up_count, down_count,
-				source, ingest_run_id
-			)
-			SELECT
-				instrument_id, trade_date,
-				open, high, low, close,
-				volume, amount, up_count, down_count,
-				source, ingest_run_id
-			FROM temp.main.` + dailyStageTable + `
-			ON CONFLICT (instrument_id, trade_date, source) DO UPDATE SET
-				open = excluded.open,
-				high = excluded.high,
-				low = excluded.low,
-				close = excluded.close,
-				volume = excluded.volume,
-				amount = excluded.amount,
-				up_count = excluded.up_count,
-				down_count = excluded.down_count,
-				ingest_run_id = excluded.ingest_run_id,
-				ingested_at = now()
-		`
-	if _, err := conn.ExecContext(ctx, mergeSQL); err != nil {
-		return fmt.Errorf("merge daily staging rows: %w", err)
-	}
-	// Archive the canonical row in the SAME transaction as projection/checkpoints.
-	// Each tracked acquisition is evidence of another observation, even unchanged.
-	_, err := conn.ExecContext(ctx, `INSERT INTO market.daily_observation
-		(instrument_id,trade_date,open,high,low,close,volume,amount,up_count,down_count,source,ingest_run_id)
-		SELECT DISTINCT d.instrument_id,d.trade_date,d.open,d.high,d.low,d.close,d.volume,d.amount,d.up_count,d.down_count,d.source,d.ingest_run_id
-		FROM market.ohlcv_daily d JOIN temp.main.`+dailyStageTable+` s
-		ON d.instrument_id=s.instrument_id AND d.trade_date=s.trade_date AND d.source=s.source
-		WHERE NOT EXISTS (SELECT 1 FROM market.daily_observation o WHERE
-		 o.instrument_id=d.instrument_id AND o.trade_date=d.trade_date AND o.source=d.source AND o.ingest_run_id=d.ingest_run_id
-		 AND o.observation_id=(SELECT max(latest.observation_id) FROM market.daily_observation latest WHERE latest.instrument_id=d.instrument_id AND latest.trade_date=d.trade_date AND latest.source=d.source)
-		 AND o.open IS NOT DISTINCT FROM d.open AND o.high IS NOT DISTINCT FROM d.high
-		 AND o.low IS NOT DISTINCT FROM d.low AND o.close IS NOT DISTINCT FROM d.close
-		 AND o.volume IS NOT DISTINCT FROM d.volume AND o.amount IS NOT DISTINCT FROM d.amount
-		 AND o.up_count IS NOT DISTINCT FROM d.up_count AND o.down_count IS NOT DISTINCT FROM d.down_count)`)
+	// Compare at storage precision. A new acquisition can share a price version,
+	// while A → B → A must preserve both intervening revisions and their times.
+	_, err := conn.ExecContext(ctx, `
+		CREATE OR REPLACE TEMP TABLE `+dailyStageTable+` AS
+		WITH typed AS (
+			SELECT instrument_id,trade_date,source,open::DECIMAL(20,6) AS open,high::DECIMAL(20,6) AS high,
+				low::DECIMAL(20,6) AS low,close::DECIMAL(20,6) AS close,volume,amount::DECIMAL(30,6) AS amount,
+				up_count,down_count,ingest_run_id
+			FROM temp.main.`+dailyStageTable+`
+		), compared AS (
+			SELECT s.*,
+				d.ingest_run_id AS last_run, d.version_id AS old_version,
+				row(s.open,s.high,s.low,s.close,s.volume,s.amount,s.up_count,s.down_count)
+				IS DISTINCT FROM row(d.open,d.high,d.low,d.close,d.volume,d.amount,d.up_count,d.down_count) AS changed
+			FROM typed s LEFT JOIN market.ohlcv_daily d USING(instrument_id,trade_date,source)
+		)
+		SELECT *, nextval('meta.daily_receipt_id_seq') AS observation_id
+		FROM compared WHERE changed OR last_run IS DISTINCT FROM ingest_run_id;
+
+		INSERT INTO market.ohlcv_archive
+		SELECT d.instrument_id,d.trade_date,d.source,d.open,d.high,d.low,d.close,d.volume,d.amount,d.up_count,d.down_count,d.version_id
+		FROM market.ohlcv_daily d JOIN temp.main.`+dailyStageTable+` s USING(instrument_id,trade_date,source)
+		WHERE s.changed;
+
+		INSERT INTO meta.daily_receipt(observation_id,version_id,ingest_run_id)
+		SELECT observation_id,IF(changed,observation_id,old_version),ingest_run_id FROM temp.main.`+dailyStageTable+`;
+
+		INSERT INTO market.ohlcv_daily BY NAME
+		SELECT instrument_id,trade_date,source,open,high,low,close,volume,amount,up_count,down_count,
+			IF(changed,observation_id,old_version) AS version_id,? AS history_synced,ingest_run_id
+		FROM temp.main.`+dailyStageTable+`
+		ON CONFLICT (instrument_id,trade_date,source) DO UPDATE SET
+			open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,
+			volume=excluded.volume,amount=excluded.amount,up_count=excluded.up_count,down_count=excluded.down_count,
+			version_id=excluded.version_id,history_synced=ohlcv_daily.history_synced OR excluded.history_synced,
+			ingest_run_id=excluded.ingest_run_id,ingested_at=now()`, dataset == "daily_ohlcv")
 	if err != nil {
-		return fmt.Errorf("archive daily observation: %w", err)
+		return fmt.Errorf("merge daily bars and receipts: %w", err)
 	}
 	if _, err := conn.ExecContext(ctx, `DROP TABLE temp.main.`+dailyStageTable); err != nil {
 		return fmt.Errorf("drop daily staging table: %w", err)
@@ -236,7 +225,8 @@ func stageDailyBars(ctx context.Context, conn *sql.Conn, bars []domain.DailyBar,
 			up_count BIGINT,
 			down_count BIGINT,
 			source VARCHAR NOT NULL,
-			ingest_run_id BIGINT
+			ingest_run_id BIGINT NOT NULL,
+			PRIMARY KEY(instrument_id,trade_date,source)
 		)
 	`); err != nil {
 		return fmt.Errorf("create daily staging table: %w", err)
@@ -248,23 +238,19 @@ func stageDailyBars(ctx context.Context, conn *sql.Conn, bars []domain.DailyBar,
 	return nil
 }
 
-// AppendQuoteWindow records validated observations without publishing a complete
-// daily series: neither ohlcv_daily nor its retry/resume boundary is modified.
-func AppendQuoteWindow(ctx context.Context, db *sql.DB, runID int64, bars []domain.DailyBar) error {
-	if runID <= 0 {
-		return errors.New("positive run ID required")
+// CommitQuoteWindow makes window prices visible together with their terminal run.
+func CommitQuoteWindow(ctx context.Context, db *sql.DB, runID int64, bars []domain.DailyBar, runErr error) error {
+	if len(bars) == 0 {
+		return errors.New("empty quote window")
 	}
-	if err := validateDailyBarKeys(bars); err != nil {
-		return err
+	status := IngestRunCompleted
+	if runErr != nil {
+		status = IngestRunPartial
 	}
 	return withDailyWriteTransaction(ctx, db, func(conn *sql.Conn) error {
-		if err := stageDailyBars(ctx, conn, bars, runID); err != nil {
+		if err := mergeDailyBarsOnConn(ctx, conn, bars, runID, "valuation_quote_window"); err != nil {
 			return err
 		}
-		_, err := conn.ExecContext(ctx, `INSERT INTO market.daily_observation
-  (instrument_id,trade_date,open,high,low,close,volume,amount,up_count,down_count,source,ingest_run_id)
-  SELECT DISTINCT instrument_id,trade_date,open,high,low,close,volume,amount,up_count,down_count,source,ingest_run_id
-  FROM temp.main.`+dailyStageTable)
-		return err
+		return finishIngestRun(ctx, conn, runID, status, nil, runErr)
 	})
 }

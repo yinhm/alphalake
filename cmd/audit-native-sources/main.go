@@ -168,7 +168,7 @@ func run() error {
  count(o.observation_id) FILTER(WHERE o.trade_date BETWEEN CAST(? AS DATE)-INTERVAL 14 DAY AND CAST(? AS DATE)) period_window_observations,
  min(o.trade_date) first_trade_date,max(o.trade_date) last_trade_date,
  count(o.observation_id) FILTER(WHERE o.recorded_at<=CAST(? AS TIMESTAMPTZ)) observations_at_cutoff
- FROM companies c LEFT JOIN market.daily_observation o ON o.instrument_id=c.id AND o.source='tdx' GROUP BY c.id,c.code ORDER BY c.id`, c.Period, c.Period, c.AsOf)
+ FROM companies c LEFT JOIN market.quote_evidence o ON o.instrument_id=c.id AND o.source='tdx' GROUP BY c.id,c.code ORDER BY c.id`, c.Period, c.Period, c.AsOf)
 	if e != nil {
 		return e
 	}

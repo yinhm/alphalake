@@ -26,7 +26,7 @@ func LoadDailyBars(ctx context.Context, db *sql.DB, instrumentID int64, source s
 		SELECT instrument_id, trade_date, open, high, low, close,
 		       volume, amount, up_count, down_count, source
 		FROM market.ohlcv_daily
-		WHERE instrument_id = ? AND source = ?
+		WHERE history_synced AND instrument_id = ? AND source = ?
 		ORDER BY trade_date
 	`, instrumentID, source)
 	if err != nil {

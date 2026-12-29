@@ -75,11 +75,11 @@ func ReadOperationalStatus(ctx context.Context, db *sql.DB, recentLimit int) (Op
 		return out, err
 	}
 	if err := db.QueryRowContext(ctx, `SELECT coalesce(cast(max(trade_date) as varchar),'') FROM market.ohlcv_daily JOIN core.instrument i USING(instrument_id)
- WHERE i.exchange_mic IN ('XSHG','XSHE') AND i.currency='CNY' AND i.instrument_type='equity' AND source='tdx' AND "close" IS NOT NULL`).Scan(&out.LatestDaily); err != nil {
+ WHERE i.exchange_mic IN ('XSHG','XSHE') AND i.currency='CNY' AND i.instrument_type='equity' AND source='tdx' AND history_synced AND "close" IS NOT NULL`).Scan(&out.LatestDaily); err != nil {
 		return out, err
 	}
 	if err := db.QueryRowContext(ctx, `SELECT coalesce(cast(max(o.trade_date) as varchar),'')
- FROM market.daily_observation o JOIN core.instrument i USING(instrument_id) JOIN meta.ingest_run r USING(ingest_run_id)
+ FROM market.quote_evidence o JOIN core.instrument i USING(instrument_id) JOIN meta.ingest_run r USING(ingest_run_id)
  WHERE i.exchange_mic IN ('XSHG','XSHE') AND i.currency='CNY' AND i.instrument_type='equity'
  AND o.source='tdx' AND r.source='tdx' AND r.dataset IN ('daily_ohlcv','valuation_quote_window')
  AND r.status IN ('completed','partial') AND o.close>0 AND o.recorded_at<=now() AND r.finished_at<=now()

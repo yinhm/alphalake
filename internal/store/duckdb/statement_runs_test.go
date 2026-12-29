@@ -25,7 +25,7 @@ func TestStatementRunUpgradeRetainsEveryFieldRun(t *testing.T) {
 	}
 	var groups, fields, versions int
 	err = db.QueryRowContext(ctx, `SELECT count(*),sum(len(canonical_fields)),(SELECT max(version) FROM meta.schema_version) FROM fundamental.statement_run`).Scan(&groups, &fields, &versions)
-	if err != nil || groups != 2 || fields != 3 || versions != SchemaVersion {
+	if err != nil || groups != 2 || fields != 3 || versions != 60 {
 		t.Fatal(groups, fields, versions, err)
 	}
 	if err = UpgradeStatementRuns(ctx, db); err == nil {

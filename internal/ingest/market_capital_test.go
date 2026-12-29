@@ -201,7 +201,7 @@ func TestMarketCapitalArchiveReplay(t *testing.T) {
  UPDATE core.listing SET recorded_at=TIMESTAMPTZ '2026-09-09 12:01:00+00';
  INSERT INTO core.listing_identifier SELECT * FROM saved_listing_identifiers;
  UPDATE core.listing_identifier SET recorded_at=TIMESTAMPTZ '2026-09-09 12:01:00+00';
- UPDATE market.daily_observation SET recorded_at=TIMESTAMPTZ '2026-09-09 12:01:00+00'`)
+ UPDATE meta.daily_receipt SET recorded_at=TIMESTAMPTZ '2026-09-09 12:01:00+00'`)
 	if e != nil {
 		t.Fatal(e)
 	}

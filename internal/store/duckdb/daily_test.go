@@ -85,4 +85,15 @@ func TestUpsertDailyBarsValidatesCanonicalKey(t *testing.T) {
 	if err == nil {
 		t.Fatal("UpsertDailyBarsForRun() expected validation error")
 	}
+	bar := domain.DailyBar{InstrumentID: 1, Source: "tdx", TradeDate: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), Close: 10}
+	if err = UpsertDailyBarsForRun(ctx, db, seedRunID, []domain.DailyBar{bar, bar}); err == nil {
+		t.Fatal("duplicate date accepted")
+	}
+	var n int
+	if err = db.QueryRow("SELECT count(*) FROM meta.daily_receipt").Scan(&n); err != nil || n != 0 {
+		t.Fatal("duplicate left receipts", n, err)
+	}
+	if err = UpsertDailyBarsForRun(ctx, db, seedRunID, []domain.DailyBar{bar}); err != nil {
+		t.Fatal("retry after duplicate", err)
+	}
 }

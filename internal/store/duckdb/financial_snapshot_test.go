@@ -299,7 +299,7 @@ func TestFinancialRebuildRejectsCorruptArchive(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(root, "gpcw20251231.zip"), []byte("corrupt"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.ExecContext(ctx, `DELETE FROM meta.schema_version; INSERT INTO meta.schema_version(version,description) VALUES(51,'test legacy source'); CREATE TABLE fundamental.fact(primary_source VARCHAR);
+	_, err = db.ExecContext(ctx, restoreLegacyDaily+`DELETE FROM meta.schema_version; INSERT INTO meta.schema_version(version,description) VALUES(51,'test legacy source'); CREATE TABLE fundamental.fact(primary_source VARCHAR);
  INSERT INTO meta.artifact(artifact_id,source,dataset,source_locator,fetched_at,sha256,content_length,local_path) VALUES (1,'tdx','professional_financial','gpcw20251231.zip',now(),'incorrect',7,'gpcw20251231.zip');
  INSERT INTO fundamental.provider_record_resolution(artifact_id,source,source_file,report_period,provider_code,market_marker,status,instrument_id) VALUES (1,'tdx','gpcw20251231.zip','2025-12-31','300866',0,'resolved',1);`)
 	if err != nil {

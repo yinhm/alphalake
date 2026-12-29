@@ -94,7 +94,7 @@ func TestDailyWriteTransactionRollsBackAllEffectsOnLateFailure(t *testing.T) {
 	violations := []validate.Violation{{RuleCode: "test.rule", Severity: "error", SubjectKey: "test", Details: "test"}}
 	sentinel := errors.New("forced late failure")
 	err = withDailyWriteTransaction(ctx, db, func(conn *sql.Conn) error {
-		if err := mergeDailyBarsOnConn(ctx, conn, []domain.DailyBar{bar}, runID); err != nil {
+		if err := mergeDailyBarsOnConn(ctx, conn, []domain.DailyBar{bar}, runID, "daily_ohlcv"); err != nil {
 			return err
 		}
 		if err := insertValidationViolationsOnConn(ctx, conn, runID, "tdx", "daily_ohlcv", "daily_bar", violations); err != nil {

@@ -24,7 +24,7 @@ func dailyRetryCheckpointKey(instrumentID int64) string {
 }
 
 func dailyFetchBoundary(ctx context.Context, db *sql.DB, source string, instrumentID int64) (time.Time, bool, error) {
-	latest, hasLatest, err := duckstore.LatestDailyDate(ctx, db, instrumentID, source)
+	latest, hasLatest, err := duckstore.LatestHistoryDate(ctx, db, instrumentID, source)
 	if err != nil {
 		return time.Time{}, false, err
 	}

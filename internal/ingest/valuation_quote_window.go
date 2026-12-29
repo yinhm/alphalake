@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -48,16 +49,19 @@ func SyncValuationQuoteWindow(ctx context.Context, db *sql.DB, source QuoteWindo
 	out.RunID = run
 	out.Companies = len(symbols)
 	out.Failures = []string{}
+	// The bounded window fits in one batch. Cancellation must never replace
+	// an existing canonical close with an unpublishable acquisition.
+	var pending []domain.DailyBar
 	defer func() {
-		status := store.IngestRunCompleted
-		if retErr != nil {
-			status = store.IngestRunFailed
-			if out.Written > 0 {
-				status = store.IngestRunPartial
-			}
+		if out.Written > 0 {
+			return // committed together with the run
 		}
+		status := store.IngestRunFailed
 		if ctx.Err() != nil {
 			status = store.IngestRunCanceled
+			if retErr == nil {
+				retErr = ctx.Err()
+			}
 		}
 		finalizeTrackedRun(ctx, db, run, status, &retErr)
 	}()
@@ -109,10 +113,7 @@ func SyncValuationQuoteWindow(ctx context.Context, db *sql.DB, source QuoteWindo
 		if v := validate.DailyBars(bars); len(v) > 0 {
 			return fmt.Errorf("invalid observation: %s: %s", v[0].RuleCode, v[0].Details)
 		}
-		if e = store.AppendQuoteWindow(ctx, db, run, bars); e != nil {
-			return e
-		}
-		out.Written += len(bars)
+		pending = append(pending, bars...)
 		return nil
 	}
 	for _, symbol := range symbols {
@@ -129,7 +130,13 @@ func SyncValuationQuoteWindow(ctx context.Context, db *sql.DB, source QuoteWindo
 	}
 	out.Complete = true
 	if len(out.Failures) > 0 {
-		return out, fmt.Errorf("%d quote windows failed; first %s", len(out.Failures), out.Failures[0])
+		retErr = fmt.Errorf("%d quote windows failed; first %s", len(out.Failures), out.Failures[0])
 	}
-	return out, nil
+	if len(pending) > 0 {
+		if e = store.CommitQuoteWindow(ctx, db, run, pending, retErr); e != nil {
+			return out, errors.Join(retErr, e)
+		}
+		out.Written = len(pending)
+	}
+	return out, retErr
 }

@@ -40,7 +40,7 @@ func TestValuationQuoteObservations(t *testing.T) {
 	write()
 	write()
 	var count int
-	db.QueryRowContext(ctx, `SELECT count(*) FROM market.daily_observation`).Scan(&count)
+	db.QueryRowContext(ctx, `SELECT count(*) FROM meta.daily_receipt`).Scan(&count)
 	if count != 1 {
 		t.Fatal("same-run replay", count)
 	}
@@ -64,7 +64,7 @@ func TestValuationQuoteObservations(t *testing.T) {
 	write()
 	bar.Close = 10
 	write()
-	db.QueryRowContext(ctx, `SELECT count(*) FROM market.daily_observation`).Scan(&count)
+	db.QueryRowContext(ctx, `SELECT count(*) FROM meta.daily_receipt`).Scan(&count)
 	if count != 3 {
 		t.Fatal("A-B-A revisions lost", count)
 	}
@@ -78,23 +78,28 @@ func TestValuationQuoteObservations(t *testing.T) {
 		t.Fatal("latest revision", err)
 	}
 	// An intraday capture must not become a final close simply as time passes.
-	db.ExecContext(ctx, `UPDATE meta.ingest_run SET started_at=? WHERE ingest_run_id IN (SELECT ingest_run_id FROM market.daily_observation)`, day)
+	db.ExecContext(ctx, `UPDATE meta.ingest_run SET started_at=? WHERE ingest_run_id IN (SELECT ingest_run_id FROM meta.daily_receipt)`, day)
 	if _, err = ExportValuationQuote(ctx, db, "sh600519", day, time.Now()); err == nil {
 		t.Fatal("intraday capture promoted")
 	}
 	// Projection and observation history roll back together.
 	before := count
+	run, err = StartIngestRun(ctx, db, "tdx", "daily_ohlcv", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forced := errors.New("force rollback")
 	err = withDailyWriteTransaction(ctx, db, func(conn *sql.Conn) error {
 		bar.Close = 12
-		if err := mergeDailyBarsOnConn(ctx, conn, []domain.DailyBar{bar}, run); err != nil {
+		if err := mergeDailyBarsOnConn(ctx, conn, []domain.DailyBar{bar}, run, "daily_ohlcv"); err != nil {
 			return err
 		}
-		return errors.New("force rollback")
+		return forced
 	})
-	if err == nil {
-		t.Fatal("rollback missing")
+	if !errors.Is(err, forced) {
+		t.Fatal("did not reach rollback", err)
 	}
-	db.QueryRowContext(ctx, `SELECT count(*) FROM market.daily_observation`).Scan(&count)
+	db.QueryRowContext(ctx, `SELECT count(*) FROM meta.daily_receipt`).Scan(&count)
 	if count != before {
 		t.Fatal("orphan observation")
 	}

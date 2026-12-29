@@ -50,6 +50,12 @@ func FinishIngestRun(ctx context.Context, db *sql.DB, ingestRunID int64, status 
 	if db == nil {
 		return errors.New("duckdb is nil")
 	}
+	return finishIngestRun(ctx, db, ingestRunID, status, checkpointAfter, runErr)
+}
+
+func finishIngestRun(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, ingestRunID int64, status string, checkpointAfter *string, runErr error) error {
 	if ingestRunID <= 0 {
 		return errors.New("ingest run ID must be positive")
 	}

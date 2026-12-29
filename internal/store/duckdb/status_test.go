@@ -26,7 +26,8 @@ func TestReadOperationalStatusReportsDatabaseState(t *testing.T) {
 	}
 	if _, err := db.ExecContext(ctx, `
 		INSERT INTO core.instrument(instrument_id,instrument_type,exchange_mic,currency) VALUES (1,'equity','XSHE','CNY'),(2,'equity','XBSE','CNY');
- INSERT INTO market.daily_observation(instrument_id,trade_date,close,source,ingest_run_id) VALUES(1,'2025-09-01',3,'tdx',1),(1,'2025-09-02',0,'tdx',1);
+ INSERT INTO market.ohlcv_daily(instrument_id,trade_date,close,source,ingest_run_id,version_id,history_synced) VALUES(1,'2025-09-01',3,'tdx',1,1,false),(1,'2025-09-02',0,'tdx',1,2,false);
+ INSERT INTO meta.daily_receipt(observation_id,version_id,ingest_run_id) VALUES(1,1,1),(2,2,1);
  INSERT INTO fundamental.source_record VALUES (1,1,1,'000001',1,1,'2026-06-30',1),(2,2,1,'000001',1,1,'2026-06-30',1),(3,3,1,'900000',1,1,'2026-09-30',2);
  INSERT INTO fundamental.statement_snapshot(source_record_id,instrument_id,report_period,ingest_run_id,revenue) VALUES(1,1,'2026-06-30',1,0);
  INSERT INTO meta.validation_result (

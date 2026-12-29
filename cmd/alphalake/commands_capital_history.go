@@ -11,11 +11,10 @@ import (
 	store "github.com/yinhm/alphalake/internal/store/duckdb"
 )
 
-// Review and rebuild an unpublished copy using existing filing links. The
-// caller compares the completed file before atomically replacing the source.
-func runFinancialHistory(ctx context.Context, args []string) error {
+// Both offline upgrades work exclusively on a new, checkpointed copy.
+func runDatabaseCopy(ctx context.Context, command string, args []string) error {
 	if len(args) != 2 {
-		return usageError("extend-financial-history <source-db> <new-candidate-db>")
+		return usageError("%s <source-db> <new-candidate-db>", command)
 	}
 	source, err := store.OpenReadOnly(ctx, args[0])
 	if err != nil {
@@ -26,7 +25,11 @@ func runFinancialHistory(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if version != 59 && version != store.SchemaVersion {
+	if command == "upgrade-daily-bars" {
+		if version != 60 {
+			return fmt.Errorf("daily upgrade requires schema60, got %d", version)
+		}
+	} else if version != 59 && version != store.SchemaVersion {
 		return fmt.Errorf("financial history requires current schema %d", store.SchemaVersion)
 	}
 	if _, err = os.Stat(args[0] + ".wal"); !os.IsNotExist(err) {
@@ -66,21 +69,32 @@ func runFinancialHistory(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	run, result, err := store.RebuildFinancialHistoryCopy(ctx, candidate)
-	if err != nil {
-		return fmt.Errorf("unpublished candidate %s failed: %w", args[1], err)
+	if version == 59 || command == "upgrade-daily-bars" {
+		if err = store.UpgradeDailyBars(ctx, candidate); err != nil {
+			return err
+		}
+	}
+	if command == "extend-financial-history" {
+		run, result, err := store.RebuildFinancialHistoryCopy(ctx, candidate)
+		if err != nil {
+			return fmt.Errorf("unpublished candidate %s failed: %w", args[1], err)
+		}
+		fmt.Printf("financial history run=%d inserted=%d updated=%d removed=%d rejected=%d; existing filing links retained\n", run, result.Inserted, result.Updated, result.Removed, result.Rejected)
 	}
 	if err = candidate.Close(); err != nil {
 		return err
 	}
-	compact := args[1] + ".compact"
-	if err = store.CompactFinancialCopy(ctx, args[1], compact); err != nil {
-		return err
+	// A market-only migration leaves freed blocks reusable without rewriting the financial matrix.
+	if command == "extend-financial-history" {
+		compact := args[1] + ".compact"
+		if err = store.CompactFinancialCopy(ctx, args[1], compact); err != nil {
+			return err
+		}
+		if err = keepSmallerHistoryCopy(args[1], compact); err != nil {
+			return err
+		}
 	}
-	if err = keepSmallerHistoryCopy(args[1], compact); err != nil {
-		return err
-	}
-	fmt.Printf("unpublished financial history candidate: %s source_sha256=%s run=%d inserted=%d updated=%d removed=%d rejected=%d; existing filing links retained; compare before publication\n", args[1], hex.EncodeToString(hash.Sum(nil)), run, result.Inserted, result.Updated, result.Removed, result.Rejected)
+	fmt.Printf("unpublished %s candidate: %s source_sha256=%s; compare before publication\n", command, args[1], hex.EncodeToString(hash.Sum(nil)))
 	return nil
 }
 
@@ -93,7 +107,7 @@ func keepSmallerHistoryCopy(original, compact string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "history bytes before=%d compact=%d\n", before.Size(), after.Size())
+	fmt.Fprintf(os.Stderr, "database bytes before=%d compact=%d\n", before.Size(), after.Size())
 	if after.Size() >= before.Size() {
 		return os.Remove(compact)
 	}

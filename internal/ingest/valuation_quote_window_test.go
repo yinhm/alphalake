@@ -11,12 +11,17 @@ import (
 )
 
 type windowSource struct {
-	bad   bool
-	calls int
+	bad    bool
+	calls  int
+	cancel context.CancelFunc
 }
 
 func (f *windowSource) StockDailyBarsWindow(_ context.Context, id int64, _ string, start, end time.Time) ([]domain.DailyBar, error) {
 	f.calls++
+	if f.cancel != nil && f.calls == 2 {
+		f.cancel()
+		return nil, context.Canceled
+	}
 	day := end
 	if f.bad {
 		day = start.AddDate(0, 0, -1)
@@ -45,7 +50,7 @@ func TestQuoteWindowDoesNotAdvanceDailyHistoryAndRejectsInvalidScope(t *testing.
 	if e != nil || r.Written != 1 || !r.Complete {
 		t.Fatal(r, e)
 	}
-	if _, found, e := store.LatestDailyDate(ctx, db, id, "tdx"); e != nil || found {
+	if _, found, e := store.LatestHistoryDate(ctx, db, id, "tdx"); e != nil || found {
 		t.Fatal("window falsely advanced full history", e)
 	}
 	var checkpoint string
@@ -64,7 +69,7 @@ func TestQuoteWindowDoesNotAdvanceDailyHistoryAndRejectsInvalidScope(t *testing.
 		t.Fatal(r, e)
 	}
 	var n int
-	if e = db.QueryRow(`SELECT count(*) FROM market.daily_observation`).Scan(&n); e != nil || n != 1 {
+	if e = db.QueryRow(`SELECT count(*) FROM meta.daily_receipt`).Scan(&n); e != nil || n != 1 {
 		t.Fatal(n, e)
 	}
 	if _, e = SyncValuationQuoteWindow(ctx, db, f, []string{"bj920001"}, day); e == nil {
@@ -72,6 +77,73 @@ func TestQuoteWindowDoesNotAdvanceDailyHistoryAndRejectsInvalidScope(t *testing.
 	}
 	if _, e = SyncValuationQuoteWindow(ctx, db, f, []string{"sh600004", "sh600004"}, day); e == nil {
 		t.Fatal("duplicate symbol accepted")
+	}
+}
+
+func TestQuoteWindowSharesBarsWithoutPromotingHistory(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.OpenInitialized(ctx, filepath.Join(t.TempDir(), "bars.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var id int64
+	for _, symbol := range []string{"sh600005", "sh600004"} {
+		id, err = store.UpsertInstrument(ctx, db, domain.InstrumentRef{Type: domain.InstrumentEquity, ExchangeMIC: "XSHG", Currency: "CNY"}, domain.Identifier{Provider: "tdx", Type: "symbol", Value: symbol})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	day := time.Date(2020, 6, 30, 0, 0, 0, 0, time.UTC)
+	symbols := []string{"sh600004", "sh999999"}
+	f := &windowSource{}
+	r, err := SyncValuationQuoteWindow(ctx, db, f, symbols, day)
+	if err == nil || r.Written != 1 || len(r.Failures) != 1 {
+		t.Fatal(r, err)
+	}
+	if _, err = store.ExportValuationQuote(ctx, db, symbols[0], day, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, has, err := store.AdjustmentInputSignature(ctx, db, id, "tdx"); err != nil || has {
+		t.Fatal("window became adjustment history", err)
+	}
+	run, err := store.StartIngestRun(ctx, db, "tdx", "daily_ohlcv", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bars, _ := f.StockDailyBarsWindow(ctx, id, symbols[0], day, day)
+	bars[0].Close += 0.00000001
+	if err = store.UpsertDailyBarsForRun(ctx, db, run, bars); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.FinishIngestRun(ctx, db, run, store.IngestRunCompleted, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, day := range []time.Time{day, day.AddDate(0, 0, 10)} {
+		if _, err = SyncValuationQuoteWindow(ctx, db, f, symbols[:1], day); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if latest, has, e := dailyFetchBoundary(ctx, db, "tdx", id); e != nil || !has || !latest.Equal(day) {
+		t.Fatal(latest, has, e)
+	}
+	if history, e := store.LoadDailyBars(ctx, db, id, "tdx"); e != nil || len(history) != 1 || !history[0].TradeDate.Equal(day) {
+		t.Fatal(history, e)
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	r, err = SyncValuationQuoteWindow(cctx, db, &windowSource{cancel: cancel}, []string{"sh600004", "sh600005"}, day.AddDate(0, 0, 12))
+	if err == nil || r.Written != 0 {
+		t.Fatal(r, err)
+	}
+	var ok bool
+	err = db.QueryRow(`SELECT count(*)=2 AND countif(history_synced)=1
+		AND (SELECT count(*)=0 FROM market.ohlcv_archive)
+		AND (SELECT count(*)=4 AND count(distinct version_id)=2 FROM meta.daily_receipt)
+		AND (SELECT status='canceled' FROM meta.ingest_run WHERE ingest_run_id=?)
+		FROM market.ohlcv_daily`, r.RunID).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("duplicate bar, lost receipt or canceled write", err)
 	}
 }
 

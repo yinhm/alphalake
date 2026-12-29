@@ -43,7 +43,7 @@ func AdjustmentInputSignature(ctx context.Context, db *sql.DB, instrumentID int6
 		           ';' ORDER BY trade_date
 		       ))
 		FROM market.ohlcv_daily
-		WHERE instrument_id=? AND source=?
+		WHERE history_synced AND instrument_id=? AND source=?
 	`, instrumentID, source).Scan(&dailyCount, &dailyHash); err != nil {
 		return "", false, fmt.Errorf("query adjustment daily content signature: %w", err)
 	}

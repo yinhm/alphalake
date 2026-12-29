@@ -9,7 +9,7 @@ import (
 	"github.com/yinhm/alphalake/internal/domain"
 )
 
-func TestLatestDailyDateTracksNewestSourceObservation(t *testing.T) {
+func TestLatestHistoryDateTracksNewestSourceObservation(t *testing.T) {
 	ctx := context.Background()
 	db, err := OpenInitialized(ctx, filepath.Join(t.TempDir(), "checkpoint.duckdb"))
 	if err != nil {
@@ -29,8 +29,8 @@ func TestLatestDailyDateTracksNewestSourceObservation(t *testing.T) {
 		t.Fatalf("UpsertInstrument() error = %v", err)
 	}
 
-	if _, ok, err := LatestDailyDate(ctx, db, instrumentID, "tdx"); err != nil || ok {
-		t.Fatalf("empty LatestDailyDate() ok/error = %v/%v, want false/nil", ok, err)
+	if _, ok, err := LatestHistoryDate(ctx, db, instrumentID, "tdx"); err != nil || ok {
+		t.Fatalf("empty LatestHistoryDate() ok/error = %v/%v, want false/nil", ok, err)
 	}
 
 	first := time.Date(2026, 9, 2, 0, 0, 0, 0, time.UTC)
@@ -43,11 +43,11 @@ func TestLatestDailyDateTracksNewestSourceObservation(t *testing.T) {
 		t.Fatalf("UpsertDailyBarsForRun() error = %v", err)
 	}
 
-	got, ok, err := LatestDailyDate(ctx, db, instrumentID, "tdx")
+	got, ok, err := LatestHistoryDate(ctx, db, instrumentID, "tdx")
 	if err != nil {
-		t.Fatalf("LatestDailyDate() error = %v", err)
+		t.Fatalf("LatestHistoryDate() error = %v", err)
 	}
 	if !ok || !got.Equal(last) {
-		t.Fatalf("LatestDailyDate() = %v/%v, want %v/true", got, ok, last)
+		t.Fatalf("LatestHistoryDate() = %v/%v, want %v/true", got, ok, last)
 	}
 }

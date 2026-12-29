@@ -35,11 +35,8 @@ func ApplyDailyIngestBatchForRun(
 	source = strings.TrimSpace(source)
 	dataset = strings.TrimSpace(dataset)
 	checkpointKey = strings.TrimSpace(checkpointKey)
-	if source == "" || dataset == "" || checkpointKey == "" {
-		return errors.New("source, dataset, and checkpoint key are required")
-	}
-	if err := validateDailyBarKeys(validBars); err != nil {
-		return err
+	if source == "" || dataset != "daily_ohlcv" || checkpointKey == "" {
+		return errors.New("source, daily_ohlcv dataset, and checkpoint key are required")
 	}
 	var retryValue *string
 	if retryFrom != nil {
@@ -51,7 +48,7 @@ func ApplyDailyIngestBatchForRun(
 	}
 
 	return withDailyWriteTransaction(ctx, db, func(conn *sql.Conn) error {
-		if err := mergeDailyBarsOnConn(ctx, conn, validBars, ingestRunID); err != nil {
+		if err := mergeDailyBarsOnConn(ctx, conn, validBars, ingestRunID, dataset); err != nil {
 			return err
 		}
 		if err := insertValidationViolationsOnConn(

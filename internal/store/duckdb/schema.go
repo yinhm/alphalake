@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-const SchemaVersion = 60
+const SchemaVersion = 61
+
+//go:embed daily.sql
+var dailySQL string
 
 //go:embed macro.sql
 var macroSQL string
@@ -56,7 +59,7 @@ func Initialize(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, schemaSQL); err != nil {
+	if _, err := tx.ExecContext(ctx, schemaSQL+dailySQL); err != nil {
 		return fmt.Errorf("initialize current schema: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, filingCoverageSQL); err != nil {
