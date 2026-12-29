@@ -226,3 +226,25 @@ func TestPersistEastmoneyGuidanceLayout(t *testing.T) {
 		t.Fatal("guidance layout changed another dataset", other)
 	}
 }
+
+func TestPortfolioJSONPaths(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	db, err := duckstore.OpenInitialized(ctx, filepath.Join(root, "archive.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, tc := range []struct{ source, dataset, query, name string }{
+		{"eastmoney", "ah_pairs", "pn=3", "ah-pairs-p3"},
+		{"tencent", "benchmark_daily", "param=hkHSI,day,2026-01-01,2026-12-29,640,", "hkHSI_day_2026-01-01_2026-12-29_640_"},
+	} {
+		item, err := Persist(ctx, db, root, Input{Source: tc.source, Dataset: tc.dataset, SourceLocator: "https://example.org/?" + tc.query, Content: []byte("{}"), FetchedAt: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if item.LocalPath != tc.source+"/"+tc.name+"-"+item.SHA256[:12]+".json" {
+			t.Fatal(item)
+		}
+	}
+}

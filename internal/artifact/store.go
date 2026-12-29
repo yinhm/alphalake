@@ -93,6 +93,17 @@ func Persist(ctx context.Context, db *sql.DB, root string, input Input) (Stored,
 		page := safeSegment(locator.Query().Get("pageNumber"))
 		rel = filepath.Join(sourceDir, "earnings-guidance-"+name+"-p"+page+"-"+out.SHA256[:12]+".json")
 	}
+	if input.Source == "eastmoney" && input.Dataset == "ah_pairs" || input.Source == "tencent" && input.Dataset == "benchmark_daily" {
+		locator, err := url.Parse(input.SourceLocator)
+		if err != nil {
+			return Stored{}, err
+		}
+		name := "ah-pairs-p" + safeSegment(locator.Query().Get("pn"))
+		if input.Source == "tencent" {
+			name = safeSegment(locator.Query().Get("param"))
+		}
+		rel = filepath.Join(sourceDir, name+"-"+out.SHA256[:12]+".json")
+	}
 	out.LocalPath = filepath.ToSlash(rel)
 	full := filepath.Join(root, rel)
 	_, officialDocument := CNINFODocumentPath(root, input.SourceLocator)
