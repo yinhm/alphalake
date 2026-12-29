@@ -34,7 +34,7 @@ func TestBetaYieldRealArchiveReplay(t *testing.T) {
 		{"capital", "../source/damodaran/testdata/capexGlobal.xls", "../../valuation/backend/data_sources/damodaran_parsers/capex_parser.py", "reference.industry_stat", "damodaran", 94, SyncIndustryCapital},
 		{"beta", "../source/damodaran/testdata/betaGlobal.xls", "../../valuation/backend/data_sources/damodaran_parsers/beta_parser.py", "reference.industry_stat", "damodaran", 376, SyncIndustryBeta},
 		{"credit", "../source/damodaran/testdata/ratings.html", "../source/damodaran/ratings.py", "reference.credit_spread_band", "damodaran", 15, SyncCreditSpreads},
-		{"fx", "../source/safe/testdata/rates.html", "../source/safe/parse.py", "market.fx_rate", "safe", 10, SyncHKDCNY},
+		{"fx", "../source/safe/testdata/window.html", "../source/safe/parse.py", "market.fx_rate", "safe", 20, syncFixtureFX},
 		{"yield", "../source/chinabond/testdata/curve.html", "../source/chinabond/parse.py", "market.yield_curve_point", "chinabond", 8, SyncCNYGovernmentYield},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -239,4 +239,14 @@ func TestBetaYieldRealArchiveReplay(t *testing.T) {
 
 		})
 	}
+}
+
+func syncFixtureFX(ctx context.Context, db *sql.DB, root string, opts ReferenceOptions) (ReferenceSummary, error) {
+	start, _ := time.Parse(time.DateOnly, "2026-08-27")
+	end, _ := time.Parse(time.DateOnly, "2026-09-09")
+	out, err := SyncFX(ctx, db, root, start, end, opts)
+	if len(out) == 0 {
+		return ReferenceSummary{}, err
+	}
+	return out[0].ReferenceSummary, err
 }

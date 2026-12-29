@@ -39,8 +39,6 @@ func runReferenceSync(ctx context.Context, command string, args []string) error 
 		defaultScript = damodaran.BetaScript
 	case "sync-credit-spreads":
 		defaultScript = damodaran.CreditScript
-	case "sync-hkd-cny":
-		defaultScript = safe.Script
 	case "sync-cny-yield":
 		defaultScript = chinabond.Script
 	}
@@ -70,8 +68,6 @@ func runReferenceSync(ctx context.Context, command string, args []string) error 
 		sync = ingest.SyncIndustryBeta
 	case "sync-credit-spreads":
 		sync = ingest.SyncCreditSpreads
-	case "sync-hkd-cny":
-		sync = ingest.SyncHKDCNY
 	case "sync-cny-yield":
 		sync = ingest.SyncCNYGovernmentYield
 	}
@@ -184,4 +180,69 @@ func runIndustryCapitalExport(ctx context.Context, args []string) error {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(out)
+}
+
+func runFX(ctx context.Context, command string, args []string) error {
+	if len(args) == 0 {
+		return usageError("usage: %s <db-path> --from YYYY-MM-DD --to YYYY-MM-DD", command)
+	}
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	from := fs.String("from", "", "first date, inclusive")
+	to := fs.String("to", "", "last date, inclusive")
+	var cutoff string
+	var options ingest.ReferenceOptions
+	if command == "sync-fx" {
+		fs.StringVar(&options.Python, "python", "python3", "Python executable")
+		fs.StringVar(&options.Script, "parser", safe.Script, "reviewed parser")
+		fs.BoolVar(&options.Offline, "offline", false, "replay each exact archived window")
+		fs.StringVar(&options.LocalPath, "local", "", "one dated SAFE response")
+	} else {
+		fs.StringVar(&cutoff, "as-of", "", "system knowledge cutoff RFC3339")
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		return parseError(err)
+	}
+	start, err := parseCLIDate(*from)
+	if err != nil {
+		return parseError(err)
+	}
+	end, err := parseCLIDate(*to)
+	if err != nil {
+		return parseError(err)
+	}
+	if start.After(end) || fs.NArg() != 0 {
+		return usageError("invalid FX range or extra arguments")
+	}
+	if command == "fx-rates" {
+		var asOf *time.Time
+		if cutoff != "" {
+			t, e := time.Parse(time.RFC3339Nano, cutoff)
+			if e != nil {
+				return parseError(e)
+			}
+			asOf = &t
+		}
+		db, e := duckstore.OpenReadOnly(ctx, args[0])
+		if e != nil {
+			return e
+		}
+		defer db.Close()
+		out, e := duckstore.FXRates(ctx, db, start, end, asOf)
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(out)
+	}
+	db, err := duckstore.OpenInitialized(ctx, args[0])
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	root, err := duckstore.FinancialArchiveRoot(ctx, db)
+	if err != nil {
+		return err
+	}
+	out, err := ingest.SyncFX(ctx, db, root, start, end, options)
+	return errors.Join(err, json.NewEncoder(os.Stdout).Encode(out))
 }

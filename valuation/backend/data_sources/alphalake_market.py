@@ -76,7 +76,7 @@ def _equity(s,p,code,asof):
     if asof<boundary or not 0<=(asof.astimezone(china).date()-s.market_date).days<=p.max_price_age_days:
         raise ValueError('future/stale/unclosed market date')
     expected={('issuer_disclosure','reviewed-share-classes-v1/'+code)}
-    if code=='300866': expected|={('hkex','anker-unadjusted-close-v1'),('safe','hkd-cny-central-parity-v1')}
+    if code=='300866': expected|={('hkex','anker-unadjusted-close-v1'),('safe','fx-cny-central-parity-v2')}
     if (s.funding_events is None)!=(p.funding_cash_retention is None):
         raise ValueError('proceeds evidence and explicit cash-retention scenario required together')
     if s.funding_events is not None:

@@ -104,7 +104,15 @@ func syncReference(ctx context.Context, db *sql.DB, root string, options Country
 
 		var id int64
 		var address string
-		id, address, err = publishedReference(ctx, db, feed.source, feed.dataset)
+		if feed.source == "safe" {
+			err = db.QueryRowContext(ctx, `SELECT a.artifact_id,a.source_locator FROM meta.dataset_release r
+ JOIN meta.dataset_release_artifact l ON l.release_id=r.release_id AND l.role='data'
+ JOIN meta.artifact a USING(artifact_id) JOIN meta.ingest_run ir ON ir.ingest_run_id=r.ingest_run_id
+ WHERE r.source=? AND r.dataset=? AND a.source_locator=? AND ir.status='completed'
+ ORDER BY r.recorded_at DESC,r.release_id DESC LIMIT 1`, feed.source, feed.dataset, feed.url).Scan(&id, &address)
+		} else {
+			id, address, err = publishedReference(ctx, db, feed.source, feed.dataset)
+		}
 		if err == nil && address != feed.url {
 			err = errors.New("published locator mismatch")
 		}

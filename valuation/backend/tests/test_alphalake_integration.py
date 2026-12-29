@@ -408,7 +408,10 @@ def test_market_capital_wacc_http(exports,reference_export,market_export,company
     s=req['wacc_binding']['market_capital'];p=req['wacc_binding']['policy']
     shares={r['trading_currency']:D(r['value']) for r in s['share_counts'] if r['share_basis']=='outstanding'}
     common=shares['CNY']*D(s['a_quote']['quote']['close'])
-    if company=='anker': common+=shares['HKD']*D(s['h_quote']['close'])*D(s['fx']['raw_value'])/100
+    if company=='anker':
+        assert D(s['fx']['value']) == D('0.86482')
+        assert any(r['source']=='safe' and r['dataset']=='fx-cny-central-parity-v2' for r in s['releases'])
+        common+=shares['HKD']*D(s['h_quote']['close'])*D(s['fx']['raw_value'])/100
     common/=D(1000000)
     bridge=result['inputs']['equity_bridge'];dk='debt_claim_proxy' if company=='anker' else 'lease_debt'
     offset=sum(D(str(v)) for k,v in bridge['components'].items() if k!=dk)

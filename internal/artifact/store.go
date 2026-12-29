@@ -62,6 +62,10 @@ func Persist(ctx context.Context, db *sql.DB, root string, input Input) (Stored,
 	out.SHA256 = hex.EncodeToString(sum[:])
 	out.ContentLength = int64(len(input.Content))
 	ext := safeExtension(input.SourceLocator)
+	if input.Source == "safe" {
+		// Window parameters belong in the locator, not the archive extension.
+		ext = safeExtension(strings.SplitN(input.SourceLocator, "?", 2)[0])
+	}
 	sourceDir := safeSegment(input.Source)
 	rel := filepath.Join(sourceDir, "objects", out.SHA256[:2], out.SHA256+ext)
 	if input.Source == "damodaran" {

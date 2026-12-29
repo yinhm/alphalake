@@ -161,14 +161,14 @@ func TestMarketCapitalArchiveReplay(t *testing.T) {
 	}
 
 	hkID := out.ReleaseID
-	fxraw, e := os.ReadFile("../source/safe/testdata/rates.html")
+	fxraw, e := os.ReadFile("../source/safe/testdata/window.html")
 	if e != nil {
 		t.Fatal(e)
 	}
 	opts = ReferenceOptions{Python: python, Script: "../source/safe/parse.py", Client: &http.Client{Transport: countryTransport(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(fxraw)), Header: make(http.Header)}, nil
 	})}}
-	fxout, e := SyncHKDCNY(ctx, db, dir, opts)
+	fxout, e := syncFixtureFX(ctx, db, dir, opts)
 	if e != nil {
 		t.Fatal(e)
 	}
