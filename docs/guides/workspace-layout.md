@@ -19,6 +19,7 @@
 - `knowledge/`：词条编辑稿及 `knowledge.sqlite` 阅读库，独立于财务事实和数值参考；不随代码提交。词条 schema、只读 API 与构建命令见[知识库契约](valuation-knowledge.md)。
 - `macro/`：已批准的宏观阅读产品；`editorial/`存中文点评稿，`publications/<id>.json`保留不可变期次，`index.json`登记当前及历史。只存紧凑消费投影，不复制主库或源HTML；历史页按实际发布日期积累，不回造历史PIT。见[宏观阅读契约](macro-pages.md)。
 - `derived/pdf-cache/`：跨语言逐URL锁及一次性归档迁移收据；不存第二份PDF原文。
+- `derived/coverage-universe/current.json` 指向冻结名单、选样依据与首轮台账。以 `scope_file` 的证券集合和 `scope_sha256` 为准。首轮进度和当时的选股批次只用于复核首轮。
 - `derived/valuation-results/`：`/screen`正在发布及明确保留的历史结果摘要，按批次存`index.json`，共用`current.json`登记及发布锁；仅读已存研究，不复制全量财务／模型。当前发布摘要及登记须保留，旧候选可按[选股契约](../valuation/valuation-results-page-spec.md)重建或退役，不扫描研究目录自动拼批次。
 
 ## 缓存行为
@@ -41,6 +42,16 @@ Python下载或导入复用`data_sources.cninfo_documents.document_lock`、`read
 
 ## 清理与迁移
 
+公司研究范围从 `derived/coverage-universe/current.json` 读取。当前固定 500 家，另 100 家备选。清理前分开核对以下三类数据。
+
+| 范围 | 处理 |
+| --- | --- |
+| 全沪深数据及原始资料 | 保留主库、来源缓存、归档原文、估值和 Stock 发布快照。池外证券也可能用于行业对比、季度综述和选样复核。 |
+| 正式研究和 Screen | 保留池内版本和前版关系、跨公司审计、市场综述、选样依据及其引用。当前 Screen 读 `derived/valuation-results/current.json` 的 `current`，按完整证券 ID 与冻结名单核对，保留未计算行。 |
+| 经授权退役的池外研究及过期工具输出 | 联查报告登记、正文、附件、传递引用和选股来源。先撤下相关选股登记、处理失效链接，再清理旧目录。历史对比中的标识符和数字保持原样，受引用的证据可留在原路径而不再公开列出。 |
+
+清理收据位于 `derived/cleanup-audit/`。按批次核对移除清单、哈希、链接修改及归档成员。恢复压缩工作稿须先验证压缩包与成员摘要，再按原相对路径解包到隔离工作区。已退役且未归档的报告与运行响应无法靠清理清单恢复，旧网址也不再提供访问。
+
 不可变来源证据、有效审核记录和已引用源版本保留；回滚副本在重开验收通过后清理，留下路径、哈希及原因。派生候选可重建不代表可以删除其不可重建的审核依据。用户已授权清理过期派生数据，冻结过的旧运行也不自动永久保留；禁止永久保留多个权威库、按日期重复同步目录，或向代码目录写运行产物。
 
 清理先核对正在运行的服务、当前发布收据及文件引用，按实际用途处理，不按修改日期批量删除：
@@ -49,10 +60,8 @@ Python下载或导入复用`data_sources.cninfo_documents.document_lock`、`read
 - 正式研究先核对全部`research.json`文件清单、正文链接和`previous_id`，已登记的共享附件也受保护，不能因位于derived就删除。前后版本有语义差异时保留；完全相同的不可变附件可共享磁盘内容，不改正文、登记哈希或稳定URL。回归证据与已结束研究按[冻结研究索引](../../valuation/research/README.md)分开，不搬入新的运行时兼容层。
 - 当前发布验收需要保存完整依据时，复用`tools.publish_native_valuation.archive_check`压缩，流式逐文件核对哈希后删除展开副本。手工退役时持有发布锁，保留当前验收、最近一次实际切换及其前版，跳过失败、在途和仍被引用的批次。对更早的成功批次，先核对 `run.json`、`.archive.json` 中的文件大小与摘要及展开的 `summary.json` 哈希，再按清单移除相应的 `*-check.tar.gz`。保留条件、比较、逐文件哈希、摘要和退役清单。旧完整响应此后无法逐字节重放。
 - 已被新发布替代的候选库及回滚库，在核实当前版本可读、编辑稿及验收依据仍在后删除。当前发布收据、证券清单和锁必须保留；与源登记或有效审核无关的重复财务快照、过期估值记录及已结束研究可以退役。估值记录压缩保留typed输入、政策及结果时可撤除重复源事实，但必须注明无法按原run ID逐字节重放，不能冒称完整原请求。
-- 已发布索引已覆盖的选股候选`screen.json`，只有未被研究登记、正文或传递证据引用，且与保留的`index.json`逐字节相同或仅差末个LF时才可清理；记录双方哈希、恢复位置和换行差异。保留当前候选、全部已登记索引及稳定URL，不为省空间改写候选内容来凑硬链接。
+- 已发布索引已覆盖的选股候选`screen.json`，只有未被研究登记、正文或传递证据引用，且与保留的`index.json`逐字节相同或仅差末个LF时才可清理；记录双方哈希、恢复位置和换行差异。保留当前候选、仍在登记的索引及稳定URL，不为省空间改写候选内容来凑硬链接。
 - 近期人工故事、论点和独立模型保留；不再直接使用的研究按原路径归档必要输入及解释，逐成员核验后删除展开目录。PDF只留源目录原文和恢复映射。复验可恢复的历史运行时，在隔离临时workspace解包、恢复引用并使用原提交；已退役的完整响应不承诺重放，不给当前运行时增加兼容路径。
 - 大规模哈希或压缩串行放入独立、已核验1GiB硬上限的服务；清理后核验权威库、发布库、KB及TDX缓存内容，检查网页服务，并按唯一inode统计实际磁盘占用，避免把硬链接重复计为多份数据。
 
-迁移时的数量、路径清单和发布核验见[历史收据](../history/workspace-layout-20260925.md)；当前库版本及交付状态见[项目状态](../implementation-status.md)。
-
-10月11日已撤除660份旧平铺PDF，原路径／哈希／新引用保存于`derived/pdf-cache/normalization/normalization.json`，范围与验证见[PDF归档记录](../history/pdf-source-archive-20261011.md)。随后按用户授权退役过期派生批次，必要研究已压缩到`derived/archives/`，内部旧PDF引用另存`derived/cleanup-audit/derived-retirement-20261011/retirement.json`的`pdf_restore`；不再要求保留旧研究目录。保留范围、实际释放及复验边界见[派生清理记录](../history/derived-retirement-20261011.md)。
+早期迁移的路径与恢复映射见[目录迁移](../history/workspace-layout-20260925.md)、[PDF 归档](../history/pdf-source-archive-20261011.md)和[派生清理](../history/derived-retirement-20261011.md)。

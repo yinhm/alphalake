@@ -103,41 +103,15 @@ workspace/research/<id>/
 
 在正文优先用[图表](../../skills/alphalake-valuation/references/charts.md)呈现经营变化和估值依据。精简重复说明，保留数据比较与关键图。整表不适用或无法制图时，说明原因及对判断的影响。缺项不补零，不混画不同期间和角色，未计算的矩阵不插值。发布后核对真实页面的图像加载、来源链接和窄屏显示。
 
-批量初次覆盖应先冻结证券名单和选择标准，再逐公司登记独立研究，最后由总览连接全部报告；数量按唯一证券计，修订前版不重复计。当前`tools.initial_coverage`编排已冻结研究材料的经营资料采集、标准事实核对、原有请求重放及报告交付，不提供新的预测参数选择器；模板与[批量研究边界](../../skills/alphalake-valuation/references/delivery-and-explanation.md#批量初次覆盖)一致。全量队列与测试串行置于独立1GiB服务，主库、网页财务快照与研究源版本分别留痕。新增公司经营汇编只作研究，不能自动进入财务事实／TTM或改写原生默认。
+批量研究按[批次 Skill](../../skills/alphalake-coverage/SKILL.md)冻结范围，逐公司交付，由总览连接各版报告。覆盖数按唯一证券统计。公司数、报告版本数、可计算数和研究结论可采纳数分开核对。名单和旧版本的留存见[工作区规则](workspace-layout.md#清理与迁移)。主库、网页快照和研究取证各自记录版本。
 
 公司经营资料按实际取得的信息截止筛选，不以估值财务基期截掉已取得的更新披露；较新经营说明进入观察与反证，未重建财务与条件时不能冒称已更新TTM或重估。站内研究目录及`/research/<合法ID>`可直接互链，目标仍由只读API核对登记；附件、原始文件与图片继续按当前报告的文件清单放行，不开放任意workspace路径。
 
-### 完整发布范围的初次覆盖
+### 首次覆盖与历史基线
 
-**2026-10-21纠偏：以下`initial_coverage`流程仅完成资料整理、基线计算与条件解释，不满足逐公司故事研究的交付要求。** 旧4,974个原生值与报告保留为基线；旧217套显式条件中，145套历史锚点路径、69套周期均值路径仍需公司依据复审，不能全部直接升级为成熟研究。公司研究须在计算前完成证据→经营判断→逐年增长／利润／资本及研发税务→融资／终值的明确对应，引用当前事实和参考，保留实际请求、运行与反证。完整范围包含待补研究、范围外及财务缺项，不用默认路径冒充公司条件。
+[首次覆盖](../../skills/alphalake-valuation/references/delivery-and-explanation.md#批量初次覆盖)须把公司证据、经营判断与反证落实到逐年增长、利润、资本、研发税务、融资及终值，保留实际请求与结果。沿[公司研究契约](../valuation/company-research-coverage.md)区分公司条件、诊断、未计算和范围外。结构校验、算术一致、经济依据与预测兑现分别判断。
 
-研究输入冻结及显式公司计算使用[公司研究入口](../valuation/company-research-coverage.md)，其范围与原生准入分别核对。以下命令只作资料与基线准备；新输出登记为`partial`资料笔记，不再称公司研究完成。
-
-已有研究先明确继承、修订或失效；新财务／参考与旧经营判断按各自来源重建，不混接旧请求，也不能据此删除已有故事并退回原生初值。研究输入的结构核验、算术通过、经济依据及未来预测有效性分别统计，登记`complete`不代表全部假设已认证。报告及`/screen`须区分基线与公司研究，不按估值高低、股价接近程度或批处理日期选研究结论。
-
-当前编排契约为`initial-coverage-protocol-v2`，先绑定实际SQLite发布、规范证券ID、参考及计算依赖，再冻结完整证券名单。全部公司沿同版已验收的原生请求；旧专项研究仅通过前版关联，不把旧预测、旧行情及新参考拼接成一次更新。可计算、缺财务、范围待审和金融范围外分别交付；后几类仍有独立局部研究页，不能填0凑估值。主库存在但未发布的身份可凭证据列附录，不混入已发布准入率。
-
-准备新的`ALPHALAKE_COVERAGE_WORK`（位于实际workspace的derived内）、已确认的Python环境，以及已有公司概况、研究问句和公告目录清单。下列清单变量指向选定来源文件，不把某个历史日期目录写成通用运行配置。需要预告时，先沿[查询入口](earnings-guidance.md#范围与运行)把本地主库的只读查询保存为本工作目录的`guidance.json`；它不更新财报或假设。已知期后资本等解释边界可用`--research-context`绑定有证据的报告上下文，不能夹带估值参数。
-
-在项目根目录、按[隔离约定](fundamental-memory-20260919.md)逐阶段串行运行；每阶段先核对退出状态与收据，不能只见文件存在就进入下一步：
-
-```bash
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.initial_coverage freeze \
-  --protocol "$ALPHALAKE_COVERAGE_WORK/protocol.json" \
-  --profile-inventory "$ALPHALAKE_PROFILE_INVENTORY" \
-  --questions-file "$ALPHALAKE_MECHANISM_QUESTIONS" \
-  --filing-inventory "$ALPHALAKE_FILING_INVENTORY"
-
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.initial_coverage collect --protocol "$ALPHALAKE_COVERAGE_WORK/protocol.json"
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.initial_coverage facts --protocol "$ALPHALAKE_COVERAGE_WORK/protocol.json"
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.initial_coverage calculate --protocol "$ALPHALAKE_COVERAGE_WORK/protocol.json"
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.initial_coverage build --protocol "$ALPHALAKE_COVERAGE_WORK/protocol.json"
-PYTHONPATH=valuation/backend "$ALPHALAKE_PYTHON" -m tools.initial_coverage catalogue --protocol "$ALPHALAKE_COVERAGE_WORK/protocol.json"
-```
-
-先用`calculate/build --ticker …`验小批及边界；回到不带ticker的命令完成同一完整名单，复用前须验证协议及内容。经营资料复用健康缓存，失败保留；事实按规范ID一次批量导出，`financial-facts.json`只保存紧凑清单及JSONL定位，制图按公司读取，不驻留全市场事实。每家本地完整API重放一次并释放会话；没有执行实际网页HTTP就不标作逐公司网页验收，不为凑图数生成敏感性。
-
-原始请求严格匹配冻结内容签名；API响应的输入按现有`CompanyValuationInput`类型核对，允许`0/0.0`及同一UTC瞬间的`Z/+00:00`表示差异，实际参数或时点变化仍拒绝。研究JSON使用紧凑序列化，金额精度、真实零与未知不变；没有计算估值的报告不填写估值股本基期。
+更新时明确继承、修订或否定哪些旧判断。新财务和参考按各自来源重建，核对同一版本的请求、时点和 API 响应。旧 `tools.initial_coverage` 仅能准备资料与原生基线，[历史全市场验收](../history/all-company-initial-coverage-20261021.md)中的链接和命令已退出当前流程。不能用基线替代已登记的故事，或按估值高低、贴近股价程度挑选版本。
 
 零收入期间的增长率或利润率可能未定义；正文与总览保留未知，不能填0，也不能对未知值做数值比较。若正文失败发生在图表完成之后，先核对未登记草稿及其来源、保存哈希和退役原因，再重建；已登记报告只核验复用，不覆盖。
 
