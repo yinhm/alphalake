@@ -32,6 +32,7 @@ const AdminDataSources = lazy(() => import('./pages/AdminDataSources'));
 const KnowledgePage = lazy(() => import('./knowledge/KnowledgePage').then(module => ({ default: module.KnowledgePage })));
 const MacroPage = lazy(() => import('./macro/MacroPage'));
 const StockPage = lazy(() => import('./stock/StockPage'));
+const PortfolioPage = lazy(() => import('./portfolio/PortfolioPage'));
 
 export default function App() {
   const [data, setData] = useState<ValuationResponse | null>(null);
@@ -102,7 +103,7 @@ export default function App() {
       <main className="min-w-0 flex-1 p-3 md:p-6 overflow-auto" data-knowledge-scope>
         <KnowledgeToolbar />
         <ErrorBoundary resetKey={pathname}><Suspense fallback={<p role="status">正在加载页面…</p>}>
-        {isStockRoute ? (
+        {pathname.replace(/\/$/, '') === '/portfolio' ? <PortfolioPage /> : isStockRoute ? (
           <ErrorBoundary resetKey={pathname}>
             <Routes>
               <Route path="/stock" element={<StockPage />} />

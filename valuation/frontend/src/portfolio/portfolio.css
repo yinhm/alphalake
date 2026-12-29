@@ -1,0 +1,98 @@
+.pf {
+  --ink:#152e44; --muted:#546779; --line:#dbe3ec; --teal:#056764;
+  color:var(--ink); max-width:1340px; margin:auto; font-size:14px; line-height:1.6;
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+.pf fieldset,.pf form,.pf label {min-width:0}
+.pf h1,.pf h2,.pf h3,.pf b,.pf button {font-weight:600}
+.pf h1 {display:flex; align-items:center; gap:10px; font-size:24px; letter-spacing:.02em}
+.pf h2 {font-size:17px}
+.pf h3 {margin:18px 0 8px}
+.pf p {margin:10px 0; color:var(--muted)}
+.pf small {display:block; font-size:12px; color:var(--muted)}
+.pf button,.pf select,.pf input:not([type=checkbox]) {
+  border:1px solid #cbd7e1; border-radius:7px; padding:7px 11px; min-height:36px; color:var(--ink);
+  background:white; font:inherit; max-width:100%; min-width:0;
+}
+.pf button,.pf select,.pf summary {cursor:pointer}
+.pf button,.pf a,.pf-check {display:inline-flex; gap:6px; align-items:center; justify-content:center}
+.pf a {color:var(--teal); margin-right:10px; text-decoration:underline; text-underline-offset:4px}
+.pf button:hover:not(:disabled),.pf summary:hover {background:#eef6f7}
+.pf button.pf-primary,.pf button.pf-primary:hover:not(:disabled) {background:var(--teal); color:white; border-color:var(--teal)}
+.pf button:disabled,.pf fieldset:disabled {opacity:.65;cursor:default}
+.pf :focus-visible {outline:3px solid #38a3c9; outline-offset:2px}
+.pf label {color:var(--muted);font-size:13px}
+.pf label:not(.pf-check) {display:grid;gap:4px}
+.pf-check {min-height:36px;cursor:pointer}
+.pf input[type=checkbox] {width:16px;height:16px;accent-color:var(--teal)}
+.pf-row,.pf-inline,.pf-toolbar {display:flex; align-items:center; flex-wrap:wrap; gap:10px 14px}
+.pf-row {justify-content:space-between}
+.pf-inline,.pf-toolbar {align-items:flex-end}
+.pf-inline {margin-top:14px}
+.pf-inline input:not([type=checkbox]) {width:158px}
+.pf-inline select {max-width:275px}
+.pf-heading {margin-bottom:18px}
+.pf-panel,.pf-example {background:white; border:1px solid var(--line); border-radius:13px; padding:20px; min-width:0; margin:0 0 15px}
+.pf-toolbar form {margin:0}
+.pf-toolbar>label:first-child {flex:1 1 150px}
+.pf-versions {margin:14px 0}
+.pf-versions label:not(.pf-check) {display:flex; gap:10px; align-items:center}
+.pf-welcome,.pf-grid {display:grid; grid-template-columns:1fr 1fr; gap:16px}
+.pf-welcome {max-width:950px; margin:5vh auto}
+.pf-welcome section {padding:clamp(20px,3.5vw,46px)}
+.pf-welcome h2 {font-size:23px; margin:16px 0 8px}
+.pf-welcome form {display:grid;gap:14px;margin:24px 0}
+.pf-example {display:grid; align-content:center; gap:10px; background:#102f42; color:white}
+.pf-example p,.pf-example small,.pf-summary small {color:#c8dce6}
+.pf-example strong,.pf-summary strong {display:block; font-size:clamp(24px,3vw,36px); letter-spacing:-.025em}
+.pf-stack {display:flex; overflow:hidden; border-radius:5px; height:10px; gap:2px; margin-bottom:15px}
+.pf-stack i {background:#56d2bb}
+.pf-stack i:nth-child(2) {background:#71adf9}
+.pf-stack i:nth-child(3) {background:#e7b86e}
+.pf-stack i:nth-child(4) {background:#bbcee0}
+.pf-example .pf-row {border-bottom:1px solid #355266; padding-bottom:7px}
+.pf-alert,.pf .pf-alert,.pf-note,.pf .pf-note {display:block; padding:12px 15px; margin:12px 0; border-radius:8px; background:#fff3da; color:#814509}
+.pf .pf-note {background:#e6f4f3; color:#145e60}
+.pf svg {display:inline;vertical-align:middle}
+.pf .pf-warn,.pf em {color:#9a4707;font-style:normal}
+.pf em {display:inline-block; font-size:12px; background:#fff3da; padding:1px 6px; border-radius:5px; margin:0 5px}
+.pf-position,.pf-preview {padding:10px 0; border-bottom:1px solid var(--line)}
+.pf-summary {background:#102f42; color:white; padding:22px; border-radius:13px; display:grid;grid-template-columns:1.55fr 1.15fr 1fr 1fr; align-items:center; gap:20px}
+.pf-summary span {font-size:13px; color:#d8e6f0}
+.pf-summary b {display:block; font-size:21px; margin:6px 0}
+.pf-nav,.pf-tabs {display:flex; gap:3px}
+.pf-nav {border-bottom:1px solid #cddae4; margin:12px 0 15px; flex-wrap:wrap}
+.pf-nav button,.pf-tabs button {background:transparent; border:0; color:var(--muted); font-weight:600}
+.pf-nav button {padding:10px 14px; border-bottom:3px solid transparent; border-radius:0}
+.pf-nav [aria-pressed=true] {border-color:var(--teal);color:var(--teal)}
+.pf-tabs [aria-pressed=true] {color:var(--teal);background:#e5f4f3}
+.pf-line {display:grid;grid-template-columns:1fr 25% 18%;align-items:center;gap:7px;text-align:right;padding:11px 8px;border-bottom:1px solid var(--line)}
+.pf-line>:first-child {text-align:left}
+.pf-line svg {margin-right:6px}
+.pf details[open] summary svg {transform:rotate(180deg)}
+.pf summary::-webkit-details-marker {display:none}
+.pf-line small {margin-left:20px}
+.pf-caption {color:var(--muted);font-size:12px;margin-top:10px;background:#f5f8fb}
+.pf-breakdown {padding:12px 18px; display:flex;justify-content:space-between;gap:10px;background:#f7fafb;flex-wrap:wrap}
+.pf-breakdown p,.pf-review p {margin:3px 0;font-size:13px}
+.pf-bar,.pf-review {display:grid;grid-template-columns:29% 1fr 18%;align-items:center;gap:10px;margin-top:13px}
+.pf-bar div {background:#edf2f5; height:9px; border-radius:3px;overflow:hidden}
+.pf-bar i {display:block;height:100%; background:#14837a}
+.pf-bar b {text-align:right}
+.pf-review {border-top:1px solid var(--line); padding-top:12px}
+@media (max-width:1150px) {
+  .pf-summary {grid-template-columns:1fr 1fr}
+}
+@media (max-width:850px) {
+  .pf-grid,.pf-welcome {grid-template-columns:minmax(0,1fr)}
+  .pf-welcome {margin:0}
+  .pf-review {grid-template-columns:1fr}
+  .pf-panel,.pf-summary {padding:14px}
+  .pf-nav button {padding:9px 5px;font-size:13px}
+  .pf-line {grid-template-columns:1fr 28% 23%;padding:10px 1px;font-size:12px}
+  .pf-inline label,.pf-toolbar label {flex:1 1 115px}
+  .pf-inline input:not([type=checkbox]),.pf-inline select {width:100%}
+  .pf-summary {grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:14px}
+  .pf-summary b,.pf-summary strong {font-size:18px}
+  .pf-versions label:not(.pf-check) {display:grid}
+}

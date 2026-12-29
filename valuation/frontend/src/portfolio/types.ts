@@ -1,0 +1,35 @@
+export type Cost = { amount:string; basis:'remaining'|'diluted'; fees:boolean; source:string; currency:string }
+export type Position = {symbol:string; shares:string; channel:string|null; cost:Cost|null}
+export type Account = {id:string; alias:string}
+export type Balance = {id:string; positions_complete:boolean; cash_complete:boolean; positions:Position[]; cash:Record<string,string>}
+export type Member = Account & { start_date:string; end_date:string|null; snapshot:(Balance & {as_of:string; revision:number; reason:string; confirmed_at:string}) | null }
+export type Catalog = { portfolios:{id:string;name:string}[]; accounts:Account[]; today:string }
+export type Stamp = {version:number; pricing_date:string; mode:string; total:string|null; created_at:string}
+export type Detail = { accounts:Member[]; history:Stamp[] }
+export type Preview = {digest:string; summary:{alias:string;previous:string|null;correcting:boolean;warnings:string[];
+  changes:{key:string;before:unknown;after:unknown}[]}[];names:Record<string,string>}
+export type Group = {key:string;name:string;amount:string|null;weight:string|null;unlinked:boolean;issue:string|null;codes:string[]}
+export type Line = {account_id:string;alias:string;issuer:string|null;ticker:string;name:string;quantity:string;symbol:string;currency:string;
+  exchange_mic:string;price_date:string;price_source:string;price_status:string;price_version:number;last_close:string;close:string;
+  fx_cny:string;fx_date:string;weight:string|null;issue:string|null;amount:string|null;channel:string|null;cost:Cost|null;cost_delta?:string}
+export type View = Stamp & {known:string|null;stock_total:string|null;missing:string[];issues:number;hkd:string|null;
+  top5:string|null;unlinked:string|null;linked:string|null;comparable:string|null;policy:string;
+  accounts:(Account & {date:string|null;revision:number;total:string|null;reason:string;confirmed_at:string})[];
+  fx:{fixing_date:string;value:string;age_days:number;release_id:number};lines:Line[];issuers:Group[];securities:Group[];cash:Group[];markets:Group[];
+  events:{symbol:string;action_date:string;action_type:string;description:string;check_shares:boolean;source:string;cash_dividend_per_10:string;
+    special_dividend_per_10:string;distribution_currency:string;payable_date:string}[];
+  benchmarks:{symbol:string;name:string;price_date:string;close:string}[];
+  difference:{day:string;version:number;net:string;price?:string;fx?:string;balance?:string}|null;
+  batch:{id?:string;built_at?:string;error?:string}|null;
+  research:Record<string,{report_id:string;historical:boolean;grade:string;date:string;difference:number|null;reason:string;status:string;share_date:string}>;
+  limits:{id:number;subject:string;name:string;max_bp:number;weight:string|null;points:string;delta:string;over:boolean;
+    effective_from:string;reason:string;report_id:string|null;changed:boolean}[]}
+export type Run = (task:()=>Promise<void>)=>void
+export type Api = <T>(path:string, data?:unknown)=>Promise<T>
+
+export function fmt(n?:string|number|null, digits=2) {
+  return n == null ? '—' : Number(n).toLocaleString('zh-CN',{minimumFractionDigits:digits,maximumFractionDigits:digits})
+}
+export const pct = (n?:string|number|null)=> n == null ? '—' : fmt(n)+'%'
+export const channels:Record<string,string> = {mainland:'境内',southbound:'港股通',hongkong:'香港本地'}
+export const stamp = (v:Stamp)=>v.pricing_date+' · '+(v.mode==='estimate'?'试算':'同日')+' · v'+v.version+(v.total===null?' · 缺项':'')
