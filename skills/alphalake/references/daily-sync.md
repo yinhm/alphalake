@@ -86,6 +86,8 @@ TDX源标识关闭不缩减既有范围：唯一历史身份可保留为范围�
 ./alphalake calc-adjustments "$ALPHALAKE_DB"
 ```
 
+复权命令批量核对输入签名，按证券重算和提交。核验时分清签名未变与没有历史日线，两者都计入 `skipped`。不能用跳过数证明历史覆盖。
+
 首轮取最近十年可得日线，后续批量读取各股最后历史日和隔离日期，逐股从较早的日期续传。跨源同股同日冲突须停下核实，不能覆盖。日常同步不重排全库，明确要求时按 `docs/guides/valuation-quote-window.md` 离线压实并验收。GBBQ 每股返回完整事件和可用股本。按来源核对 `market.ohlcv_daily` 的 `history_synced`、公司行动、股本、复权区间、首末锚点及各阶段运行状态。按 `market.tracking_status.history_through` 核对已生效股本和 `actions_after_history`，未来事项不能提前计入。短历史、无事件、未交易和失败分开报。失败只用 `--symbols sh600519,sz300866` 等指定实际失败名单重试。不能自动用 `--force`、`--all-market` 或批量刷新证券目录。
 
 - **仅收盘报价**。用 `./alphalake sync-valuation-quotes "$ALPHALAKE_DB" --date "$QUOTE_DATE" --report "$ALPHALAKE_RECEIPTS/quote-source.json"`。默认也是正式池。明确指定子集才传 `--symbols`。选最近已完成交易日，区分目标日、较早报价、身份未决及失败，不猜停牌。短窗只写行情与采集证据，不推进历史检查点。已完成当天历史同步时先核对 `export-valuation-quote`，无需重复拉取。

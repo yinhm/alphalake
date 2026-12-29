@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"fmt"
+	"github.com/yinhm/alphalake/internal/calc"
 	"github.com/yinhm/alphalake/internal/domain"
 	store "github.com/yinhm/alphalake/internal/store/duckdb"
 	"path/filepath"
@@ -104,7 +105,7 @@ func TestQuoteWindowSharesBarsWithoutPromotingHistory(t *testing.T) {
 	if _, err = store.ExportValuationQuote(ctx, db, symbols[0], day, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, has, err := store.AdjustmentInputSignature(ctx, db, id, "tdx"); err != nil || has {
+	if got, err := store.AdjustmentSignatures(ctx, db, []int64{id}, tdxAdjustmentDataset, "tdx", calc.AdjustmentMethodAffineGBBQV1); err != nil || len(got) > 0 {
 		t.Fatal("window became adjustment history", err)
 	}
 	run, err := store.StartIngestRun(ctx, db, "tdx", "daily_ohlcv", nil)

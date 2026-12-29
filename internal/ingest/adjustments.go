@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/yinhm/alphalake/internal/calc"
 
@@ -51,8 +52,7 @@ func (e *AdjustmentBatchError) Error() string {
 
 // CalculateTDXAdjustmentsWithOptions rebuilds adjustment segments strictly from
 // canonical TDX daily bars and corporate actions already stored in DuckDB. It
-// performs no network access. Input lineage is summarized before historical data
-// is loaded; unchanged instruments are skipped without a full-history scan.
+// performs no network access. Only changed instruments load bars into Go for calculation.
 func CalculateTDXAdjustmentsWithOptions(ctx context.Context, db *sql.DB, options AdjustmentOptions) (summary AdjustmentSummary, retErr error) {
 	if db == nil {
 		return summary, fmt.Errorf("duckdb is nil")
@@ -76,78 +76,72 @@ func CalculateTDXAdjustmentsWithOptions(ctx context.Context, db *sql.DB, options
 	summary.Instruments = len(master.unresolved) + len(instruments)
 	eligibleTotal := countMarketEligible(instruments)
 
-	for _, instrument := range instruments {
+	// Bound ordered string aggregates even for a full-market replay.
+	for batch := range slices.Chunk(instruments, 32) {
 		if err := ctx.Err(); err != nil {
 			return summary, err
 		}
-		if !equityOrETF(instrument.Instrument.Type) {
-			summary.Skipped++
-			continue
+		ids := make([]int64, 0, len(batch))
+		for _, instrument := range batch {
+			if equityOrETF(instrument.Instrument.Type) {
+				ids = append(ids, instrument.Instrument.InstrumentID)
+			}
 		}
-
-		summary.Attempted++
-		instrumentID := instrument.Instrument.InstrumentID
-		symbol := instrument.Identifier.Value
-		inputSignature, hasDaily, err := duckstore.AdjustmentInputSignature(ctx, db, instrumentID, "tdx")
-		if err != nil {
-			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
+		signatures, batchErr := duckstore.AdjustmentSignatures(ctx, db, ids, tdxAdjustmentDataset, "tdx", calc.AdjustmentMethodAffineGBBQV1)
+		for _, instrument := range batch {
+			if err := ctx.Err(); err != nil {
+				return summary, err
+			}
+			if !equityOrETF(instrument.Instrument.Type) {
+				summary.Skipped++
+				continue
+			}
+			summary.Attempted++
+			id, symbol := instrument.Instrument.InstrumentID, instrument.Identifier.Value
+			sig, hasDaily := signatures[id]
+			switch {
+			case batchErr != nil:
+				summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: batchErr})
+			case !hasDaily || sig.Input == sig.Previous:
+				summary.Skipped++
+			default:
+				n, err := calculateTDXAdjustment(ctx, db, runID, id, sig.Input)
+				if err != nil {
+					summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
+				} else {
+					summary.Calculated++
+					summary.Segments += n
+				}
+			}
 			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
-			continue
 		}
-		if !hasDaily {
-			summary.Skipped++
-			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
-			continue
-		}
-		previousSignature, hasState, err := duckstore.DerivedStateSignature(
-			ctx, db, tdxAdjustmentDataset, instrumentID, "tdx", calc.AdjustmentMethodAffineGBBQV1,
-		)
-		if err != nil {
-			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
-			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
-			continue
-		}
-		if hasState && previousSignature == inputSignature {
-			summary.Skipped++
-			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
-			continue
-		}
-
-		bars, err := duckstore.LoadDailyBars(ctx, db, instrumentID, "tdx")
-		if err != nil {
-			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
-			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
-			continue
-		}
-		actions, err := duckstore.LoadCorporateActions(ctx, db, instrumentID, "tdx")
-		if err != nil {
-			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
-			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
-			continue
-		}
-		segments, err := calc.AdjustmentSegments(bars, actions, calc.AdjustmentMethodAffineGBBQV1, "tdx")
-		if err != nil {
-			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
-			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
-			continue
-		}
-		if err := duckstore.ReplaceAdjustmentSegmentsAndStateForRun(
-			ctx, db, runID, instrumentID, tdxAdjustmentDataset,
-			calc.AdjustmentMethodAffineGBBQV1, "tdx", inputSignature, segments,
-		); err != nil {
-			summary.Failures = append(summary.Failures, MarketFailure{Symbol: symbol, Err: err})
-			reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
-			continue
-		}
-		summary.Calculated++
-		summary.Segments += len(segments)
-		reportAdjustmentProgress(options, summary, eligibleTotal, symbol)
 	}
-
 	if len(summary.Failures) != 0 {
 		return summary, &AdjustmentBatchError{Failures: summary.Failures}
 	}
 	return summary, nil
+}
+
+func calculateTDXAdjustment(ctx context.Context, db *sql.DB, runID, instrumentID int64, inputSignature string) (int, error) {
+	bars, err := duckstore.LoadDailyBars(ctx, db, instrumentID, "tdx")
+	if err != nil {
+		return 0, err
+	}
+	actions, err := duckstore.LoadCorporateActions(ctx, db, instrumentID, "tdx")
+	if err != nil {
+		return 0, err
+	}
+	segments, err := calc.AdjustmentSegments(bars, actions, calc.AdjustmentMethodAffineGBBQV1, "tdx")
+	if err != nil {
+		return 0, err
+	}
+	if err := duckstore.ReplaceAdjustmentSegmentsAndStateForRun(
+		ctx, db, runID, instrumentID, tdxAdjustmentDataset,
+		calc.AdjustmentMethodAffineGBBQV1, "tdx", inputSignature, segments,
+	); err != nil {
+		return 0, err
+	}
+	return len(segments), nil
 }
 
 func reportAdjustmentProgress(options AdjustmentOptions, summary AdjustmentSummary, total int, symbol string) {

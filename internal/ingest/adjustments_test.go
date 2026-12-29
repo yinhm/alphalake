@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -179,4 +180,51 @@ func TestCalculateTDXAdjustmentsContinuesAfterInvalidInstrument(t *testing.T) {
 	if status != duckstore.IngestRunPartial {
 		t.Fatalf("status = %q, want partial", status)
 	}
+}
+
+func TestAdjustmentBatchesKeepOrderAndIsolateCorrections(t *testing.T) {
+	ctx := t.Context()
+	db, err := duckstore.OpenInitialized(ctx, filepath.Join(t.TempDir(), "batches.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Cross a batch boundary. The final symbol has a valuation quote only.
+	_, err = db.Exec(`INSERT INTO core.instrument(instrument_id,instrument_type,exchange_mic) SELECT i,'equity','XSHG' FROM range(1,35) t(i);
+ INSERT INTO core.instrument_identifier(instrument_id,provider,identifier_type,identifier_value,is_primary)
+ SELECT i,'tdx','symbol','sh'||(600000+i),true FROM range(1,35) t(i);
+ INSERT INTO market.ohlcv_daily(instrument_id,trade_date,source,open,high,low,close,volume,amount,up_count,down_count,version_id,history_synced,ingest_run_id)
+ SELECT i,d,'tdx',i,i+1,i,i,1000,1000*i,0,0,i,i!=34,1 FROM range(1,35) t(i) CROSS JOIN (VALUES(DATE '2026-01-06'),(DATE '2026-01-05')) days(d);
+ INSERT INTO market.corporate_action(instrument_id,action_date,source,action_type,source_category,source_record_id)
+ VALUES(1,'2026-01-06','tdx','distribution',1,'b'),(1,'2026-01-06','tdx','distribution',1,'a')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(want int) {
+		t.Helper()
+		n := 0
+		result, err := CalculateTDXAdjustmentsWithOptions(ctx, db, AdjustmentOptions{Scope: MarketScope{AllMarket: true}, OnProgress: func(p AdjustmentProgress) {
+			n++
+			if p.Total != 34 || p.Processed != n || p.Symbol != fmt.Sprintf("sh%06d", 600000+n) {
+				t.Fatal(p)
+			}
+		}})
+		if err != nil || n != 34 || result.Calculated != want || result.Skipped != 34-want {
+			t.Fatal(result, err)
+		}
+	}
+	run(33)
+	run(0)
+	var ok bool
+	err = db.QueryRow(`SELECT count(*)=33 AND countif(ends_with(input_signature,':actions:0:-'))=32
+ AND countif(instrument_id=1 AND starts_with(input_signature,'content-v1:daily:2:') AND ends_with(input_signature,':actions:2:'||md5('a;b')))=1
+ FROM meta.derived_state`).Scan(&ok)
+	if err != nil || !ok {
+		t.Fatal("batched signature changed action order, multiplicity or membership", err)
+	}
+	if _, err = db.Exec("UPDATE market.ohlcv_daily SET close=34 WHERE instrument_id=33 AND trade_date='2026-01-05'"); err != nil {
+		t.Fatal(err)
+	}
+	run(1)
+	run(0)
 }

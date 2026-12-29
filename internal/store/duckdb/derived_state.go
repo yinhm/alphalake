@@ -3,111 +3,90 @@ package duckdb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 )
 
-// AdjustmentInputSignature summarizes the canonical content used by one
-// adjustment calculation. It deliberately excludes ingestion lineage: replaying
-// an identical boundary bar or identical full GBBQ snapshot must not dirty
-// derived data merely because ingest_run_id/ingested_at/sequence IDs changed.
-// Historical content corrections still change the signature even when the
-// latest trade/action date is unchanged.
-func AdjustmentInputSignature(ctx context.Context, db *sql.DB, instrumentID int64, source string) (signature string, hasDaily bool, err error) {
-	if db == nil {
-		return "", false, errors.New("duckdb is nil")
-	}
-	if instrumentID <= 0 {
-		return "", false, errors.New("instrument ID must be positive")
-	}
-	source = strings.TrimSpace(source)
-	if source == "" {
-		return "", false, errors.New("source is required")
-	}
-
-	var dailyCount int64
-	var dailyHash sql.NullString
-	if err := db.QueryRowContext(ctx, `
-		SELECT count(*),
-		       md5(string_agg(
-		           CAST(trade_date AS VARCHAR) || '|' ||
-		           COALESCE(CAST(open AS VARCHAR), '<null>') || '|' ||
-		           COALESCE(CAST(high AS VARCHAR), '<null>') || '|' ||
-		           COALESCE(CAST(low AS VARCHAR), '<null>') || '|' ||
-		           COALESCE(CAST(close AS VARCHAR), '<null>') || '|' ||
-		           COALESCE(CAST(volume AS VARCHAR), '<null>') || '|' ||
-		           COALESCE(CAST(amount AS VARCHAR), '<null>') || '|' ||
-		           COALESCE(CAST(up_count AS VARCHAR), '<null>') || '|' ||
-		           COALESCE(CAST(down_count AS VARCHAR), '<null>'),
-		           ';' ORDER BY trade_date
-		       ))
-		FROM market.ohlcv_daily
-		WHERE history_synced AND instrument_id=? AND source=?
-	`, instrumentID, source).Scan(&dailyCount, &dailyHash); err != nil {
-		return "", false, fmt.Errorf("query adjustment daily content signature: %w", err)
-	}
-	if dailyCount == 0 {
-		return "", false, nil
-	}
-
-	var actionCount int64
-	var actionHash sql.NullString
-	if err := db.QueryRowContext(ctx, `
-		SELECT count(*),
-		       md5(string_agg(
-		           COALESCE(
-		               source_record_id,
-		               CAST(action_date AS VARCHAR) || '|' ||
-		               COALESCE(CAST(source_category AS VARCHAR), '<null>') || '|' ||
-		               action_type || '|' ||
-		               COALESCE(CAST(raw_c1 AS VARCHAR), '<null>') || '|' ||
-		               COALESCE(CAST(raw_c2 AS VARCHAR), '<null>') || '|' ||
-		               COALESCE(CAST(raw_c3 AS VARCHAR), '<null>') || '|' ||
-		               COALESCE(CAST(raw_c4 AS VARCHAR), '<null>')
-		           ),
-		           ';' ORDER BY action_date, source_category, source_record_id
-		       ))
-		FROM market.corporate_action
-		WHERE instrument_id=? AND source=?
-	`, instrumentID, source).Scan(&actionCount, &actionHash); err != nil {
-		return "", false, fmt.Errorf("query adjustment action content signature: %w", err)
-	}
-
-	return fmt.Sprintf(
-		"content-v1:daily:%d:%s:actions:%d:%s",
-		dailyCount, nullString(dailyHash), actionCount, nullString(actionHash),
-	), true, nil
+type AdjustmentSignature struct {
+	Input, Previous string
 }
 
-func DerivedStateSignature(ctx context.Context, db *sql.DB, dataset string, instrumentID int64, source, method string) (string, bool, error) {
-	if db == nil {
-		return "", false, errors.New("duckdb is nil")
+// AdjustmentSignatures returns entries only for instruments with synced history.
+// Aggregate each input separately so simultaneous actions cannot multiply bars.
+// Keep the content-v1 encoding independent of ingestion IDs and timestamps.
+func AdjustmentSignatures(ctx context.Context, db *sql.DB, ids []int64, dataset, source, method string) (map[int64]AdjustmentSignature, error) {
+	dataset, source, method = strings.TrimSpace(dataset), strings.TrimSpace(source), strings.TrimSpace(method)
+	if db == nil || dataset == "" || source == "" || method == "" {
+		return nil, errors.New("adjustment signatures require database, dataset, source and method")
 	}
-	dataset = strings.TrimSpace(dataset)
-	source = strings.TrimSpace(source)
-	method = strings.TrimSpace(method)
-	if dataset == "" || source == "" || method == "" || instrumentID <= 0 {
-		return "", false, errors.New("dataset, instrument ID, source, and method are required")
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, errors.New("instrument ID must be positive")
+		}
 	}
-	var signature string
-	err := db.QueryRowContext(ctx, `
-		SELECT input_signature
-		FROM meta.derived_state
-		WHERE dataset=? AND instrument_id=? AND source=? AND method=?
-	`, dataset, instrumentID, source, method).Scan(&signature)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
+	out := make(map[int64]AdjustmentSignature, len(ids))
+	if len(ids) == 0 {
+		return out, nil
 	}
+	raw, _ := json.Marshal(ids)
+	rows, err := db.QueryContext(ctx, `
+ WITH selected AS (SELECT unnest(?::BIGINT[]) AS instrument_id),
+ daily AS (
+  SELECT instrument_id, count(*) AS daily_count,
+       md5(string_agg(
+           CAST(trade_date AS VARCHAR) || '|' ||
+           COALESCE(CAST(open AS VARCHAR), '<null>') || '|' ||
+           COALESCE(CAST(high AS VARCHAR), '<null>') || '|' ||
+           COALESCE(CAST(low AS VARCHAR), '<null>') || '|' ||
+           COALESCE(CAST(close AS VARCHAR), '<null>') || '|' ||
+           COALESCE(CAST(volume AS VARCHAR), '<null>') || '|' ||
+           COALESCE(CAST(amount AS VARCHAR), '<null>') || '|' ||
+           COALESCE(CAST(up_count AS VARCHAR), '<null>') || '|' ||
+           COALESCE(CAST(down_count AS VARCHAR), '<null>'),
+           ';' ORDER BY trade_date
+       )) AS daily_hash
+  FROM market.ohlcv_daily
+  WHERE history_synced AND instrument_id IN (FROM selected) AND source=?
+  GROUP BY instrument_id
+ ), actions AS (
+  SELECT instrument_id,count(*) AS action_count,
+       md5(string_agg(
+           COALESCE(
+               source_record_id,
+               CAST(action_date AS VARCHAR) || '|' ||
+               COALESCE(CAST(source_category AS VARCHAR), '<null>') || '|' ||
+               action_type || '|' ||
+               COALESCE(CAST(raw_c1 AS VARCHAR), '<null>') || '|' ||
+               COALESCE(CAST(raw_c2 AS VARCHAR), '<null>') || '|' ||
+               COALESCE(CAST(raw_c3 AS VARCHAR), '<null>') || '|' ||
+               COALESCE(CAST(raw_c4 AS VARCHAR), '<null>')
+           ),
+           ';' ORDER BY action_date, source_category, source_record_id
+       )) AS action_hash
+  FROM market.corporate_action
+  WHERE instrument_id IN (FROM selected) AND source=?
+  GROUP BY instrument_id
+ )
+ SELECT d.instrument_id,daily_count,daily_hash,coalesce(action_count,0),coalesce(action_hash,'-'),coalesce(s.input_signature,'')
+ FROM daily d LEFT JOIN actions USING(instrument_id)
+ LEFT JOIN meta.derived_state s ON s.instrument_id=d.instrument_id AND s.dataset=? AND s.source=? AND s.method=?
+ `, string(raw), source, source, dataset, source, method)
 	if err != nil {
-		return "", false, fmt.Errorf("query derived state: %w", err)
+		return nil, fmt.Errorf("query adjustment signatures: %w", err)
 	}
-	return signature, true, nil
-}
-
-func nullString(v sql.NullString) string {
-	if !v.Valid {
-		return "-"
+	defer rows.Close()
+	for rows.Next() {
+		var id, dailyCount, actionCount int64
+		var dailyHash, actionHash, previous string
+		if err := rows.Scan(&id, &dailyCount, &dailyHash, &actionCount, &actionHash, &previous); err != nil {
+			return nil, err
+		}
+		out[id] = AdjustmentSignature{
+			Input:    fmt.Sprintf("content-v1:daily:%d:%s:actions:%d:%s", dailyCount, dailyHash, actionCount, actionHash),
+			Previous: previous,
+		}
 	}
-	return v.String
+	return out, rows.Err()
 }

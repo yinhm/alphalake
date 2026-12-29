@@ -13,6 +13,8 @@
 
 默认名单取 `classification.watchlist` 的 `coverage_500`，核对冻结指针、清单哈希、分层和身份。名单未登记或不一致则失败。单股 `sync-daily <db> <symbol>` 等同于日线命令显式指定一股。指定代码须已登记，重复去重，缺失单列失败。只有显式全市场日线和行动批次刷新全目录，全市场首次取该来源全部可得历史。保留池外旧记录。专业财务独立按报告期全量导入。港股通用[富途固定池](futu.md)，不混用复权系数。
 
+`calc-adjustments` 每批最多 32 只，按证券分别汇总完整日线和公司行动，再比对上次签名。仅输入变化或首次计算的证券加载明细并逐股提交。无完整日线也会跳过，核对覆盖时须另查历史范围。
+
 ## 样本核验
 
 ```sql
@@ -60,7 +62,7 @@ alphalake sync-valuation-quotes workspace/alphalake.duckdb \
 普通同步只排序本次写入。历史大量补采或单股扫描明显放大时，才在独立受限服务内运行下列命令。使用新的候选路径，暂停写入并确认无 WAL。压实会重写全库，需预留副本和临时空间。
 
 ```bash
-# 旧库 schema61–64 先升级。已是当前版本可直接以主库作压实输入。
+# 旧库 schema61–65 先升级。已是当前版本可直接以主库作压实输入。
 ./alphalake upgrade-market-model "$source_db" "$upgraded_db"
 ./alphalake compact-database "$upgraded_db" "$candidate_db"
 ./alphalake status "$candidate_db" --json

@@ -50,10 +50,15 @@ func TestAdjustmentInputSignatureTracksContentNotIngestLineage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, hasDaily, err := AdjustmentInputSignature(ctx, db, instrumentID, "tdx")
-	if err != nil || !hasDaily {
-		t.Fatalf("first signature=%q/%v/%v", first, hasDaily, err)
+	signature := func() string {
+		t.Helper()
+		got, err := AdjustmentSignatures(ctx, db, []int64{instrumentID}, "adjustment_segment", "tdx", "affine_gbbq_v1")
+		if err != nil || got[instrumentID].Input == "" {
+			t.Fatalf("missing signature: %v %v", got, err)
+		}
+		return got[instrumentID].Input
 	}
+	first := signature()
 
 	// Replay exactly the same canonical content under new lineage IDs. Both the
 	// daily upsert metadata and corporate_action sequence IDs change, but the
@@ -66,10 +71,7 @@ func TestAdjustmentInputSignatureTracksContentNotIngestLineage(t *testing.T) {
 	if err := ReplaceCorporateActionSnapshotForRun(ctx, db, actionRun2, instrumentID, "tdx", []domain.CorporateAction{action}, nil); err != nil {
 		t.Fatal(err)
 	}
-	second, _, err := AdjustmentInputSignature(ctx, db, instrumentID, "tdx")
-	if err != nil {
-		t.Fatal(err)
-	}
+	second := signature()
 	if second != first {
 		t.Fatalf("identical replay changed signature:\nfirst=%s\nsecond=%s", first, second)
 	}
@@ -84,10 +86,7 @@ func TestAdjustmentInputSignatureTracksContentNotIngestLineage(t *testing.T) {
 	if err := UpsertDailyBarsForRun(ctx, db, dailyRun3, corrected); err != nil {
 		t.Fatal(err)
 	}
-	third, _, err := AdjustmentInputSignature(ctx, db, instrumentID, "tdx")
-	if err != nil {
-		t.Fatal(err)
-	}
+	third := signature()
 	if third == second {
 		t.Fatal("daily content correction did not change signature")
 	}
@@ -101,10 +100,7 @@ func TestAdjustmentInputSignatureTracksContentNotIngestLineage(t *testing.T) {
 	if err := ReplaceCorporateActionSnapshotForRun(ctx, db, actionRun3, instrumentID, "tdx", []domain.CorporateAction{action}, nil); err != nil {
 		t.Fatal(err)
 	}
-	fourth, _, err := AdjustmentInputSignature(ctx, db, instrumentID, "tdx")
-	if err != nil {
-		t.Fatal(err)
-	}
+	fourth := signature()
 	if fourth == third {
 		t.Fatal("corporate-action content correction did not change signature")
 	}
