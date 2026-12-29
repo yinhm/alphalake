@@ -21,8 +21,8 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	if v < 61 || v > 66 {
-		return fmt.Errorf("market upgrade requires schema61 through 66, got %d", v)
+	if v < 61 || v >= SchemaVersion {
+		return fmt.Errorf("market upgrade requires schema61 through 67, got %d", v)
 	}
 	var root string
 	if v < 64 {
@@ -40,6 +40,13 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 	if v < 64 {
 		if err = upgradeActionTerms(ctx, tx, v, root); err != nil {
 			return err
+		}
+	} else if v == 67 {
+		if _, err = tx.ExecContext(ctx, dividendComponentsSQL); err != nil {
+			return err
+		}
+		if err = rematchDividendArchives(ctx, tx); err != nil {
+			return fmt.Errorf("replay dividend archives: %w", err)
 		}
 	} else {
 		if _, err = tx.ExecContext(ctx, distributionSQL); err != nil {
@@ -74,8 +81,13 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("upgrade statement queries: %w", err)
 		}
 	}
-	if _, err = tx.ExecContext(ctx, fxCalendarSQL+`INSERT INTO meta.schema_version(version,description) VALUES(67,'Dividend evidence and reference FX calendar')`); err != nil {
-		return fmt.Errorf("upgrade distribution and FX terms: %w", err)
+	if v < 67 {
+		if _, err = tx.ExecContext(ctx, fxCalendarSQL+`INSERT INTO meta.schema_version(version,description) VALUES(67,'Dividend evidence and reference FX calendar')`); err != nil {
+			return fmt.Errorf("upgrade distribution and FX terms: %w", err)
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO meta.schema_version(version,description) VALUES(68,'Declared cash dividend components')`); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -167,6 +179,11 @@ ALTER TABLE market.corporate_action ADD COLUMN dividend_match VARCHAR;
 ALTER TABLE market.corporate_action ADD COLUMN dividend_artifact_id BIGINT;
 ALTER TABLE market.corporate_action ADD COLUMN dividend_index INTEGER;
 ALTER TABLE market.corporate_action ADD COLUMN record_evidence_id BIGINT;
+` + dividendComponentsSQL
+
+const dividendComponentsSQL = `ALTER TABLE market.corporate_action ADD COLUMN dividend_components STRUCT(
+ artifact_id BIGINT, source_index INTEGER, fiscal_year VARCHAR, announcement_date DATE, currency VARCHAR,
+ ordinary_per_10 DECIMAL(30,11), special_per_10 DECIMAL(30,11), reported_total_per_10 DECIMAL(30,11))[];
 `
 
 const actionTermsSQL = `ALTER TABLE market.corporate_action ADD COLUMN special_dividend_per_10 DECIMAL(30,10);

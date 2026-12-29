@@ -9,6 +9,7 @@ import (
 )
 
 const removeDistributions = `DROP MACRO market.fx_rates_for_dates;
+ALTER TABLE market.corporate_action DROP COLUMN dividend_components;
 ALTER TABLE market.corporate_action DROP COLUMN announcement_date;
 ALTER TABLE market.corporate_action DROP COLUMN reported_record_date;
 ALTER TABLE market.corporate_action DROP COLUMN record_date;

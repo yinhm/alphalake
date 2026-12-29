@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 type DividendResult struct {
 	Run                                                                  int64
 	Stocks, Pages, CashActions, Matched, Records, PayDates, SplitWindows int
+	CrossCurrency, Combined, StatementPrecision, FloatBoundary           int
 }
 
 func SyncDividends(ctx context.Context, db *sql.DB, list string, log io.Writer) (out DividendResult, err error) {
@@ -93,9 +95,12 @@ func SyncDividends(ctx context.Context, db *sql.DB, list string, log io.Writer) 
 	if err = applyDividends(ctx, tx, root, provider, 0, out.Run); err != nil {
 		return out, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT count(*),count(c.dividend_artifact_id),count(c.record_date),count(c.payable_date)
+	err = tx.QueryRowContext(ctx, `SELECT count(*),count(c.dividend_artifact_id),count(c.record_date),count(c.payable_date),
+ countif(c.dividend_match='cross_currency'),countif(len(c.dividend_components)>1),
+ countif(c.dividend_match='statement_precision'),countif(c.dividend_match='float_boundary')
  FROM market.corporate_action c JOIN classification.watchlist w ON c.instrument_id=w.instrument_id AND c.source=w.provider
- WHERE w.list_code=? AND w.provider=? AND (cash_dividend_per_10>0 OR special_dividend_per_10>0)`, list, provider).Scan(&out.CashActions, &out.Matched, &out.Records, &out.PayDates)
+ WHERE w.list_code=? AND w.provider=? AND (cash_dividend_per_10>0 OR special_dividend_per_10>0)`, list, provider).Scan(
+		&out.CashActions, &out.Matched, &out.Records, &out.PayDates, &out.CrossCurrency, &out.Combined, &out.StatementPrecision, &out.FloatBoundary)
 	if err != nil {
 		return out, err
 	}
@@ -125,6 +130,31 @@ func saveDividendPages(ctx context.Context, tx snapshotDB, id int64, symbol stri
 	_, err := tx.ExecContext(ctx, `INSERT INTO meta.checkpoint(source,dataset,checkpoint_key,checkpoint_value)
  VALUES('futu','dividends',?,?) ON CONFLICT(source,dataset,checkpoint_key)
  DO UPDATE SET checkpoint_value=excluded.checkpoint_value,updated_at=now()`, fmt.Sprintf("%d/%s", id, symbol), string(data))
+	return err
+}
+
+// Reuse the active pages without changing the acquisition checkpoint or timestamp.
+func rematchDividendArchives(ctx context.Context, tx *sql.Tx) error {
+	var run int64
+	err := tx.QueryRowContext(ctx, `INSERT INTO meta.ingest_run(source,dataset,status)
+ SELECT 'futu','dividend_rematch','running' WHERE EXISTS (
+ SELECT 1 FROM meta.checkpoint WHERE source='futu' AND dataset='dividends') RETURNING ingest_run_id`).Scan(&run)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if run != 0 {
+		for _, provider := range []string{"tdx", "futu"} {
+			if err = applyDividends(ctx, tx, "", provider, 0, run); err != nil {
+				return err
+			}
+		}
+		if err = finishIngestRun(ctx, tx, run, IngestRunCompleted, nil, nil); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `SELECT CASE WHEN EXISTS (
+ SELECT 1 FROM market.corporate_action WHERE dividend_artifact_id IS NOT NULL AND dividend_components IS NULL)
+ THEN error('missing dividend evidence for a matched action') END`)
 	return err
 }
 
@@ -223,6 +253,9 @@ type dividendInput struct {
 	futu.Dividend
 }
 
+//go:embed dividends.sql
+var matchDividendsSQL string
+
 // Match once per cash event. Failed matches must also clear superseded evidence.
 func matchDividends(ctx context.Context, tx snapshotDB, provider string, run int64, ids []int64, inputs []dividendInput) error {
 	if inputs == nil {
@@ -233,50 +266,7 @@ func matchDividends(ctx context.Context, tx snapshotDB, provider string, run int
 		return err
 	}
 	scope, _ := json.Marshal(ids)
-	_, err = tx.ExecContext(ctx, `UPDATE market.corporate_action c SET
- dividend_match=m.reason,distribution_currency=CASE WHEN c.source='tdx' THEN m.ccy ELSE c.distribution_currency END,
- dividend_artifact_id=m.artifact,dividend_index=m.pos,dividend_status=m.process,dividend_fiscal_year=m.fy,
- announcement_date=m.pub,reported_record_date=m.rec,record_date=CASE WHEN c.source='tdx' THEN m.rec END,
- payable_date=m.paid,record_evidence_id=NULL,transfer_deadline=NULL
- FROM (
- WITH input AS (
- SELECT unnest(from_json_strict(?, '[{"ID":"BIGINT","Artifact":"BIGINT","Position":"INTEGER","ex_date":"VARCHAR","record_date":"VARCHAR","dividend_payable_date":"VARCHAR","pub_date":"VARCHAR","fiscal_year":"VARCHAR","currency":"VARCHAR","statement":"VARCHAR","process":"VARCHAR","dividend_per_share":"DECIMAL(30,12)"}]'),recursive:=true)
- ), terms AS (
- SELECT ID,Artifact,Position as pos,nullif(ex_date,'')::DATE AS ex,nullif(record_date,'')::DATE AS rec,
- nullif(dividend_payable_date,'')::DATE AS paid,nullif(pub_date,'')::DATE AS pub, fiscal_year AS fy,process,
- currency,dividend_per_share AS total,len(regexp_extract_all(statement,'Dividend:')) AS terms_count,
- try_cast(regexp_extract(statement,'(?:^|,)(?:Cash|Special) Dividend: ([0-9]+[.][0-9]{2}) CNY Per 10 Shares \(Before Tax\)(?:,|$)',1) as DECIMAL(30,10)) AS per_ten,
- coalesce(try_cast(regexp_extract(statement,'(?:^|,)Cash Dividend: ([0-9]+[.][0-9]+) HKD Per Share',1) as DECIMAL(30,12)),0) AS ordinary,
- coalesce(try_cast(regexp_extract(statement,'(?:^|,)Special Dividend: ([0-9]+[.][0-9]+) HKD Per Share',1) as DECIMAL(30,12)),0) AS special,
- count(*) over(partition by ID,ex_date) AS choices
- FROM input WHERE contains(statement,'Dividend:') OR dividend_per_share>0 QUALIFY row_number() over(partition by ID,ex_date order by Artifact,Position)=1
- ), actions AS (
- SELECT *,count(*) over(partition by instrument_id,action_date) AS events FROM market.corporate_action
- WHERE source=? AND instrument_id IN (SELECT unnest(?::BIGINT[])) AND (cash_dividend_per_10>0 OR special_dividend_per_10>0)
- ), checked AS (
- SELECT a.corporate_action_id, t.*, CASE WHEN a.source='tdx' THEN 'CNY' ELSE currency END AS ccy,
- CASE WHEN choices>1 OR events>1 THEN 'ambiguous'
- WHEN t.ID IS NULL THEN 'no_disclosure'
- WHEN process<>'Implementation' THEN 'not_implemented'
- WHEN pub>ex OR paid<ex OR paid<rec OR NOT regexp_full_match(fy,'[0-9]{4}') OR try_cast(fy AS INTEGER)>year(ex)
-   OR (a.source='tdx' AND rec>=ex) OR (a.source='futu' AND rec<ex) THEN 'date_conflict'
- WHEN a.source='tdx' AND a.action_type='distribution' AND a.source_category=1 AND total=0 AND currency='' AND per_ten>0 AND terms_count=1
- THEN CASE WHEN per_ten::FLOAT=a.cash_dividend_per_10::FLOAT THEN 'source_precision'
-           WHEN round(a.cash_dividend_per_10,2)=per_ten THEN 'rounded_statement' ELSE 'terms_conflict' END
- WHEN a.source='futu' AND currency IS DISTINCT FROM a.distribution_currency THEN 'currency_conflict'
- WHEN a.source='futu' AND a.action_type='distribution' AND currency='HKD' AND total>0
- AND terms_count=(ordinary>0)::INT+(special>0)::INT
- AND ordinary*10=coalesce(a.cash_dividend_per_10,0) AND special*10=coalesce(a.special_dividend_per_10,0)
- THEN if(total=ordinary+special,'exact','source_total_conflict')
- ELSE 'terms_conflict' END AS reason
- FROM actions a LEFT JOIN terms t ON a.instrument_id=t.ID AND a.action_date=t.ex
- ), result AS (
- SELECT *,reason IN ('source_precision','rounded_statement','exact') AS ok FROM checked
- )
- SELECT corporate_action_id,reason,if(ok,artifact,NULL) AS artifact,if(ok,pos,NULL) AS pos,if(ok,process,NULL) AS process,
- if(ok,fy,NULL) AS fy,if(ok,pub,NULL) AS pub,if(ok,rec,NULL) AS rec,if(ok,paid,NULL) AS paid,if(ok,ccy,NULL) AS ccy
- FROM result
- ) m WHERE c.corporate_action_id=m.corporate_action_id`, string(raw), provider, string(scope))
+	_, err = tx.ExecContext(ctx, matchDividendsSQL, string(raw), provider, string(scope))
 	if err != nil {
 		return err
 	}

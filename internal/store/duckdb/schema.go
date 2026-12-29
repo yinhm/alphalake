@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const SchemaVersion = 67
+const SchemaVersion = 68
 
 //go:embed cross_market.sql
 var crossMarketSQL string
