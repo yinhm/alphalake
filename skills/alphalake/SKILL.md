@@ -1,6 +1,6 @@
 ---
 name: alphalake
-description: 检查 AlphaLake 数据状态，手工刷新 TDX 财务、收盘行情、人民币利率、达摩达兰参考、公司业绩预告及官方宏观统计，并核验入库变化、来源完整性、SQLite 网页发布及宏观阅读交付。适用于数据同步、新鲜度检查和日常维护；公司研究、条件估值和结果解释使用 alphalake-valuation，不用于一般股价预测或仓库开发。
+description: 检查 AlphaLake 数据状态，手工刷新 TDX 财务、收盘行情、人民币利率、外管局中间价、达摩达兰参考、公司业绩预告及官方宏观统计，并核验入库变化、来源完整性、SQLite 网页发布及宏观阅读交付。适用于数据同步、新鲜度检查和日常维护；公司研究、条件估值和结果解释使用 alphalake-valuation，不用于一般股价预测或仓库开发。
 ---
 
 # AlphaLake 数据维护
@@ -23,6 +23,7 @@ description: 检查 AlphaLake 数据状态，手工刷新 TDX 财务、收盘行
 | 明确查询理杏仁港股或汇率 | 在项目根目录按 `docs/guides/lixinger.md` 使用 `./alphalake lixinger`，凭据由命令读取，勿查看或转述 Token。核对财报原值、公告日与除净日，空数组保留缺项。只读查询不纳入日常同步或发布 |
 | 验证富途 API Key 或港股行情权限 | 在项目根目录运行 `./alphalake futu permissions`，由命令读取凭据，勿展示或索取密钥内容。报告授权状态与行情档位，`./alphalake futu quota` 查可用历史日线额度。见 `docs/guides/futu.md` |
 | 明确刷新港股追踪 | 仅用固定100只，按 `docs/guides/futu.md` 运行 `./alphalake futu sync-hk workspace/alphalake.duckdb YYYY-MM-DD`。香港时间17点前用上一完整交易日。核对 `market.tracking_status` 中 `list_code='southbound_100' AND provider='futu'` 各股最新交易日、三表期间、异常与剩余额度。对账读 `fundamental.report`，分清财年、期间、报表币种与交易币种。一般沪深维护不触发港股，不扩估值池 |
+| 刷新或查询人民币中间价 | 沿用主库 `market.fx_rate`，按[汇率维护](references/daily-sync.md#人民币中间价)用 `sync-fx` 或只读 `fx-rates`。无需拉取个股、港股或重新发布网页 |
 | 刷新业绩预告 | 东财结构化预告＋巨潮目录／PDF入主库；不重建财务SQLite或改故事条件 |
 | 刷新财务 | 已有TDX缓存／上游清单→源同步→标准物化；未发布时明确网页仍为旧快照 |
 | 刷新行情／参考 | 日线按样本续传，后续同步公司行动、股本并重算复权。只需报价时用短窗，参考按指定来源更新主库；网页更新另走统一发布验收 |
