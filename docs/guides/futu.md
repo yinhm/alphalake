@@ -48,25 +48,40 @@ git check-ignore config/futu.json config/futu.key
 
 ## 数据与查询
 
+[跨市场模型](../decisions/026-cross-market-facts.md)统一证券、分组、日线、公司行动和报表。查询时保留来源、财年及币种。下例读取当前版本，通达信同一证券同一期末多次采集只取最新一份，富途重列按财年、期间和分表区分。
+
 ```sql
-SELECT * FROM market.hk_tracking_status ORDER BY research_group,code;
+SELECT * FROM market.tracking_status
+WHERE list_code='southbound_100' AND provider='futu' ORDER BY group_name,symbol;
 
-SELECT code,trade_date,open,high,low,close,volume,amount
-FROM core.hk_tracking JOIN market.ohlcv_daily USING(instrument_id)
-WHERE code='00700' AND source='futu' ORDER BY trade_date DESC LIMIT 10;
+SELECT w.symbol,d.trade_date,d.open,d.high,d.low,d.close,d.volume,d.amount,w.quote_currency
+FROM classification.watchlist w JOIN market.ohlcv_daily d
+  ON d.instrument_id=w.instrument_id AND d.source=w.provider
+WHERE w.list_code='southbound_100' AND w.symbol='HK.00700'
+ORDER BY d.trade_date DESC LIMIT 10;
 
-SELECT code,report_period,period_text,currency,item.display_name,item.data
-FROM (SELECT code,report_period,period_text,currency,unnest(items) item
-      FROM core.hk_tracking JOIN fundamental.futu_statement USING(instrument_id)
-      WHERE code='00700' AND statement_type='income' AND period_type=7)
-WHERE item.display_name='Total Revenue' ORDER BY report_period;
+SELECT w.symbol,r.fiscal_year,r.report_period,r.currency,r.total_operating_revenue
+FROM classification.watchlist w JOIN fundamental.report r
+  ON r.instrument_id=w.instrument_id AND r.source=w.provider
+WHERE w.symbol IN ('HK.00700','sz300866') AND r.fiscal_period='FY'
+  AND r.statement_type IN ('income','combined')
+ORDER BY w.symbol,r.fiscal_year,r.source_record_id;
 ```
 
-- 证券按 XHKG、HKD 和富途 `HK.五位代码` 独立登记。日线为 `ktype=2, autype=0`，成交量为股、成交额为港元。不得把 A 股价格用于港股。日线价格版本与采集凭据复用[共用日线契约](valuation-quote-window.md)。
-- `market.futu_rehab` 保存已生效的除权日、行动类型、说明、每股现金与累计前后复权系数。未来事件只在原件保留。没有事件记录不证明没有分派。因子是富途当前版本，不能直接当作历史时点复权价或账户实际到账。
-- [富途接口规范](https://open.futunn.com/zh-cn/openapi.yaml)中 `financial_type=11` 取累计系列，返回 1、5、6、7 分别为 Q1、半年、九个月及财年。利润和现金流看累计，资产负债表看期末。财年未必等于自然年。三张表按原币种和原项目顺序存放，保留空值，期末按香港时区转换。每张表每个期间计一份。富途当前值可能包含重列，不代表首次发布时点，未单列研发不补零。不进入 A 股标准事实。
-- `meta.artifact` 记录响应原文的 SHA-256、相对路径和取得时间。原件以 gzip 保存。重取同一报告保留最新值，先前响应仍可按收据核验。需逐项核查币种、项目标签及期间后才作跨公司比较。
+- 日线为未复权的港元价格，成交量为股、成交额为港元。股份交易币种不能用于推断财务报表币种。
+- `market.corporate_action` 保留已生效事件。富途每股普通现金乘十后进入每十股字段，特别股息、配股与拆并等细项查原件。未来事件仅留原件。原累计系数在归档中，`market.adjustment_segment` 的 `provider_cumulative` 按首末交易日重新定基。若原变换为 `a × 价格 + b`，锚点系数为 `a₀、b₀`，则区间系数为 `a/a₀、(b−b₀)/a₀`。没有事件记录不证明没有分派。系数对应源快照，不代表历史可见值或实际到账。
+- [富途接口规范](https://open.futunn.com/zh-cn/openapi.yaml)的累计系列返回 1、5、6、7，依次对应 Q1、H1、9M、FY。期末按香港时间转换。利润和现金流为累计，资产负债表为期末。每张分表每个财务期间计一份。最新重列值没有可靠公告时间，不纳入沪深时点查询。未列研发不补零。
+- 查询完整原始项目用 `./alphalake export-financial-source workspace/alphalake.duckdb HK.00700 --period 2025-12-31`。输出该期末所有当前分表的原始报告对象、表种、原页 SHA-256 和从 1 开始的行号。归档损坏或找不到报告时失败。历史版本沿采集收据与 `meta.artifact` 查原页。
 
 ## 升级
 
-schema61 先停写并确认无 WAL，运行 `./alphalake upgrade-hk-tracking workspace/alphalake.duckdb workspace/derived/hk-tracking/candidate.duckdb`，目标须为新路径。脚本或服务显式传入绝对路径 `ALPHALAKE_WORKSPACE` 指向原工作区，避免从副本目录查找证据。在候选库同步，核对 100 只身份、实际日线/三表期间、原表行数和内容、重放、重开以及库体积，再协调切换程序和主库。写连接沿用压实库的 16,384 行分组，避免只增加元数据就重写宽表。
+schema61 或 62 先停写，确认无 WAL。在受限服务内使用新程序和未占用的候选路径。旧库已有港股时必须带上原始归档。程序逐页验证哈希、顺序、各项目和金额后才撤销旧表。
+
+```bash
+export ALPHALAKE_WORKSPACE="$PWD/workspace"
+candidate=workspace/derived/market-candidate.duckdb
+./alphalake upgrade-market-model workspace/alphalake.duckdb "$candidate"
+./alphalake import-coverage-watchlist "$candidate"
+```
+
+第二条命令按冻结指针校验并登记沪深正式池，需要原工作区的范围与分层文件。仅做港股追踪无需导入沪深名单。已有港股批次用上次完整截止日重放，其他日期会申请新采集。核对证券与分组、原表内容、分表及原件、公司行动和除权日前后系数、沪深导出、重开与体积，切换前保留可回滚的旧库和旧程序，协调切换程序与主库。重开验收后按工作区约定清理备份并记录路径、哈希和原因。写连接沿用 16,384 行分组。
