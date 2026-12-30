@@ -208,3 +208,27 @@ def stress(request: Request, pid: str, data: p.Shock):
 @router.post('/{pid}/decisions')
 def decision(request: Request, pid: str, data: p.Decision):
     return p.view(request.scope['portfolio_owner'], pid, data.day, data)
+
+
+@router.get('/{pid}/risk')
+def risk(request: Request, pid: str, day: str, window: int = 60, mode: str = 'issuer'):
+    from application.portfolio_analysis import risk as analyze
+
+    if window not in (60, 120, 250) or mode not in ('issuer', 'security'):
+        p.fail('请选择有效的观察区间和分组')
+    v = p.view(request.scope['portfolio_owner'], pid, day)
+    symbols = {r['symbol'] for r in v['lines'] if r['issuer']}
+    start = p.lookback(day, window * 2 + 40)
+    if (window * 2 + 41) * (len(symbols) + 2) > 120000:
+        p.fail('超出批量查询上限，请缩短区间')
+    return analyze(v, p.market(day, symbols, start, start), window, mode)
+
+
+@router.get('/{pid}/fundamentals')
+def fundamentals(request: Request, pid: str, day: str):
+    from application.portfolio_analysis import fundamentals as analyze
+
+    v = p.view(request.scope['portfolio_owner'], pid, day)
+    symbols = {r['symbol'] for r in v['lines'] if r['issuer']}
+    since = p.lookback(day, 365)
+    return analyze(v, p.market(day, symbols, since) if symbols else {})

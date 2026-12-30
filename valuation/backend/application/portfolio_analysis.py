@@ -1,0 +1,463 @@
+"""组合贡献按期初净值链接。交易按实际成交，转仓按当日收盘在账户间对消。"""
+
+from collections import defaultdict
+from datetime import date, timedelta
+from decimal import Decimal as D
+from math import sqrt
+from statistics import correlation, covariance, mean, stdev
+
+from application import ledger
+from application import portfolio as p
+
+
+def marks(row, books, ids):
+    positions = {}
+    for aid in ids:
+        for s, pos in books[aid]['positions'].items():
+            positions[aid, s] = D(row['prices'][s]['close']) * int(pos['shares'])
+        for ccy, amount in books[aid]['cash'].items():
+            positions[aid, 'cash:' + ccy] = D(amount)
+    return positions
+
+
+def ccy(s):
+    return s[5:] if s.startswith('cash:') else ledger.native(s)
+
+
+def parts(before, after, row, old, events, ids):
+    from application.portfolio_returns import rate
+
+    result = defaultdict(D)
+    for aid, s in sorted(before.keys() | after.keys()):
+        a, b = before.get((aid, s), D(0)), after.get((aid, s), D(0))
+        if (a or b) and ccy(s) == 'HKD' and not rate(row, 'HKD'):
+            return None
+        if a and ccy(s) == 'HKD':
+            result[aid, s, '汇兑'] += a * (rate(row, 'HKD') - rate(old, 'HKD'))
+        if not s.startswith('cash:') and a != b:
+            result[aid, s, '价差'] += (b - a) * rate(row, ccy(s))
+    for e in events:
+        aid, kind = e['account_id'], e['kind']
+        if aid not in ids:
+            continue
+        s = e.get('symbol') or 'cash:' + e['currency']
+        currency = e.get('currency') or ccy(s)
+        fx = rate(row, currency)
+        if not fx:
+            return None
+        fee = D(e['fee']) + D(e.get('tax', 0))
+        if fee:
+            result[aid, s, '税费'] -= fee * fx
+        if kind in ('buy', 'sell'):
+            result[aid, s, '价差'] += (D(e['cash_delta']) + fee) * fx
+        elif kind == 'transfer':
+            close = row['prices'].get(s, {}).get('close')
+            if not close:
+                return None
+            amount = D(close) * e['shares'] * fx
+            result[aid, s, '价差'] += amount
+            result[e['target_id'], s, '价差'] -= amount
+        elif kind == 'dividend':
+            result[aid, s, '分红'] += D(e['amount']) * fx
+        elif kind == 'fx':
+            other = rate(row, 'HKD' if currency == 'CNY' else 'CNY')
+            if not other:
+                return None
+            result[aid, s, '换汇'] += D(e['received']) * other - D(e['amount']) * fx
+    return result
+
+
+def attribute(history, daily, prices, names, profit, twr):
+    if len(daily) != len(history) - 1 or profit is None or twr is None or any(x is None for x in daily):
+        return None
+    quotes = p.quotes(dict(prices=prices))
+    totals = defaultdict(lambda: [D(0), D(0)])
+    curve = []
+    cumulative = defaultdict(D)
+    for row, (breakdown, factor) in zip(history[1:], daily):
+        for key, money in breakdown.items():
+            if not money:
+                continue
+            points = money * factor
+            totals[key][0] += money
+            totals[key][1] += points
+            cumulative[key[2]] += points
+        curve.append(dict(day=row['day'], **{k: float(v) for k, v in cumulative.items()}))
+    if (
+        p.money(sum((a for a, _ in totals.values()), D(0))) != profit
+        or p.money(sum(cumulative.values(), D(0))) != twr
+    ):
+        return None
+    rows = []
+    for (aid, s, k), (amount, points) in totals.items():
+        q = quotes.get(s) or {}
+        cash = s.startswith('cash:')
+        code = s if cash else p.ticker(s)
+        issuer = 'company:' + str(q['company_id']) if q.get('company_id') else code
+        market = '现金' if cash else '港股' if s.startswith('HK.') else 'A股'
+        rows.append(
+            dict(
+                account=names[aid],
+                ticker=code,
+                name=q.get('name') or code,
+                market=market,
+                issuer=issuer,
+                kind=k,
+                amount=float(amount),
+                points=float(points),
+            )
+        )
+    return dict(rows=rows, curve=curve)
+
+
+def stages(points):
+    last = date.fromisoformat(points[-1]['day'])
+    dates = {
+        '当日': last - timedelta(days=1),
+        '本周': last - timedelta(days=last.weekday() + 1),
+        '本月': last.replace(day=1) - timedelta(days=1),
+        '今年': last.replace(month=1, day=1) - timedelta(days=1),
+    }
+    for n in (1, 3, 6, 12):
+        y, m = divmod(last.year * 12 + last.month - 1 - n, 12)
+        if y > 0:
+            d = date(y, m + 1, 1) + timedelta(days=last.day - 1)
+            dates[f'近{n}月'] = d if d.month == m + 1 else d.replace(day=1) - timedelta(days=1)
+    byday = {r['day']: r for r in points}
+    end = points[-1]['nav']
+    return [
+        dict(
+            label=k,
+            start=d.isoformat(),
+            value=p.money((D(end) / D(start) - 1) * 100) if end and start and D(start) else None,
+        )
+        for k, d in dates.items()
+        for start in [byday.get(d.isoformat(), {}).get('nav')]
+    ]
+
+
+def statistics(points, rf, blend):
+    if not points or points[0]['day'] < '0002-01-01':
+        return None
+    peak = last_close = 1.
+    peak_day = points[0]['day']
+    low = duration = 0
+    monthly = defaultdict(float)
+    returns = []
+    for i, r in enumerate(points):
+        if r['nav'] is None:
+            return None
+        nav = float(r['nav'])
+        if nav >= peak:
+            peak, peak_day = nav, r['day']
+        r['drawdown'] = 100 * (nav / peak - 1)
+        low = min(low, r['drawdown'])
+        duration = max(duration, (date.fromisoformat(r['day']) - date.fromisoformat(peak_day)).days)
+        if blend and all(r[k] is not None or not w for k, w in zip(('sh000300', 'hkHSI'), blend)):
+            r['blend'] = sum(float(r[k] or 0) * w / 10000 for k, w in zip(('sh000300', 'hkHSI'), blend))
+        if i:
+            prev = float(points[i - 1]['nav'])
+            if not prev:
+                return None
+            month = r['day'][:7]
+            monthly[month] = (1 + monthly[month]) * nav / prev - 1
+            if r['session']:
+                returns.append(nav / last_close - 1)
+                last_close = nav
+    vol = stdev(returns) * sqrt(252) if len(returns) >= 60 else None
+    return dict(
+        stages=stages(points),
+        drawdown=low,
+        duration=duration,
+        current=points[-1]['drawdown'],
+        monthly={k: 100 * v for k, v in monthly.items()},
+        sessions=len(returns),
+        volatility=None if vol is None else 100 * vol,
+        downside=100 * sqrt(252 * mean(min(0, x) ** 2 for x in returns)) if vol is not None else None,
+        sharpe=(mean(returns) * 252 - rf / 10000) / vol
+        if vol and len(returns) >= 120 and rf is not None
+        else None,
+    )
+
+
+def risk(view, body, window, mode):
+    """固定当前权重的历史情景。只取各地同步开市区间，跳过公司行动及缺价。"""
+    if not view['total'] or not D(view['total']):
+        p.fail('完整计价且有资产后才可分析风险')
+    cash = {'cash:HKD', 'cash:CNY'}
+    groups = defaultdict(list)
+    instruments = {}
+    for r in view['lines']:
+        s = r['symbol'] if r['issuer'] else r['ticker']
+        if D(r['quantity']):
+            key = r['issuer'] if mode == 'issuer' and r['issuer'] else r['ticker']
+            groups[key].append(r)
+            instruments[s] = r.get('instrument_id')
+    if not instruments.keys() - cash:
+        p.fail('没有证券持仓')
+    if len(groups) > 100:
+        p.fail('相关矩阵最多展示 100 组持仓')
+    actions = {
+        x['action_date']
+        for x in body.get('actions') or []
+        if x['symbol'] in instruments and (p.check_shares(x) or x['action_type'] == 'distribution')
+    }
+    amounts = {s: sum(D(r['value']) for r in rows) for s, rows in groups.items()}
+    keys = sorted(groups, key=amounts.get, reverse=True)
+    weights = [float(amounts[k] / sum(amounts.values())) for k in keys]
+    observations = []
+    previous = None
+    for row in body['history'] or []:
+        prices = row['prices']
+
+        def mark(s, row=row, prices=prices):
+            fx = 1 if ccy(s) == 'CNY' else row['fx']
+            if s in cash:
+                return fx
+            q = prices.get(s)
+            if q and q['instrument_id'] == instruments[s] and q.get('tradeday') and q['close'] and fx:
+                return D(q['close']) * D(fx)
+
+        if not any(q.get('tradeday') for q in prices.values()):
+            if row['day'] in actions:
+                previous = None
+            continue
+        marks = {s: mark(s) for s in instruments}
+        if not all(marks.values()):
+            previous = None
+            continue
+        if previous and row['day'] not in actions:
+            changes = {s: D(v) / D(previous[s]) - 1 for s, v in marks.items()}
+            returns = [
+                float(sum(D(r['value']) * changes[r.get('symbol') or r['ticker']] for r in groups[k]) / amounts[k])
+                for k in keys
+            ]
+            observations.append((row['day'], returns))
+        previous = marks
+    observations = observations[-window:]
+    n = len(observations)
+    out = dict(
+        count=n,
+        window=window,
+        start=observations[0][0] if n else None,
+        end=observations[-1][0] if n else None,
+        effective=1 / sum(w * w for w in weights),
+        rows=[],
+        pairs=[],
+    )
+    if n < 30:
+        return out
+    returns = list(zip(*(r for _, r in observations)))
+    portfolio = [sum(x * w for x, w in zip(r, weights)) for _, r in observations]
+    pressure = [i for i in sorted(range(n), key=portfolio.__getitem__) if portfolio[i] < 0][: n // 5]
+    calm = sorted(set(range(n)) - set(pressure))
+    variance = stdev(portfolio) ** 2
+    loss = sum(portfolio[i] for i in pressure)
+    for j, k in enumerate(keys):
+        series = returns[j]
+        w = weights[j]
+        out['rows'].append(
+            dict(
+                key=k,
+                name=groups[k][0]['name'],
+                weight=100 * w,
+                vol=100 * stdev(series) * sqrt(252) if n >= 60 else None,
+                risk=100 * w * covariance(series, portfolio) / variance if variance else None,
+                stress=100 * w * sum(series[i] for i in pressure) / loss if len(pressure) >= 5 else None,
+            )
+        )
+
+    def corr(x, y, idx):
+        a = [x[i] for i in idx]
+        b = [y[i] for i in idx]
+        return correlation(a, b) if len(a) >= 5 and max(a) > min(a) and max(b) > min(b) else None
+
+    out.update(
+        pressure=len(pressure),
+        vol=100 * sqrt(252 * variance) if n >= 60 else None,
+        loss=100 * loss / len(pressure) if len(pressure) >= 5 else None,
+    )
+    for label, idx in [('full', range(n)), ('stress', pressure), ('calm', calm)]:
+        matrix = [[corr(x, y, idx) for y in returns] for x in returns]
+        out[label] = matrix
+    out['pairs'] = sorted(
+        [(out['full'][i][j], i, j) for i in range(len(keys)) for j in range(i) if out['full'][i][j] is not None],
+        reverse=True,
+    )[:5]
+    return out
+
+
+def daily_result(db, owner, pid, day, prior, body):
+    from fastapi import HTTPException
+
+    from application.portfolio_returns import Period, external, net_assets, period_data
+
+    history = body.get('history') or []
+    if len(history) != 2 or not prior:
+        return None
+    try:
+        ids, books, changes = period_data(db, owner, pid, Period(start=history[0]['day'], day=day))
+    except HTTPException:
+        return None
+    old, row = history
+    events = changes.get(day, [])
+    start, _ = net_assets(old, books, ids, {})
+    if start is None:
+        return None
+    opening = marks(old, books, ids)
+    for e in events:
+        ledger.apply(db, owner, books, e)
+    end, _ = net_assets(row, books, ids, {})
+    inc, out = external(row, events, ids)
+    if end is None or inc is None or not start + inc:
+        return None
+    pieces = parts(opening, marks(row, books, ids), row, old, events, ids)
+    profit = end - start - inc + out
+    contributions = defaultdict(D)
+    if pieces is not None and sum(pieces.values(), D(0)) == profit:
+        for (_, s, _), x in pieces.items():
+            contributions[s if s.startswith('cash:') else p.ticker(s)] += x
+    return dict(
+        profit=p.money(profit),
+        change=p.weight(profit, start + inc),
+        contribution={k: p.weight(x, start + inc) for k, x in contributions.items()},
+    )
+
+
+def ratio(num, den, scale=100):
+    return float(num / den * scale) if num is not None and den and den > 0 else None
+
+
+def capital_data(day):
+    import sqlite3
+    from contextlib import closing
+
+    path = p.get_db_path()
+    if not path.is_file():
+        return {}
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+            return {
+                code: (period, D(str(profit)), D(str(capital)), D(str(debt)) if debt is not None else None)
+                for code, period, profit, capital, debt in db.execute(
+                    """
+                SELECT c.ticker, c.period_date_quarterly, t.ebit*(1-c.effective_tax_rate),
+                q.bv_equity+q.bv_debt+q.minority_interests-q.cash_and_marketable_securities,
+                t.bv_debt-t.cash_and_marketable_securities
+                FROM companies c JOIN financials_ttm t USING(ticker)
+                JOIN financials_quarterly q USING(ticker)
+                WHERE q.fq_offset=4 AND c.data_as_of<=? AND c.filing_currency='CNY'
+                AND c.effective_tax_rate BETWEEN 0 AND 1""",
+                    (day,),
+                )
+                if profit is not None and capital and capital > 0
+            }
+    except sqlite3.Error:
+        return {}
+
+
+def fundamentals(v, body):
+    from data_sources.stock import pages
+
+    day = v['pricing_date']
+    capital = capital_data(day)
+    lines = {r['ticker']: r for r in v['lines'] if r['issuer'] and not r['issue']}
+    records = {}
+    warning = None
+    try:
+        with pages.snapshot() as (db, _):
+            for code, line in lines.items():
+                if line.get('instrument_type') != 'equity' or not pages.TICKER.fullmatch(code):
+                    continue
+                data = db.execute(
+                    """SELECT f.report_period,f.total_shares,f.net_income_parent_ttm,
+                    f.equity_parent,f.revenue_ttm,f.operating_profit_ttm,f.operating_cash_flow_ttm,
+                    f.capital_expenditure_cash_ttm FROM stock_financials f JOIN stock_company c USING(ticker)
+                    WHERE f.ticker=? AND c.instrument_id=? AND c.financial=0 AND f.report_period<=?
+                    AND datetime(CASE WHEN substr(f.available_at,-3)='+00' THEN f.available_at||':00' ELSE f.available_at END,'+8 hours') < datetime(?,'+1 day')
+                    ORDER BY f.report_period DESC LIMIT 6""",
+                    (code, line['instrument_id'], day, day),
+                )
+                records[code] = {end: tuple(D(x) if x is not None else None for x in r) for end, *r in data}
+    except pages.StockError as e:
+        warning = str(e)
+    totals = defaultdict(lambda: [D(0), D(0), D(0)])
+    rows = []
+
+    def field(k, n, d, scale=100):
+        if n is not None and d is not None:
+            a = totals[k]
+            a[0] += n * portion
+            a[1] += d * portion
+            a[2] += amount
+        return ratio(n, d, scale)
+
+    for g in v['securities']:
+        code = g['key']
+        line = lines.get(code)
+        if g['fund']:
+            continue
+        if not line or g['issue']:
+            rows.append(dict(code=code, name=g['name'], weight=g['weight'], price=None, date=None))
+            continue
+        price = D(line['close'])
+        qty = sum(D(x['quantity']) for x in v['lines'] if x['ticker'] == code)
+        amount = qty * price * D(line['fx_cny'])
+        portion = amount / price
+        events = [
+            x
+            for x in body.get('actions') or []
+            if x['symbol'] == line['symbol'] and x['action_type'] == 'distribution'
+        ]
+        result = dict(code=code, name=g['name'], weight=g['weight'], price=float(price), date=line['price_date'])
+        rows.append(result)
+        if events and all(
+            not p.check_shares(e) and e.get('distribution_currency') == line['currency'] for e in events
+        ):
+            div = (
+                sum(
+                    D(e.get('cash_dividend_per_10') or 0) + D(e.get('special_dividend_per_10') or 0)
+                    for e in events
+                )
+                / 10
+            )
+            result['dividend'] = field('dividend', div, price)
+        history = records.get(code)
+        if not history:
+            continue
+        end = next(iter(history))
+        shares, income, equity, sales, op, ocf, capex = history[end]
+        if not shares or shares < 0:
+            continue
+        portion = qty / shares
+        size = shares * price
+        prior = history.get(str(int(end[:4]) - 1) + end[4:])
+        result.update(
+            period=end,
+            pe=field('pe', size, income, 1),
+            pb=field('pb', size, equity, 1),
+            margin=field('margin', op, sales),
+            fcf=field('fcf', ocf - capex if None not in (ocf, capex) else None, size),
+        )
+        if prior:
+            _, _, eq, s0, o0, c0, k0 = prior
+            for k, x, y in [('growth', sales, s0), ('profit', op, o0), ('cash', ocf, c0), ('capex', capex, k0)]:
+                result[k] = field(k, x - y if None not in (x, y) else None, y)
+            if eq and equity and min(eq, equity) > 0:
+                result['roe'] = field('roe', income, (eq + equity) / 2)
+            if None not in (op, sales, s0, o0) and min(sales, s0) > 0:
+                result['prior_margin'] = ratio(o0, s0)
+                field('matched_margin', op, sales)
+                field('prior_margin', o0, s0)
+        if code in capital and capital[code][0] == end:
+            _, nopat, base, debt = capital[code]
+            result['roic'] = field('roic', nopat, base)
+            result['netDebt'] = field('netDebt', debt, size / D(10**6))
+    summary = {
+        k: dict(
+            value=ratio(n, d, 1 if k in ('pe', 'pb') else 100),
+            coverage=ratio(w, D(v['stock_total'])) if v['stock_total'] else None,
+        )
+        for k, (n, d, w) in totals.items()
+    }
+    return dict(rows=rows, summary=summary, warning=warning)

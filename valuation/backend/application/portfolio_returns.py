@@ -7,10 +7,14 @@ from math import exp, expm1, fsum
 from pydantic import Field
 
 from application import ledger as l, portfolio as p
+from application import portfolio_analysis as analysis
 from application.store import connect
 
 
 class Period(p.Day):
+    rf_bp: int | None = Field(default=None, ge=-10000, le=100000)
+    cn_bp: int | None = Field(default=None, ge=0, le=10000)
+    hk_bp: int | None = Field(default=None, ge=0, le=10000)
     start: str = Field(pattern=r'^\d{4}-\d\d-\d\d$')
 
 
@@ -124,7 +128,12 @@ def period_data(db, owner, pid, req):
     return ids, books, changes
 
 
-def performance(owner, pid, req):
+def performance(owner, pid, req, *, save=True):
+    blend = None
+    if req.cn_bp is not None or req.hk_bp is not None:
+        if req.cn_bp is None or req.hk_bp is None or req.cn_bp + req.hk_bp > 10000:
+            p.fail('混合基准需同时填写两地比例，合计不得超过100%')
+        blend = (req.cn_bp, req.hk_bp)
     req.validate_day()
     p.Day(day=req.start).validate_day()
     count = (date.fromisoformat(req.day) - date.fromisoformat(req.start)).days + 1
@@ -134,17 +143,23 @@ def performance(owner, pid, req):
         ids, books, changes = period_data(db, owner, pid, req)
         frozen = p.digest([sorted(ids), books, changes])
     symbols = {s for key in ids for s in books[key]['positions']}
-    symbols.update(e['symbol'] for group in changes.values() for e in group if e.get('symbol')
-                   and (e['account_id'] in ids or e.get('target_id') in ids))
+    symbols.update(
+        e['symbol']
+        for group in changes.values()
+        for e in group
+        if e.get('symbol') and (e['account_id'] in ids or e.get('target_id') in ids)
+    )
     if count * (len(symbols) + 2) > 120000:
         p.fail('本次计价超过 12 万个证券日，请缩短区间')
     since = min([req.start, *[pos['verified_day'] for k in ids for pos in books[k]['positions'].values()]])
     body = p.market(req.day, symbols, since, history=req.start)
     history = body.get('history') or []
-    if len(history) != count or any(date.fromisoformat(row['day']).toordinal() !=
-            date.fromisoformat(req.start).toordinal() + i for i, row in enumerate(history)):
+    if len(history) != count or any(
+        date.fromisoformat(row['day']).toordinal() != date.fromisoformat(req.start).toordinal() + i
+        for i, row in enumerate(history)
+    ):
         p.fail('缺少完整的区间行情日历', 503)
-    with connect(write=True) as db, localcontext() as ctx:
+    with connect(write=save) as db, localcontext() as ctx:
         ctx.prec = 60
         current, state, updated = period_data(db, owner, pid, req)
         if p.digest([sorted(current), state, updated]) != frozen:
@@ -153,6 +168,9 @@ def performance(owner, pid, req):
         pending = iter(e for e in body.get('actions') or [] if p.check_shares(e))
         action = next(pending, None)
         flows, base, points = defaultdict(D), {}, []
+        names = {a['id']: a['alias'] for a in p.members(db, owner, pid, req.day)}
+        daily = []
+        traded = D(0)
         nav = D(1)
         previous = first = net = D(0)
         for i, row in enumerate(history):
@@ -176,6 +194,19 @@ def performance(owner, pid, req):
                 flows[day] += out - inc
                 if net is not None:
                     net += inc - out
+            if i and nav is not None and value is not None and inc is not None:
+                closing = analysis.marks(row, books, ids)
+                pieces = analysis.parts(opening, closing, row, history[i - 1], events, ids)
+                if pieces is not None and sum(pieces.values(), D(0)) == value - previous - inc + out:
+                    daily.append((pieces, nav * 100 / (previous + inc) if previous + inc else D(0)))
+                else:
+                    daily.append(None)
+                for e in events:
+                    if e['account_id'] in ids and e['kind'] in ('buy', 'sell') and traded is not None:
+                        fx = rate(row, l.native(e['symbol']))
+                        traded = traded + abs(D(e['cash_delta']) + D(e['fee'])) * fx if fx else None
+            elif not i and value is not None:
+                closing = analysis.marks(row, books, ids)
             if value is None or inc is None:
                 nav = None
             elif i and nav is not None:
@@ -184,12 +215,21 @@ def performance(owner, pid, req):
                 elif value + out:
                     nav = None
                     issues.add('期初无可投资本金')
+            if nav is not None:
+                opening = closing
             previous = value
-            point = dict(day=day, total=p.money(value), incoming=p.money(inc), outgoing=p.money(out),
-                         nav=str(nav.quantize(D('.00000001'))) if nav is not None else None,
-                         twr=p.money((nav - 1) * 100) if nav is not None else None, issues=sorted(issues),
-                         fx_date=row.get('fixing_date'))
-            for s, ccy in [('sh000300','CNY'), ('hkHSI','HKD')]:
+            point = dict(
+                day=day,
+                total=p.money(value),
+                incoming=p.money(inc),
+                outgoing=p.money(out),
+                nav=str(nav.quantize(D('.00000001'))) if nav is not None else None,
+                twr=p.money((nav - 1) * 100) if nav is not None else None,
+                issues=sorted(issues),
+                session=any(q.get('tradeday') for q in row['prices'].values()),
+                fx_date=row.get('fixing_date'),
+            )
+            for s, ccy in [('sh000300', 'CNY'), ('hkHSI', 'HKD')]:
                 close = row['prices'].get(s, {}).get('close')
                 fx = rate(row, ccy)
                 price = D(close) * fx if close and fx else None
@@ -201,11 +241,42 @@ def performance(owner, pid, req):
         if valid:
             flows[req.day] += value
         # NAV is relative to the requested starting close. Never serve old marks as new prices.
-        signature = p.digest([frozen,history,body.get('actions')])
-        stamp = p.now()
-        db.execute('DELETE FROM portfolio_daily WHERE owner_id=? AND portfolio_id=?',(owner,pid))
-        db.executemany('INSERT INTO portfolio_daily VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-            [(owner,pid,req.start,r['day'],p.cents(r['total']),r['nav'],r['twr'],p.cents(r['incoming']),
-              p.cents(r['outgoing']),signature,stamp) for r in points])
-        return dict(points=points, net=p.money(net), profit=p.money(value-first-net) if valid else None,
-                    xirr=xirr(flows) if valid else None, twr=points[-1]['twr'], currency='CNY')
+        if save:
+            signature = p.digest([frozen, history, body.get('actions')])
+            stamp = p.now()
+            db.execute('DELETE FROM portfolio_daily WHERE owner_id=? AND portfolio_id=?', (owner, pid))
+            db.executemany(
+                'INSERT INTO portfolio_daily VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                [
+                    (
+                        owner,
+                        pid,
+                        req.start,
+                        r['day'],
+                        p.cents(r['total']),
+                        r['nav'],
+                        r['twr'],
+                        p.cents(r['incoming']),
+                        p.cents(r['outgoing']),
+                        signature,
+                        stamp,
+                    )
+                    for r in points
+                ],
+            )
+        profit = p.money(value - first - net) if valid else None
+        attr = analysis.attribute(history, daily, body.get('prices') or [], names, profit, points[-1]['twr'])
+        stats = analysis.statistics(points, req.rf_bp, blend)
+        if stats:
+            avg = sum(D(r['total']) for r in points) / count
+            stats['turnover'] = p.money(50 * traded / avg) if avg and traded is not None else None
+        return dict(
+            points=points,
+            net=p.money(net),
+            profit=profit,
+            attribution=attr,
+            stats=stats,
+            xirr=xirr(flows) if valid else None,
+            twr=points[-1]['twr'],
+            currency='CNY',
+        )

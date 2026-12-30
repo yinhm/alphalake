@@ -541,6 +541,8 @@ def test_performance_flows_benchmarks_and_partial(demo, monkeypatch):
     last = result['points'][-1]
     assert last['total']=='1271.00' and last['incoming']=='180.00' and last['outgoing']=='9.00'
     assert result['profit']=='100.00' and result['twr']=='8.47'
+    assert sum(x['amount'] for x in result['attribution']['rows'])==100
+    assert len(result['attribution']['rows'])==1
     assert last['sh000300']=='1.00' and last['hkHSI']=='12.50'
     body['actions'] = [dict(action_date=NEXT,action_type='scale',symbol=s)]
     assert perf.performance(OWNER,pid,period)['twr'] is None
@@ -916,27 +918,216 @@ def test_top_five_includes_standalone_stocks_and_skips_larger_fund(demo, monkeyp
 
 
 def test_decision_targets_and_history(demo):
-    pid,r=demo
-    confirm(pid,r)
-    def record(day=DAY,**kwargs):
-        return p.view(OWNER,pid,day,p.Decision(day=day,digest=value(pid,day)['digest'],
-            subject='company:13',reason='两地合并',**kwargs))
-    record(action='设置目标',target_bp=2500)
-    assert value(pid)['targets']=={'company:13':2500} and not value(pid)['limits']
-    with pytest.raises(HTTPException,match='成交'):
-        record(action='持有',entries=[123])
-    record(NEXT,action='撤销目标')
-    assert not value(pid,NEXT)['targets']
-    assert value(pid)['decisions'][0]['weight']=='47.34'
-    assert len(value(pid)['decisions'])==1
+    pid, r = demo
+    confirm(pid, r)
+
+    def record(day=DAY, **kwargs):
+        return p.view(
+            OWNER,
+            pid,
+            day,
+            p.Decision(
+                day=day, digest=value(pid, day)['digest'], subject='company:13', reason='两地合并', **kwargs
+            ),
+        )
+
+    record(action='设置目标', target_bp=2500)
+    assert value(pid)['targets'] == {'company:13': 2500} and not value(pid)['limits']
+    with pytest.raises(HTTPException, match='成交'):
+        record(action='持有', entries=[123])
+    record(NEXT, action='撤销目标')
+    assert not value(pid, NEXT)['targets']
+    assert value(pid)['decisions'][0]['weight'] == '47.34'
+    assert len(value(pid)['decisions']) == 1
 
 
-def test_v8_upgrade(local,demo):
-    pid,r=demo
-    confirm(pid,r)
-    before=value(pid)
+def test_v8_upgrade(local, demo):
+    pid, r = demo
+    confirm(pid, r)
+    before = value(pid)
     with store.connect(write=True) as db:
         db.executescript('DROP TABLE decision_entry; DROP TABLE portfolio_decision; PRAGMA user_version=8;')
     portfolio_setup.setup()
     portfolio_setup.setup()
-    assert value(pid)==before
+    assert value(pid) == before
+
+
+def test_contributions_cash_fx_sale_fees_and_linking(demo, monkeypatch):
+    pid, batch = demo
+    a, b = [r.id for r in batch.accounts]
+    s = 'HK.00941'
+    end = '2026-12-30'
+    post(
+        pid,
+        entry(a, 'opening', 'open'),
+        entry(b, 'opening', 'begin'),
+        entry(a, 'deposit', 'money', currency='HKD', amount='1000'),
+        entry(a, 'buy', 'buy', NEXT, symbol=s, shares=10, price='80', fee='2'),
+        entry(a, 'dividend', 'div', NEXT, symbol=s, currency='HKD', amount='20', tax='3'),
+        entry(a, 'sell', 'sell', end, symbol=s, shares=10, price='91', fee='1'),
+    )
+    hist = [
+        dict(
+            day=d,
+            fx=fx,
+            prices={
+                s: dict(close=q, instrument_id=3, tradeday=True),
+                'sh000300': dict(close=100),
+                'hkHSI': dict(close=100),
+            },
+        )
+        for d, fx, q in [(DAY, '0.8', 80), (NEXT, '0.9', 90), (end, '0.9', 92)]
+    ]
+    monkeypatch.setattr(p, 'market', lambda *a, **kw: dict(history=hist, actions=[]))
+    result = perf.performance(OWNER, pid, perf.Period(start=DAY, day=end, cn_bp=5000, hk_bp=4000), save=False)
+    assert result['profit'] == '211.60'
+    assert result['points'][-1]['blend'] == 5
+    assert result['stats']['volatility'] is None and result['stats']['sharpe'] is None
+    rows = result['attribution']['rows']
+    assert {r['kind']: r['amount'] for r in rows} == {'汇兑': 100, '价差': 99, '税费': -5.4, '分红': 18}
+    assert sum(r['points'] for r in rows) == pytest.approx(26.45)
+    with store.connect() as db:
+        assert not db.execute('select * from portfolio_daily').fetchone()
+
+
+def test_risk_drops_closed_days_and_distributions(demo):
+    from application.portfolio_analysis import risk
+    from datetime import date, timedelta
+
+    pid, batch = demo
+    confirm(pid, batch)
+    v = value(pid)
+    history = [
+        dict(
+            day=str(date(2026, 1, 1) + timedelta(days=i)),
+            fx='0.9',
+            prices={
+                x['symbol']: dict(
+                    close=100 + (i % 5),
+                    tradeday=i != 3 or x['symbol'] != 'sh600941',
+                    instrument_id=x['instrument_id'],
+                )
+                for x in v['lines']
+                if x['issuer']
+            },
+        )
+        for i in range(41)
+    ]
+    data = risk(
+        v,
+        dict(
+            history=history,
+            actions=[dict(symbol='sh600941', action_type='distribution', action_date='2026-01-10')],
+        ),
+        60,
+        'issuer',
+    )
+    assert data['count'] == 37
+    for k in ('weight', 'risk', 'stress'):
+        assert sum(r[k] for r in data['rows']) == pytest.approx(100)
+    assert len(data['rows']) == 5
+    assert all(x is None for x in data['full'][-1])
+
+
+def test_stage_drawdown_months_and_short_history():
+    from application.portfolio_analysis import statistics
+
+    points = [
+        dict(day=d, nav=n, session=True)
+        for d, n in [('2026-11-30', '1'), ('2026-12-01', '0.8'), ('2026-12-02', '0.9')]
+    ]
+    stats = statistics(points, None, None)
+    assert stats['drawdown'] == pytest.approx(-20)
+    assert stats['current'] == pytest.approx(-10)
+    assert stats['duration'] == 2
+    assert stats['monthly']['2026-12'] == pytest.approx(-10)
+    assert [r['value'] for r in stats['stages'][:4]] == ['12.50', None, '-10.00', None]
+
+
+def test_fundamentals_period_and_basis(demo, monkeypatch):
+    from contextlib import contextmanager
+    from application import portfolio_analysis as analysis
+    from data_sources.stock import pages
+
+    @contextmanager
+    def sample():
+        db = sqlite3.connect(':memory:')
+        db.executescript("""
+          CREATE TABLE stock_company(ticker,instrument_id,financial);
+          INSERT INTO stock_company VALUES('SZSE:300866',2,0);
+          CREATE TABLE stock_financials(ticker,report_period,available_at,total_shares,net_income_parent_ttm,
+            equity_parent,revenue_ttm,operating_profit_ttm,operating_cash_flow_ttm,capital_expenditure_cash_ttm);
+          INSERT INTO stock_financials VALUES
+            ('SZSE:300866','2026-09-30','2026-12-28 16:00:00+00',10,300,800,60,20,50,5),
+            ('SZSE:300866','2026-06-30','2026-08-30 16:00:00+00',10,50,500,120,20,40,5),
+            ('SZSE:300866','2025-06-30','2025-08-30 16:00:00+00',10,40,300,100,10,30,6);
+        """)
+        yield db, {}
+        db.close()
+
+    monkeypatch.setattr(pages, 'snapshot', sample)
+    pid, batch = demo
+    confirm(pid, batch)
+    v = value(pid)
+    for line in v['lines']:
+        line['instrument_type'] = 'equity'
+    result = analysis.fundamentals(v, {})
+    assert result['summary']['pe']['value'] == 25
+    assert result['summary']['growth']['value'] == 20
+    assert result['summary']['roe']['value'] == 12.5
+    assert result['summary']['pe']['coverage'] < 100
+    assert not any('pe' in x for x in result['rows'] if x['code'].startswith('HKEX:'))
+
+
+def test_daily_profit_excludes_deposit_and_opening(demo):
+    pid, batch = demo
+    confirm(pid, batch)
+    assert value(pid)['daily'] is None
+    a = batch.accounts[0].id
+    post(pid, entry(a, 'deposit', 'in', NEXT, amount='400', currency='CNY'))
+    assert value(pid, NEXT)['daily']['profit'] == '0.00'
+
+
+def test_trade_decision_exit_and_private_review(demo):
+    from tools.portfolio_review import review
+
+    pid, batch = demo
+    a, b = [r.id for r in batch.accounts]
+    post(
+        pid,
+        entry(a, 'opening', 'start'),
+        entry(b, 'opening', 'start'),
+        entry(a, 'deposit', 'money', currency='CNY', amount='1000'),
+        entry(a, 'buy', 'buy', symbol='sz300866', shares=1, price='99'),
+        entry(a, 'sell', 'sell', NEXT, symbol='sz300866', shares=1, price='100'),
+    )
+    with store.connect() as db:
+        ids = [r['id'] for r in l.entries(db, OWNER, pid) if r['kind'] in ('buy', 'sell')]
+    v = value(pid, NEXT)
+    assert v['exited'][0]['symbol'] == 'sz300866'
+    p.view(
+        OWNER,
+        pid,
+        NEXT,
+        p.Decision(
+            day=NEXT, digest=v['digest'], subject='SZSE:300866', action='清仓', entries=ids, reason='论点被推翻'
+        ),
+    )
+    result = review(pid, NEXT, DAY)
+    assert result['performance']['profit'] == '-25.00'
+    assert len(result['decisions'][0]['entries']) == 2
+    assert 'risk_gap' in result
+
+
+def test_session_stats_threshold_and_nonzero_variance():
+    from application.portfolio_analysis import statistics
+    from datetime import date, timedelta
+
+    rows = [
+        dict(day=str(date(2024, 1, 1) + timedelta(days=i)), session=True, nav=str(1 + i % 3 / 100))
+        for i in range(121)
+    ]
+    assert statistics(rows[:60], 100, None)['volatility'] is None
+    assert statistics(rows[:61], 100, None)['volatility'] > 0
+    assert statistics(rows[:120], 100, None)['sharpe'] is None
+    assert statistics(rows, 100, None)['sharpe'] is not None
