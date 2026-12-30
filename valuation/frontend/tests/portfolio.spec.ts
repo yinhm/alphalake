@@ -1,11 +1,9 @@
 import { test, expect } from '@playwright/test';
 
-test('首次解锁后刷新恢复组合，锁定撤销会话，缺价版本不泄露历史金额', async ({page}) => {
+test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不串用旧金额', async ({page}) => {
   const secret = 'browser-test-only';
   const catalog = {portfolios:[{id:'p',name:'私有样本'}],today:'2026-12-29'};
-  const account = {id:'a',alias:'账户一',region:'hongkong',date:'2026-12-28',revision:1};
-  const history = [1,2].map(version => ({version,pricing_date:'2026-12-'+(27+version),
-    mode:version===1?'confirmed':'estimate',total:version===1?'31005.85':null}));
+  const account = {id:'a',alias:'账户一',region:'hongkong',source:'confirmed',date:'2026-12-28',revision:1};
   const requests:string[]=[];
   let unlocked=false;
   const context=page.context();
@@ -30,15 +28,16 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，缺价版本不�
       return route.fulfill({json:{ok:true}});
     }
     if(!path) return route.fulfill({json:catalog});
-    if(path==='/p') return route.fulfill({json:{accounts:[{...account,snapshot:{as_of:account.date,revision:1}}],history}});
-    const version=Number(path.split('/').pop());
-    const missing=version===2;
+    const day=new URL(request.url()).searchParams.get('day')
+    expect(path).toBe('/p/view')
+    expect(request.method()).toBe('GET')
+    const missing=day==='2026-12-29'
     const row={key:'HKEX:00941',name:'持仓样本',amount:missing?null:'31005.85',weight:missing?null:'100.00',
       codes:['HKEX:00941'],issue:missing?'开市缺价':null};
     const mainland={...row,key:'SHSE:600941',codes:['SHSE:600941'],amount:'10000.00',weight:'32.25'};
     const securities=missing?[row]:[mainland,{...row,amount:'21005.85',weight:'67.75'}];
     const issuers=missing?[row]:[{...row,codes:[row.key,mainland.key]}];
-    return route.fulfill({json:{...history[version-1],accounts:[account],known:null,lines:[],issuers,
+    return route.fulfill({json:{pricing_date:day,total:missing?null:'31005.85',accounts:[{...account,source:missing?'carried':'confirmed'}],known:null,lines:[],issuers,
       securities,cash:[],markets:[],issues:missing?1:0,missing:[],fx:{},events:[],research:{},limits:[],benchmarks:[]}});
   });
   await page.setViewportSize({width:390,height:850});
@@ -52,16 +51,17 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，缺价版本不�
   await page.reload();
   await expect(page.getByText('已定价部分 · CNY')).toBeVisible();
   expect(requests.filter(path=>path==='/session')).toHaveLength(1);
+  expect(requests).not.toContain('/p');
   await expect(page.getByText('开市缺价')).toBeVisible();
   await expect(page.locator('.pf')).not.toContainText('31,005.85');
-  const pricing=page.getByRole('button',{name:'计价',exact:true});
-  await expect(page.getByLabel('业务日期')).toBeHidden();
-  await pricing.click();
-  await expect(page.getByLabel('业务日期')).toBeVisible();
-  await pricing.click();
-  await page.getByLabel('已保存版本').selectOption('1');
-  await expect(page.locator('.pf-summary')).toContainText('31,005.85');
-  await expect(page.getByText(/当前展示已保存的历史结果/)).toBeVisible();
+  await expect(page.getByLabel('业务日期')).toBeVisible()
+  await expect(page.getByLabel('已保存版本')).toHaveCount(0)
+  await expect(page.getByText('计价并保存')).toHaveCount(0)
+  await page.getByRole('button',{name:'前一天'}).click()
+  await expect(page.getByLabel('业务日期')).toHaveValue('2026-12-28')
+  await expect(page.locator('.pf-summary')).toContainText('31,005.85')
+  await expect(page.locator('.pf-table summary')).toHaveCount(2)
+  await page.getByRole('button',{name:'发行人',exact:true}).click()
   const row=page.locator('.pf-table summary');
   await expect(row).toBeVisible();
   await expect(row).toContainText('31,005.85');
@@ -84,6 +84,12 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，缺价版本不�
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }
   expect(await page.locator('main').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
+  await page.getByRole('button',{name:'今天'}).click()
+  await expect(page.getByLabel('业务日期')).toHaveValue('2026-12-29')
+  await expect(page.locator('.pf-summary')).toContainText('已定价部分')
+  await expect(page.locator('.pf')).not.toContainText('31,005.85')
+  await expect(page.getByRole('button',{name:'后一天'})).toBeDisabled()
+  await expect(page.locator('.pf')).toContainText('账户一（2026-12-28）')
   const other=await context.newPage();
   await other.goto('/portfolio');
   await expect(other.getByText('已定价部分 · CNY')).toBeVisible();
@@ -97,7 +103,7 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，缺价版本不�
   expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).not.toContain(secret);
 });
 
-test('无计价版本也能预览和确认流水，收益按指定日期单独请求', async ({page})=>{
+test('交易入账后持仓自动反映账面余额，收益按指定日期单独请求', async ({page})=>{
   const account={id:'a',alias:'现金账',region:'mainland',start_date:'2026-12-01',snapshot:null}
   const balances={a:{opening:account.start_date,cash:{CNY:'100.00'},positions:[],results:{}}}
   const entries:Record<string,unknown>[]=[]
@@ -109,7 +115,9 @@ test('无计价版本也能预览和确认流水，收益按指定日期单独�
     const req=route.request()
     const path=new URL(req.url()).pathname.slice('/api/portfolios'.length)
     if(!path) return route.fulfill({json:{portfolios:[{id:'main',name:'组合'}],today:day}})
-    if(path==='/main')return route.fulfill({json:{accounts:[account],history:[],ledger:{balances,entries}}})
+    if(path==='/main')return route.fulfill({json:{accounts:[account],ledger:{balances,entries}}})
+    if(path==='/main/view')return route.fulfill({json:{pricing_date:day,total:balances.a.cash.CNY,accounts:[{...account,source:'ledger'}],
+      lines:[],issuers:[],securities:[],cash:[],markets:[],issues:0,missing:[],fx:{},events:[],research:{},limits:[],benchmarks:[]}})
     if(path==='/main/entries'){
       const data=req.postDataJSON()
       expect(data.entries[0]).toMatchObject({kind:'deposit',day,account_id:'a',currency:'CNY',amount:'500'})
@@ -132,6 +140,7 @@ test('无计价版本也能预览和确认流水，收益按指定日期单独�
   })
   await page.goto('/portfolio')
   const click=async (name:string)=>page.getByRole('button',{name,exact:true}).click()
+  await expect(page.locator('.pf-summary')).toContainText('100.00')
   await click('交易流水')
   await page.getByRole('combobox',{name:'业务类型'}).selectOption('deposit')
   await page.getByLabel('金额',{exact:true}).fill('500')
@@ -140,6 +149,8 @@ test('无计价版本也能预览和确认流水，收益按指定日期单独�
   expect(entries).toHaveLength(0)
   await click('确认入账')
   await expect(page.locator('.pf-book')).toContainText('600.00')
+  await click('查看持仓')
+  await expect(page.locator('.pf-summary')).toContainText('600.00')
   await click('收益分析')
   await click('计算至 '+day)
   await expect(page.locator('.pf-metrics')).toContainText('0.00%')
@@ -158,7 +169,8 @@ test('旧账户确认地区并改名，按每股成本提交，渠道由服务�
     const req=r.request()
     const path=new URL(req.url()).pathname.slice('/api/portfolios'.length)
     if(!path)return r.fulfill({json:{today:day,portfolios:[{id:'p',name:'组合'}]}})
-    if(path==='/p')return r.fulfill({json:{accounts:[account],history:[],ledger:{balances:{},entries:[]}}})
+    if(path==='/p')return r.fulfill({json:{accounts:[account],ledger:{balances:{},entries:[]}}})
+    if(path==='/p/view')return r.fulfill({status:503,json:{detail:'行情暂不可用'}})
     if(path==='/p/accounts/a'){
       const edit=req.postDataJSON()
       expect(edit).toEqual({alias:'长期',region:'mainland',previous_alias:'原名称',previous_region:null})
@@ -177,6 +189,8 @@ test('旧账户确认地区并改名，按每股成本提交，渠道由服务�
   })
   await page.goto('/portfolio')
   const click=(name:string)=>page.getByRole('button',{name,exact:true}).click()
+  await expect(page.getByRole('alert')).toContainText('行情暂不可用')
+  await click('管理账户')
   await click('修改账户')
   await page.getByLabel('账户名称').fill('长期')
   await page.getByLabel('开户地区').selectOption('mainland')

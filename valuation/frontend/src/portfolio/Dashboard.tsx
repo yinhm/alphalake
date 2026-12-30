@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, ArrowUpRight, ChevronDown, Search } from 'lucide-react'
-import { channels, fmt, pct, type Api, type Line, type Run, type View } from './types'
+import { channels, sources, fmt, pct, type Api, type Line, type Run, type View } from './types'
 
 type Props = {view:View;pid:string;api:Api;run:Run;refresh:()=>Promise<void>}
 const market:Record<string,string>={XHKG:'香港',XSHG:'上海',XSHE:'深圳'}
@@ -23,7 +23,7 @@ function Holding({p}:{p:Line}){
         </>}
       </p>
       {p.issue&&<p className="pf-warn">{p.issue}{p.last_close?' · 最近记录 '+Number(p.last_close)+'，未使用':''}</p>}
-      {cost&&<p>{cost.basis==='remaining'?'剩余仓位':'券商摊薄'} · 每股 {cost.unit_amount??fmt(Number(cost.amount)/Number(p.quantity),6)} {cost.currency} · 合计 {fmt(cost.amount)} {cost.currency} · {cost.fees?'含费':'不含费'} · {cost.source}
+      {cost&&<p>{cost.basis==='remaining'?'剩余仓位':'券商摊薄'} · 每股 {cost.unit_amount} {cost.currency} · 合计 {fmt(cost.amount)} {cost.currency} · {cost.fees?'含费':'不含费'} · {cost.source}
         {p.cost_delta!=null&&' · 原币未实现差额 '+fmt(p.cost_delta)}</p>}
     </div>
     <small>{p.issuer&&<>{p.price_source?.toUpperCase()} {p.price_date??'无价格'} {p.price_status==='closed_carried'?'休市沿用':''} {p.price_version?' #'+p.price_version:''}<br/></>}
@@ -47,9 +47,9 @@ function Exposure({v}:{v:View}){
       <small>金额已折算为人民币。报价币种与经营币种可能不同。</small>
     </section>
     <section className="pf-panel">
-      <h2>账户确认 <small>{v.accounts.length} 个账户</small></h2>
+      <h2>账户持仓 <small>{v.accounts.length} 个账户</small></h2>
       {v.accounts.map(a=><div className="pf-stat" key={a.id}>
-        <span>{a.alias}</span>
+        <div>{a.alias}<small>{sources[a.source]}</small></div>
         <time className={a.date!==v.pricing_date?'pf-warn':''}>{a.date??'未确认'}</time>
         <b>{fmt(a.total)}</b>
       </div>)}
@@ -58,7 +58,7 @@ function Exposure({v}:{v:View}){
 }
 
 function Holdings({v}:{v:View}){
-  const [mode,setMode]=useState(0)
+  const [mode,setMode]=useState(1)
   const [search,setSearch]=useState('')
   const accounts=v.accounts.map(a=>({key:a.id,name:a.alias,amount:a.total,weight:null,issue:a.total==null?'未完整计价':null,unlinked:false,codes:[a.date??'无确认']}))
   const groups=mode===2?accounts:[...(mode===0?v.issuers:v.securities),...v.cash]
@@ -86,8 +86,8 @@ function Holdings({v}:{v:View}){
       <div className="pf-line pf-caption">
         <span>{modeNames[mode]}{query?'（'+matches.length+'）':''}</span>
         <span className="pf-extra">{mode===2?'证券数':'股数 / 余额'}</span>
-        <span className="pf-extra">{mode===2?(v.mode==='ledger'?'计价日':'确认日'):'收盘价（原币）'}</span>
-        <span>金额（元）</span><span>{mode===2?(v.mode==='ledger'?'入账笔数':'确认版本'):'占总资产'}</span>
+        <span className="pf-extra">{mode===2?'持仓日期':'收盘价（原币）'}</span>
+        <span>金额（元）</span><span>{mode===2?'持仓依据':'占总资产'}</span>
       </div>
       {matches.map(g=>{
         const lines=rows.get(g.key)??[]
@@ -108,13 +108,15 @@ function Holdings({v}:{v:View}){
               {mode===0&&g.unlinked&&!cash&&<em>关联待核</em>}
               {g.issue&&<em>{g.issue}</em>}
               {limit?.over&&<em>超限</em>}
-              <small>{account?g.codes[0]:cash?first?.currency:g.codes.join(' / ')}</small>
+              <small>{account?account.date:cash?first?.currency:g.codes.join(' / ')}
+                {mode===1&&!cash&&lines.length>0&&<span className="pf-compact-qty"> · {fmt(quantity,0)} 股</span>}
+              </small>
             </span></span>
-            <span className="pf-extra">{account?(account.total==null?'—':count):merged?g.codes.length+' 只证券':lines.length?fmt(quantity,cash?2:0):'—'}</span>
+            <span className="pf-extra">{account?(account.date?count:'—'):merged?g.codes.length+' 只证券':lines.length?fmt(quantity,cash?2:0):'—'}</span>
             <span className="pf-extra">{account?g.codes[0]:merged?'分股类计价':cash?'—':price?<>{Number(price.close)} {price.currency}
               {price.price_status==='closed_carried'&&<small>沿用 {price.price_date}</small>}</>:'—'}</span>
             <b>{g.issue&&g.amount!==null&&<small>已知</small>}{fmt(g.amount)}</b>
-            {account?<span>{account.revision?(v.mode==='ledger'?account.revision+' 笔':'v'+account.revision):'—'}</span>:<span className="pf-weight">
+            {account?<span>{sources[account.source]}</span>:<span className="pf-weight">
               {g.weight!=null&&<span className="pf-track" aria-hidden="true">
                 {parts.map(({code,value},i)=><i key={i} className={venue(code)} style={{width:value+'%'}}/>)}
                 {limit&&<span style={{left:limit.max_bp/100+'%'}}/>}
@@ -123,7 +125,7 @@ function Holdings({v}:{v:View}){
             </span>}
           </summary>
           {lines.map(p=><Holding key={p.account_id+p.ticker} p={p}/>)}
-          {!lines.length&&<p className="pf-breakdown">此版本暂无可展示的持仓行。</p>}
+          {!lines.length&&<p className="pf-breakdown">该日暂无可展示的持仓行。</p>}
         </details>
       })}
       {!matches.length&&<p className="pf-empty">{query?'未找到匹配项，请更换名称、代码或账户。':'暂无持仓记录，请核对账户和业务日期。'}</p>}
@@ -160,7 +162,7 @@ function Risk({view:v,pid,api,run,refresh}:Props){
         <h2>联合压力试算</h2>
         <p>对同一发行人的各股类同时施加价格变化，再换汇。港元现金只受汇率影响。</p>
         {v.total===null?<p className="pf-note">完整计价后可试算。</p>:<form onSubmit={e=>{e.preventDefault();run(async()=>{
-          setShock(await api('/'+pid+'/views/'+v.version+'/stress',{issuer,price_bp:Math.round(Number(price)*100),hkd_bp:Math.round(Number(fx)*100)}))
+          setShock(await api('/'+pid+'/stress',{day:v.pricing_date,digest:v.digest,issuer,price_bp:Math.round(Number(price)*100),hkd_bp:Math.round(Number(fx)*100)}))
         })}}>
           <label>冲击对象<select value={issuer} onChange={e=>{setIssuer(e.target.value);setShock(undefined)}}>
             {!v.issuers.length&&<option value="">仅现金</option>}
@@ -182,13 +184,13 @@ function Risk({view:v,pid,api,run,refresh}:Props){
         {l.points!=null&&<span className={l.over?'pf-warn':''}> {l.over?'超过':'距上限'} {fmt(Math.abs(Number(l.points)))} 个百分点 · ¥{fmt(Math.abs(Number(l.delta)))}</span>}
         <p>{l.effective_from} 起 · {l.reason} {l.report_id&&<Link to={'/research/'+l.report_id}>原研究</Link>} {l.changed?'研究依据已变化或不可用，请复核':''}</p>
       </div>)}
-      <small>按含现金的完整总额计算，差额仅说明规模。新设或修订会重新计价，旧版保留。</small>
+      <small>按含现金的完整总额计算，差额仅说明规模。按所选日期生效，调整后自动更新。</small>
       {!!subjects.length&&<form className="pf-inline" onSubmit={e=>{
         e.preventDefault()
         const data=new FormData(e.currentTarget)
         const limit=String(data.get('limit'))
         run(async()=>{
-          await api(path+'/limits',{day:v.pricing_date,version:v.version,subject,max_bp:limit===''?null:Math.round(Number(limit)*100),reason:data.get('reason'),report_id:report||null})
+          await api(path+'/limits',{day:v.pricing_date,digest:v.digest,subject,max_bp:limit===''?null:Math.round(Number(limit)*100),reason:data.get('reason'),report_id:report||null})
           await refresh()
         })
       }}>
@@ -228,9 +230,9 @@ function Changes({v}:{v:View}){
   const d=v.difference
   return <section className="pf-panel">
     <h2>金额变化与公司行动</h2>
-    {d?<><p>与 {d.day} 同账户范围的计价版本 v{d.version} 相比，资产变化 ¥{fmt(d.net)}。</p>
+    {d?<><p>与前一日 {d.day} 相比，资产变化 ¥{fmt(d.net)}。</p>
       {d.price!=null?<div className="pf-inline"><b>价格 ¥{fmt(d.price)}</b><b>汇率 ¥{fmt(d.fx)}</b><b>数量与现金 ¥{fmt(d.balance)}</b></div>:
-        <p>证券范围、身份或期间行动影响可比性，仅列净变化。</p>}</>:<p>需要两个同范围且完整的同类计价点才能解释金额变化。试算不参与比较。</p>}
+        <p>证券范围、身份或期间行动影响可比性，仅列净变化。</p>}</>:<p>所选日和前一日需有相同的账户范围与完整计价，才能比较资产变化。</p>}
     <small>金额变化包含资金进出。请到“收益分析”查看扣除外部资金后的收益。分项分别取整，尾差以合计为准。</small>
     {v.events.map((e,i)=><p className="pf-note" key={i}>{e.action_date} · {e.symbol} · {e.source} {e.description||e.action_type}
       {Number(e.cash_dividend_per_10)>0&&' · 每股现金 '+Number(e.cash_dividend_per_10)/10+' '+(e.distribution_currency??'')}
@@ -239,8 +241,8 @@ function Changes({v}:{v:View}){
     <h3>市场背景 · 价格指数</h3>
     <div className="pf-inline">{v.benchmarks.map(q=><span key={q.symbol}>{q.name||q.symbol} <b>{fmt(q.close)}</b> · {q.price_date??'缺价'}</span>)}</div>
     <h3>账户证据</h3>
-    {v.accounts.map(a=><p key={a.id}>{a.alias} · {v.mode==='ledger'?'截至 '+a.date+' · 最近入账 '+a.confirmed_at:a.date?'最近确认 '+a.date+' v'+a.revision+' · '+a.confirmed_at:'未确认'} {a.reason}</p>)}
-    <small>保存时间 {v.created_at} · {v.policy} · 港元汇率发布号 {v.fx.release_id??'缺失'}</small>
+    {v.accounts.map(a=><p key={a.id}>{a.alias} · {sources[a.source]} {a.date} {a.confirmed_at&&' · 记录于 '+a.confirmed_at} {a.reason}</p>)}
+    <small>按所选日的未复权收盘价和人民币中间价折算。补录、撤销和行情更正会影响回看结果。</small>
   </section>
 }
 
@@ -249,17 +251,19 @@ export default function Dashboard(props:Props){
   const [tab,setTab]=useState(0)
   const main=v.issuers.find(g=>!g.unlinked&&!g.issue)
   const alert=v.limits.filter(l=>l.over)
+  const carried=v.accounts.filter(a=>a.source==='carried')
   const review=v.securities.find(g=>['C','D'].includes(v.research[g.key]?.grade))
   return <>
     <section className="pf-summary">
-      <div><span>{v.total===null?'已定价部分':v.mode==='ledger'?'账面资产':v.mode==='estimate'?'试算总额':'确认资产'} · CNY</span>
-        <strong>¥{fmt(v.total??v.known)}</strong>
-        <small>{v.pricing_date} {v.mode==='ledger'?'流水计价':v.mode==='estimate'?'余额试算':'同日确认'} v{v.version}</small></div>
+      <div><span>{v.total===null?'已定价部分':carried.length?'估算总资产':'总资产'} · CNY</span>
+        <strong>{v.total==null&&v.known==null?'—':'¥'+fmt(v.total??v.known)}</strong>
+        <small>{v.pricing_date} · {v.accounts.length} 个账户</small></div>
       <div><span>证券市值（元）</span><b>{fmt(v.stock_total)}</b><small>{v.securities.length} 只证券</small></div>
       <div><span>最大已识别发行人</span><b>{pct(main?.weight)}</b><small>{main?.name??'暂无可核对项'}</small></div>
       <div><span>港元计价占比</span><b>{pct(v.hkd)}</b><small>含港元现金</small></div>
       <div><span>港元兑人民币</span><b>{v.fx.value?Number(v.fx.value):'—'}</b><small>{v.fx.fixing_date??'缺汇率'} {v.fx.age_days>0?'沿用 '+v.fx.age_days+' 天':''}</small></div>
     </section>
+    {!!carried.length&&<p className="pf-note">按最近确认的股数和现金估算 · {carried.map(a=>a.alias+'（'+a.date+'）').join('、')}。如有变动，请核对持仓或登记交易。</p>}
     {v.total===null&&<div className="pf-alert"><AlertTriangle size={16}/> {v.missing.join('、')} {v.issues>0&&v.issues+' 行无法计价。'} 完整资产、权重和压力结果留空。</div>}
     {(review||alert.length>0)&&<div className="pf-signals">
       {alert.map(l=><button key={l.id} onClick={()=>setTab(1)}><AlertTriangle size={14}/>{l.name} 高于观察线 {l.points} 个百分点</button>)}

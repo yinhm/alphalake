@@ -7,7 +7,7 @@ const actions:Record<string,string> = {buy:'买入',sell:'卖出',dividend:'现�
 const currency=(e:Activity)=>e.currency??(e.symbol?.startsWith('HK')?'HKD':'CNY')
 const opposite=(c:string)=>c==='HKD'?'CNY':'HKD'
 type Props = {pid:string;day:string;detail:Detail;api:Api;run:Run;discard:()=>boolean;
-  changed:(value:boolean)=>void;refresh:(msg:string,id?:string)=>Promise<void>;price:()=>Promise<void>;selected?:string}
+  changed:(value:boolean)=>void;refresh:(msg:string,id?:string)=>Promise<void>;overview:()=>Promise<void>;selected?:string}
 
 function Balances({data}:{data:LedgerBalance|null}){
   if (!data) return <span>未启用</span>
@@ -22,12 +22,12 @@ function Reconcile({book}:{book:LedgerBalance}){
   const rec=book.reconciliation
   if (!rec) return <small>尚无独立对账快照</small>
   return <div className={rec.differences.length?'pf-alert':'pf-note'}>
-    快照 {rec.day} v{rec.revision} · {!rec.complete?'范围未核全':rec.differences.length?'股数或现金存在差异':'股数与现金一致'}
+    对账日 {rec.day} · {!rec.complete?'范围未核全':rec.differences.length?'股数或现金存在差异':'股数与现金一致'}
     {rec.differences.map(x=><div key={x.key}>{x.key} · 账面 {x.expected} / 实际 {x.actual}</div>)}
   </div>
 }
 
-export default function Journal({pid,day,detail,api,run,changed,discard,refresh,price,selected}:Props){
+export default function Journal({pid,day,detail,api,run,changed,discard,refresh,overview,selected}:Props){
   const {accounts,ledger:{balances,entries}}=detail
   const [account,setAccount]=useState(accounts.find(a=>a.id===selected)?.id??accounts.find(a=>!balances[a.id])?.id??accounts[0]?.id)
   const [kind,setKind]=useState('buy')
@@ -46,7 +46,6 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
   const dividend=kind==='dividend'
   const cash=!stock||dividend
   const transfer=['transfer','cash_transfer'].includes(kind)
-  const ready=accounts.every(a=>balances[a.id])
   const validOpening=!snap||!!(snap.positions_complete&&snap.cash_complete)
   const filtered=entries.filter(e=>[name(e.account_id),e.target_id&&name(e.target_id),actions[e.kind],e.name,e.symbol,e.note,e.source,e.external_id,e.day]
     .join(' ').toLowerCase().includes(query.trim().toLowerCase()))
@@ -83,7 +82,7 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
           </select></label>}
         </div>
         {!book?<div className="pf-note">{snap?
-          validOpening?'从 '+snap.as_of+' 已确认快照 v'+snap.revision+' 开始，次日起记账。':'请先在“账户与持仓”完整确认期初持仓及现金。':
+          validOpening?'从 '+snap.as_of+' 已确认持仓开始，次日起记账。':'请先在“账户与持仓”完整确认期初持仓及现金。':
           '从 '+day+' 零余额开始，当天即可入金。已有持仓请先在“账户与持仓”确认期初快照。'}</div>:<>
         <div className="pf-inline" key={kind}>
           <label>发生日期<input type="date" name="day" defaultValue={day} min={book.opening} max={day} required/></label>
@@ -127,14 +126,13 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
       </div>}
     </section>
     <section className="pf-panel">
-      <div className="pf-row"><h2>账面持仓与对账</h2><button disabled={!ready} onClick={()=>{if(discard())run(price)}}>按流水计价</button></div>
+      <div className="pf-row"><h2>账面持仓与对账</h2><button onClick={()=>{if(discard())run(overview)}}>查看持仓</button></div>
       {book?<><p>{member.alias} · {book.opening} 起</p><Balances data={book}/>
         <div className="pf-results">{Object.entries(book.results).map(([unit,result])=>
           <div key={unit}><small>{unit} · 期初以来</small>已实现 {result.realized==null?'待核':fmt(result.realized)} · 净分红 {fmt(result.dividends)}</div>)}</div>
         <Reconcile book={book}/>
         <small>按剩余成本移动加权，未实现盈亏见计价后的证券明细。独立对账请在“账户与持仓”确认实际余额。</small>
       </>:<p>请核对期初。本账户属于当前组合，后续对账快照不会覆盖流水。</p>}
-      {!ready&&<p>还有 {accounts.filter(a=>!balances[a.id]).length} 个账户待启用。</p>}
     </section>
     </div>
     <section className="pf-panel">
@@ -143,7 +141,7 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
         <thead><tr>{['日期','账户','类别','证券 / 对方','股数','单价','税费','现金变动','已实现盈亏','来源 / 备注','操作'].map(x=><th key={x}>{x}</th>)}</tr></thead>
         <tbody>{filtered.map(e=><tr key={e.id} className={e.voided_at?'pf-void':''}>
           <td>{e.day}</td><td>{name(e.account_id)}</td><td>{actions[e.kind]}</td>
-          <td>{e.name||e.symbol}{e.target_id&&' → '+name(e.target_id)}{e.snapshot_id&&'快照 #'+e.snapshot_id}<small>{e.name&&e.symbol} {e.channel&&channels[e.channel]}{e.target_channel&&' → '+channels[e.target_channel]}</small></td>
+          <td>{e.name||e.symbol}{e.target_id&&' → '+name(e.target_id)}{e.snapshot_id&&'确认余额'}<small>{e.name&&e.symbol} {e.channel&&channels[e.channel]}{e.target_channel&&' → '+channels[e.target_channel]}</small></td>
           <td>{fmt(e.shares,0)}</td><td>{e.price??'—'}</td><td>{e.tax!=null?<>{'税 '+fmt(e.tax)}<small>费 {fmt(e.fee)}</small></>:Number(e.fee)?fmt(e.fee):'—'}</td>
           <td>{e.voided_at?(e.amount??'—'):e.cash_delta?currency(e)+' '+fmt(e.cash_delta):'—'}
             {e.received&&<small>+ {opposite(currency(e))} {fmt(e.received)}</small>}</td>

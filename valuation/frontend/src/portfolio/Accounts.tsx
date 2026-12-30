@@ -47,7 +47,7 @@ function Editor({value,region,set}:{value:Balance;region:Region|null;set:(b:Bala
   </>
 }
 
-type Props={pid:string;day:string;detail:Detail;api:Api;run:Run;discard:()=>boolean;changed:()=>void;refresh:(message:string)=>Promise<void>}
+type Props={pid:string;day:string;detail:Detail;api:Api;run:Run;discard:()=>boolean;changed:()=>void;refresh:(message:string,done?:boolean)=>Promise<void>}
 export default function Accounts({pid,day,detail,api,run,discard,changed,refresh}:Props){
   const [selected,setSelected]=useState<string[]>(detail.accounts.map(a=>a.id))
   const [draft,setDraft]=useState(detail.accounts.map(blank))
@@ -68,7 +68,7 @@ export default function Accounts({pid,day,detail,api,run,discard,changed,refresh
   return <div className="pf-editor">
     <section className="pf-panel">
       <div><h2>{editing?'修改账户':'账户与持仓'}</h2>
-      <p>{editing?'修改名称和开户地区。已保存的历史计价和流水保留原记录。':'账户仅属于当前组合。请使用别名，勿填写真实账号。'}</p></div>
+      <p>{editing?'修改名称和开户地区。已登记流水的渠道和税费保留原记录。':'账户仅属于当前组合。请使用别名，勿填写真实账号。'}</p></div>
       <form key={editing?.id??'new'} className="pf-inline pf-add" onSubmit={e=>{
         e.preventDefault()
         const alias=String(new FormData(e.currentTarget).get('alias')).trim()
@@ -91,7 +91,7 @@ export default function Accounts({pid,day,detail,api,run,discard,changed,refresh
       {detail.accounts.map((a,i)=><section className="pf-panel" key={a.id}>
         <div className="pf-row"><label className="pf-check"><input type="checkbox" checked={selected.includes(a.id)}
           onChange={e=>setSelected(e.target.checked?[...selected,a.id]:selected.filter(x=>x!==a.id))}/><b>{a.alias}</b></label>
-          <small>{a.region?regions[a.region]+'账户':'开户地区待确认'} · {a.start_date} 起 · {a.snapshot?a.snapshot.as_of+' 已确认 v'+a.snapshot.revision:'还未确认'}</small>
+          <small>{a.region?regions[a.region]+'账户':'开户地区待确认'} · {a.start_date} 起 · {a.snapshot?a.snapshot.as_of+' 已确认':'还未确认'}</small>
           <button type="button" onClick={()=>{setEditing(a);setRegion(a.region??'');window.scrollTo(0,0)}}>修改账户</button>
           {a.start_date<day&&!a.end_date&&<button type="button" className="pf-quiet" onClick={()=>{
             if(window.confirm('从 '+day+' 起停用该账户？此账户将不再计入组合，历史持仓和流水保留。'))saveAccount('/'+a.id+'/close',{day},'账户已停用')
@@ -119,7 +119,7 @@ export default function Accounts({pid,day,detail,api,run,discard,changed,refresh
         <div className="pf-inline"><button type="button" onClick={()=>setPreview(undefined)}>返回修改</button>
         <button type="button" className="pf-primary" disabled={removal&&!remove} onClick={()=>run(async()=>{
           await api('/'+pid+'/snapshots',{...request,digest:preview.digest,remove})
-          await refresh('账户已确认。点击“计价并保存”查看组合。')
+          await refresh('账户余额已确认。已启用流水的账户按账簿展示，确认余额用于对账。',true)
         })}>确认保存 {selected.length} 个账户</button></div>
       </section>}
     </form>}

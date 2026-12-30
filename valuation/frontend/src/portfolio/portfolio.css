@@ -70,11 +70,10 @@
 .pf-panel {background:white;border:1px solid var(--line);border-radius:7px;padding:16px;min-width:0;margin-bottom:12px}
 .pf-toolbar {background:white;padding:10px 14px;border:1px solid var(--line);border-radius:7px 7px 0 0;gap:10px 18px}
 .pf-toolbar:last-child {border-radius:7px}
-.pf-toolbar .pf-toggle {display:none}
-#pf-pricing {display:contents}
-.pf-toolbar .pf-note {order:3;flex-basis:100%;margin:0}
-.pf-toolbar label:not(.pf-check) {display:flex;align-items:center;gap:8px}
-.pf-toolbar .pf-version {margin-left:auto}
+.pf-date {display:flex;align-items:center;gap:4px}
+.pf-date input {width:145px;font-variant-numeric:tabular-nums}
+.pf-toolbar .pf-refresh {margin-left:auto}
+.pf-date button {padding-inline:8px}
 .pf .pf-progress {position:fixed;z-index:10;top:5px;padding:7px 18px;background:white;box-shadow:0 2px 12px #16365929;left:50%;transform:translateX(-50%);border-radius:5px}
 .pf .pf-alert,.pf .pf-note,.pf-signals {display:block;padding:9px 12px;margin:10px 0;border-radius:4px;background:#fff2da;color:#784105;font-size:13px}
 .pf .pf-note {background:#e0f2f1;color:#125f60}
@@ -167,6 +166,7 @@
 .pf-table details[open] summary {background:#f0f8fa}
 .pf-caption {color:#41586d;font-size:12px;background:#f4f7fa;border-block:1px solid var(--line)}
 .pf-line .pf-extra {font-size:13px}
+.pf-compact-qty {display:none}
 .pf-weight {padding-left:10px;display:flex;align-items:center;justify-content:end;gap:12px}
 .pf-weight .pf-track {flex:1;margin-right:auto;max-width:calc(100% - 78px)}
 .pf-breakdown {padding:10px 18px 10px 38px;display:flex;justify-content:space-between;gap:8px;background:#f7fafc;flex-wrap:wrap;border-bottom:1px solid var(--line)}
@@ -189,6 +189,7 @@
 @media (max-width:820px), (min-width:1081px) and (max-width:1120px){
   .pf-line {grid-template-columns:1fr 25% 30%}
   .pf-extra {display:none}
+  .pf-compact-qty {display:inline}
 }
 @media (max-width:550px){
   .pf-line {grid-template-columns:minmax(0,1fr) 32% 22%;padding:8px 10px;gap:4px;font-size:13px}
@@ -212,9 +213,6 @@
   .pf-book {grid-template-columns:1fr}
   .pf-rail {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .pf-toolbar {gap:8px}
-  .pf-toolbar label:not(.pf-check) {display:grid;gap:4px}
-  .pf-toolbar {align-items:end}
-  .pf-toolbar label svg {display:none}
   .pf-summary>div {padding-inline:12px}
 }
 @media(max-width:920px) {
@@ -223,7 +221,6 @@
   .pf-header .pf-brand {order:-2}
   .pf-header nav:after {content:"";order:-1;width:100%}
   .pf-header nav>a:not(.pf-brand) {flex:1;justify-content:center;min-height:40px}
-  .pf-toolbar label:not(.pf-check) {flex:1}
   .pf-summary {grid-template-columns:repeat(3,1fr);row-gap:16px}
   .pf-summary>div:first-child {grid-column:span 2}
   .pf-summary>div:nth-child(3) {border:0}
@@ -246,14 +243,10 @@
   .pf-heading .pf-quiet {padding-inline:6px}
   .pf-heading {margin:0 0 9px}
   .pf-toolbar {padding:9px}
-  .pf-toolbar .pf-toggle {display:flex;order:2;color:var(--teal)}
-  .pf-toggle[aria-expanded=true] svg {transform:rotate(180deg)}
-  .pf-toolbar label.pf-version:not(.pf-check) {display:flex;margin:0;white-space:nowrap}
-  .pf-toolbar .pf-version span {display:none}
-  #pf-pricing {display:grid;width:100%;grid-template-columns:minmax(0,1fr) minmax(0,1fr);order:3;gap:8px}
-  .pf-toggle[aria-expanded=false]+#pf-pricing {display:none}
-  #pf-pricing :is(button,p) {grid-column:1/-1}
-  .pf-toolbar input,.pf-toolbar select {width:100%}
+  .pf-toolbar small {order:2;width:100%}
+  .pf-toolbar .pf-date button,.pf-toolbar .pf-quiet {padding-inline:5px}
+  .pf-date input {width:130px}
+  .pf-toolbar .pf-refresh {font-size:0;gap:0}
   .pf-summary {padding-block:10px;row-gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
   .pf-summary>div {padding-inline:8px}
   .pf-summary>div:nth-child(2) b {font-size:15px;line-height:26px}

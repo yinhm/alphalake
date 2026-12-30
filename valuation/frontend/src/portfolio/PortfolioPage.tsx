@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, LockKeyhole, Lock, Plus, RefreshCw, Settings2, ShieldCheck, History } from 'lucide-react'
+import { ChevronLeft, ChevronRight, LockKeyhole, Lock, Plus, RefreshCw, Settings2, ShieldCheck } from 'lucide-react'
 import type { Catalog, Detail, View } from './types'
-import { stamp } from './types'
 import Accounts from './Accounts'
 import Dashboard from './Dashboard'
 import Journal from './Journal'
@@ -76,14 +75,12 @@ export default function PortfolioPage() {
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
   const [message,setMessage]=useState('')
-  const [mode,setMode]=useState('confirmed')
-  const [pricing,setPricing]=useState(false)
   const [editKey,setEditKey]=useState(0)
   function lock() {
     dirty.current=false
     generation.current++
     setCatalog(undefined);setDetail(undefined);setView(undefined);setPid('');setDay('')
-    setSelectedBook(undefined);setPage('overview');setEditing(false);setCreating(false);setMode('confirmed');setPricing(false);setMessage('');setError('')
+    setSelectedBook(undefined);setPage('overview');setEditing(false);setCreating(false);setMessage('');setError('')
   }
   const restore = useEffectEvent(async()=>{
     if(!canUnlock) return
@@ -128,15 +125,17 @@ export default function PortfolioPage() {
     if(secret) headers.set('Authorization','Bearer '+secret)
     const r=await fetch(root+path,{method:body===undefined?'GET':'POST',cache:'no-store',credentials:'same-origin',
       redirect:'error',headers,body:JSON.stringify(body)})
-    const value=await r.json()
+    const value=await r.json().catch(()=>null)
     if(current!==generation.current) throw Error('已锁定')
     if(!r.ok) {
       if(r.status===401||r.status===403) {
         lock();setChecking(false)
-        if(r.status===403 && checking) setError(value.detail)
+        if(r.status===403 && checking) setError(value?.detail??'访问被拒绝')
       }
-      throw Error(typeof value.detail==='string'?value.detail:'请核对代码、股数、金额及所有必填项')
+      if(r.status>=500&&!value?.detail) throw Error('组合服务暂不可用，请稍后刷新')
+      throw Error(typeof value?.detail==='string'?value.detail:'请核对代码、股数、金额及所有必填项')
     }
+    if(!value) throw Error('未收到有效数据，请刷新')
     return value
   }
   async function logout(){
@@ -150,24 +149,28 @@ export default function PortfolioPage() {
     try{await task()}catch(e){setError(e instanceof Error?e.message:'加载失败')}
     finally{setBusy(false)}
   }
-  async function open(id=pid,date=day,showEditor=false,selected?:View,section:typeof page='overview'){
+  async function open(id=pid,date=day,showEditor=false,section:typeof page='overview'){
     const cat=await api<Catalog>('')
     const next=id||cat.portfolios[0]?.id||''
     const when=date||cat.today
-    const data=next?await api<Detail>('/'+next+'?day='+when):undefined
-    const latest=data?.history.find(h=>h.pricing_date===when)??data?.history[0]
-    const saved=selected??(latest?await api<View>('/'+next+'/views/'+latest.version):undefined)
+    const edit=section==='overview'&&showEditor
+    const overview=section==='overview'&&!edit
+    const data=next&&!overview?await api<Detail>('/'+next+'?day='+when):undefined
     dirty.current=false
-    setCatalog(cat);setPid(next);setDay(when);setDetail(data);setView(saved)
+    setCatalog(cat);setPid(next);setDay(when);setDetail(data);setView(undefined)
     if(next!==pid) setSelectedBook(undefined)
-    setPage(section)
-    setMode(data?.accounts.length && data.accounts.every(a=>data.ledger?.balances[a.id])?'ledger':'confirmed')
-    setCreating(!next);setEditing(section==='overview'&&(showEditor||!saved));setEditKey(k=>k+1)
+    setPage(section);setCreating(!next);setEditing(edit);setEditKey(k=>k+1)
+    if(next&&overview){
+      setView(await api<View>('/'+next+'/view?day='+when))
+    }
   }
-  const reprice=async (which=mode,date=day)=>{
-    const result=await api<View>('/'+pid+'/views',{day:date,mode:which})
-    await open(pid,date,false,result)
-    setPricing(false)
+  function changeDay(when:string){
+    if(when&&discard())run(()=>open(pid,when,editing,page))
+  }
+  function stepDay(offset:number){
+    const d=new Date(day+'T00:00:00Z')
+    d.setUTCDate(d.getUTCDate()+offset)
+    changeDay(d.toISOString().slice(0,10))
   }
   return <div className="pf" data-knowledge-ignore>
     {catalog&&<header className="pf-row pf-heading">
@@ -181,7 +184,7 @@ export default function PortfolioPage() {
         </>}
       </div>
       <div className="pf-inline">
-        {pid&&<button disabled={busy} onClick={()=>{if(discard()){dirty.current=false;setPage('overview');setEditing(!editing)}}}>
+        {pid&&<button disabled={busy} onClick={()=>{if(discard())run(()=>open(pid,day,!editing))}}>
           <Settings2 size={15}/>{editing?'返回总览':'账户与持仓'}
         </button>}
         <button className="pf-quiet" disabled={busy} onClick={()=>{if(discard())run(logout)}}><Lock size={14}/>锁定</button>
@@ -195,7 +198,7 @@ export default function PortfolioPage() {
         <section className={pid?'':'pf-access'}>
           {!pid&&<><h2>创建第一个组合</h2><p>先为组合命名，再添加账户。你可以把多个账户放在一起，统一核对持仓和现金。</p></>}
           <form className={pid?'pf-inline':''} onSubmit={e=>{e.preventDefault();const name=String(new FormData(e.currentTarget).get('name'))
-            if(discard())run(async()=>{const p=await api<{id:string}>('',{name});await open(p.id)})}}>
+            if(discard())run(async()=>{const p=await api<{id:string}>('',{name});await open(p.id,day,true)})}}>
             <label>组合名称<input name="name" maxLength={40} required placeholder="例如 长期投资"/></label>
             <button className="pf-primary"><Plus size={15}/>创建组合</button>
             {pid&&<button type="button" onClick={()=>setCreating(false)}>取消</button>}
@@ -207,44 +210,35 @@ export default function PortfolioPage() {
         {([['overview','资产与风险'],['journal','交易流水'],['performance','收益分析']] as const).map(([key,title])=>
           <button key={key} aria-pressed={!editing&&page===key} onClick={()=>{
             if(page===key&&!editing)return
-            if(discard()){dirty.current=false;setPage(key);setEditing(false);setError('');setMessage('')}
+            if(discard())run(()=>open(pid,day,false,key))
           }}>{title}</button>)}
       </nav>}
       {pid&&<div className="pf-toolbar">
-        {page==='overview'&&!editing&&view&&<button className="pf-toggle" aria-expanded={pricing} aria-controls="pf-pricing" onClick={()=>setPricing(!pricing)}>
-          计价<ChevronDown size={14}/>
-        </button>}
-        <div id="pf-pricing">
-        <label>业务日期<input type="date" max={catalog.today} value={day} onChange={e=>{if(e.target.value&&discard())run(()=>open(pid,e.target.value,editing,undefined,page))}}/></label>
-        {page==='overview'?<><label>计价依据<select value={mode} onChange={e=>setMode(e.target.value)}>
-          <option value="ledger">按交易流水</option><option value="confirmed">仅当日确认</option><option value="estimate">沿用上次余额试算</option></select></label>
-        <button className="pf-primary" disabled={!detail?.accounts.length} onClick={()=>{if(discard())run(()=>reprice())}}><RefreshCw size={15}/>计价并保存</button>
-        {mode==='estimate'&&<p className="pf-note">试算沿用上次确认的股数和现金。发生拆股、并股等变动后，请重新确认。</p>}</>:<small>{page==='journal'?'显示截至业务日期的账簿':'业务日期为收益区间终点'} · 人民币计价</small>}
+        <div className="pf-date">
+          <button aria-label="前一天" onClick={()=>stepDay(-1)} disabled={day==='0001-01-01'}><ChevronLeft size={15}/></button>
+          <input aria-label="业务日期" type="date" min="0001-01-01" max={catalog.today} value={day} onChange={e=>{if(e.target.validity.valid)changeDay(e.target.value)}}/>
+          <button aria-label="后一天" onClick={()=>stepDay(1)} disabled={day>=catalog.today}><ChevronRight size={15}/></button>
         </div>
-        {page==='overview'&&!editing&&view&&detail&&<label className="pf-version"><History size={15}/><span>已保存版本</span>
-          <select aria-label="已保存版本" value={view.version} onChange={e=>run(async()=>setView(await api<View>('/'+pid+'/views/'+e.target.value)))}>
-            {detail.history.map(v=><option key={v.version} value={v.version}>{stamp(v)}</option>)}
-          </select>
-        </label>}
+        <button className="pf-quiet" disabled={day===catalog.today} onClick={()=>{if(discard())run(()=>open(pid,'',editing,page))}}>今天</button>
+        <small>{editing?'持仓确认日':page==='journal'?'截至所选日的流水':page==='performance'?'收益区间终点':day===catalog.today?'当前持仓 · 人民币':'历史持仓 · 人民币'}</small>
+        {!editing&&page==='overview'&&<button className="pf-quiet pf-refresh" aria-label="刷新持仓" onClick={()=>run(()=>open())}><RefreshCw size={14}/>刷新</button>}
       </div>}
       {detail&&page==='journal'&&<Journal key={editKey} selected={selectedBook} {...{pid,day,detail,api,run,discard}}
         changed={v=>{dirty.current=v}} refresh={async (msg,id)=>{
           dirty.current=false
-          await open(pid,day,false,undefined,'journal')
+          await open(pid,day,false,'journal')
           setSelectedBook(id);setMessage(msg)
-        }} price={()=>reprice('ledger')}/>}
+        }} overview={()=>open()}/>}
       {detail&&page==='performance'&&<Performance key={editKey} {...{pid,day,detail,api,run}}/>}
-      {detail&&editing&&<Accounts key={editKey} {...{pid,day,detail,api,run,discard}} changed={()=>{dirty.current=true}} refresh={async(msg)=>{
-        await open(pid,day,true);setMessage(msg)
+      {detail&&editing&&<Accounts key={editKey} {...{pid,day,detail,api,run,discard}} changed={()=>{dirty.current=true}} refresh={async(msg,done)=>{
+        await open(pid,day,!done);setMessage(msg)
       }}/>}
-      {detail&&!editing&&page==='overview'&&<>
-        {view?<>
-        {((mode==='ledger'&&view.mode!=='ledger') || view.pricing_date!==day || view.accounts.length!==detail.accounts.length || detail.accounts.some(a=>!view.accounts.some(source=>
-          source.id===a.id&&source.alias===a.alias&&source.region===a.region&&(view.mode==='ledger'?source.sha256===detail.ledger.balances[a.id]?.sha256:
-            source.date===(a.snapshot?.as_of??null)&&source.revision===(a.snapshot?.revision??null)))))&&
-          <p className="pf-alert">当前展示已保存的历史结果。日期、账户或持仓已有差异，点击“计价并保存”按业务日期更新。</p>}
-        <Dashboard key={pid+view.version} {...{view,api,pid,run}} refresh={()=>reprice(view.mode,view.pricing_date)}/>
-        </>:<section className="pf-panel"><h2>尚无计价版本</h2><p>确认持仓或启用交易流水后，选择业务日期，点击“计价并保存”。</p><button onClick={()=>setEditing(true)}>管理账户</button></section>}
+      {pid&&!editing&&page==='overview'&&<>
+        {view?<Dashboard key={pid+day} {...{view,api,pid,run}} refresh={()=>open()}/>:
+          !busy&&!checking&&<section className="pf-panel">
+            <p>可切换日期、刷新持仓，或进入账户管理核对记录。</p>
+            <button onClick={()=>run(()=>open(pid,day,true))}>管理账户</button>
+          </section>}
       </>}
     </>}
     </fieldset>
