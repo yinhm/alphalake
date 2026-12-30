@@ -82,7 +82,7 @@ class Member(Day):
 
 
 class Price(Day):
-    mode: Literal['confirmed', 'estimate']
+    mode: Literal['confirmed', 'estimate', 'ledger']
 
 
 class Limit(Day):
@@ -128,7 +128,7 @@ def as_symbol(code):
     return {'SHSE': 'sh', 'SZSE': 'sz', 'HKEX': 'HK.'}[market] + number
 
 
-def market(day, symbols, since):
+def market(day, symbols, since, history=None):
     if len(symbols) > 2000:
         fail('本次证券超过批量查询上限')
     if not QUOTE_SLOT.acquire(timeout=3):
@@ -137,7 +137,7 @@ def market(day, symbols, since):
         result = subprocess.run(
             [ROOT / 'alphalake', 'portfolio-prices', workspace_path('alphalake.duckdb'),
              '--date', day, '--holdings-stdin'], capture_output=True, timeout=25, check=True,
-            input=dump(dict(symbols=sorted(symbols), since=since)).encode(),
+            input=dump(dict(symbols=sorted(symbols), since=since, history=history or '')).encode(),
             env=dict(os.environ, ALPHALAKE_DUCKDB_THREADS='1', ALPHALAKE_DUCKDB_MEMORY_LIMIT='256MiB',
                      GOMAXPROCS='1', GOMEMLIMIT='128MiB'))
         body = json.loads(result.stdout, parse_float=D)
@@ -205,10 +205,10 @@ def members(db, owner, pid, day):
         ORDER BY a.rowid""", (owner, pid, day, day))]
 
 
-def snapshot(db, owner, aid, day):
+def snapshot(db, owner, aid, day, sid=None):
     row = db.execute("""SELECT id,as_of,revision,confirmed_at,source_sha256,positions_complete,cash_complete,reason
-        FROM account_snapshot WHERE owner_id=? AND account_id=? AND as_of<=?
-        ORDER BY as_of DESC,revision DESC LIMIT 1""", (owner, aid, day)).fetchone()
+        FROM account_snapshot WHERE owner_id=? AND account_id=? AND as_of<=? AND (? IS NULL OR id=?)
+        ORDER BY as_of DESC,revision DESC LIMIT 1""", (owner, aid, day, sid, sid)).fetchone()
     if not row:
         return None
     positions = [dict(symbol=as_symbol(p['ticker']), shares=str(p['shares']), channel=p['channel'],
@@ -232,7 +232,8 @@ def catalog(db, owner):
 
 def detail(db, owner, pid, day):
     Day(day=day).validate_day()
-    return dict(accounts=scope(db, owner, pid, day),
+    from application.ledger import journal
+    return dict(accounts=scope(db, owner, pid, day), ledger=journal(db, owner, pid, day),
                 history=[dict(r) for r in db.execute("""SELECT version,pricing_date,mode,created_at,
                   json_extract(result,'$.total') AS total FROM portfolio_view
                   WHERE owner_id=? AND portfolio_id=? ORDER BY version DESC""", (owner, pid))])
@@ -470,7 +471,7 @@ def calculate(db, day, mode, accounts, body, limits):
             if not p['instrument_id'] or q.get('instrument_id') != p['instrument_id']:
                 issue = '证券身份待核，请核实后重新确认'
                 q = {}
-            elif any(e['symbol'] == s and e['action_date'] > snap['as_of'] and e['check_shares'] for e in events):
+            elif any(e['symbol'] == s and e['action_date'] > p.get('verified_day', snap['as_of']) and e['check_shares'] for e in events):
                 issue = '期间公司行动，须重新确认股数'
             elif q['price_status'] not in ('same_day', 'closed_carried') or not q['close']:
                 issue = PRICE_ERRORS.get(q['price_status'], '缺报价')
@@ -582,12 +583,16 @@ def read_view(db, owner, pid, version):
 
 
 def source(db, owner, pid, req):
-    accounts = scope(db, owner, pid, req.day)
+    if req.mode == 'ledger':
+        from application.ledger import rolled
+        accounts = rolled(db, owner, pid, req.day)
+    else:
+        accounts = scope(db, owner, pid, req.day)
     if not accounts:
         fail('请先加入该日有效的账户')
     prior = db.execute("""SELECT version FROM portfolio_view WHERE owner_id=? AND portfolio_id=?
-        AND mode='confirmed' AND pricing_date<? AND json_extract(result,'$.total') IS NOT NULL
-        ORDER BY pricing_date DESC,version DESC LIMIT 1""", (owner, pid, req.day)).fetchone()
+        AND mode=? AND pricing_date<? AND json_extract(result,'$.total') IS NOT NULL
+        ORDER BY pricing_date DESC,version DESC LIMIT 1""", (owner, pid, req.mode, req.day)).fetchone()
     return accounts, active_limits(db, owner, pid, req.day), prior and prior[0]
 
 
@@ -599,12 +604,12 @@ def price(owner, pid, req):
     used = [a['snapshot'] for a in accounts if a['snapshot'] and
             (req.mode == 'estimate' or a['snapshot']['as_of'] == req.day)]
     symbols = {p['symbol'] for s in used for p in s['positions']}
-    since = min([req.day, *[s['as_of'] for s in used], *([before['pricing_date']] if before else [])])
+    since = min([req.day, *[s.get('opening', s['as_of']) for s in used], *([before['pricing_date']] if before else [])])
     body = market(req.day, symbols, since)
     with connect() as db, localcontext() as ctx:
         ctx.prec = 60
         v = calculate(db, req.day, req.mode, accounts, body, [dict(r) for r in limits])
-        v['difference'] = difference(before, v) if req.mode == 'confirmed' else None
+        v['difference'] = difference(before, v) if req.mode != 'estimate' else None
         payload = dump(v)
         checksum = sha256(payload.encode()).hexdigest()
         selection = db.execute('SELECT current FROM screen_selection').fetchone()

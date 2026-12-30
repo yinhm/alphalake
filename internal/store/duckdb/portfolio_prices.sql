@@ -77,19 +77,19 @@ requested AS (
  FROM market.trading_calendar WHERE source='hkex' AND trade_date<=$1::DATE AND $4::DATE IS NOT NULL
 ), daily AS (
  SELECT f.day,f.value AS fx,f.fixing_date,s.symbol,i.instrument_id,s.price_source,
-        c.expected,i.list_date,i.delist_date
+        c.expected
  FROM market.fx_rates_for_dates($4,$1) f CROSS JOIN securities s
  JOIN core.instrument i ON s.instrument_id=i.instrument_id
  LEFT JOIN calendar_days c ON c.exchange_mic=i.exchange_mic AND c.day=f.day
- WHERE f.base_currency='HKD' AND (s.list_code='benchmark' OR EXISTS (
+ WHERE f.base_currency='HKD' AND (i.list_date IS NULL OR i.list_date<=f.day)
+ AND (i.delist_date IS NULL OR i.delist_date>f.day) AND (s.list_code='benchmark' OR EXISTS (
    SELECT 1 FROM core.instrument_identifier x WHERE x.instrument_id=s.instrument_id
    AND x.provider=s.price_source AND x.identifier_type='symbol' AND x.is_primary AND x.identifier_value=s.symbol
    AND (x.valid_from IS NULL OR x.valid_from<=f.day) AND (x.valid_to IS NULL OR x.valid_to>f.day)))
 ), marks AS (
  SELECT d.day,d.fx,d.fixing_date,d.symbol,any_value(d.instrument_id) AS instrument_id,
    CASE WHEN count(*)=1 THEN any_value(CASE WHEN b.trade_date=d.expected AND b.close>0 AND
-        b.volume IS DISTINCT FROM 0 AND (d.list_date IS NULL OR d.list_date<=d.day)
-        AND (d.delist_date IS NULL OR d.delist_date>d.day) THEN b.close END) END AS close
+        b.volume IS DISTINCT FROM 0 THEN b.close END) END AS close
  FROM daily d ASOF LEFT JOIN (SELECT * FROM market.ohlcv_daily WHERE history_synced AND trade_date<=$1::DATE
        AND instrument_id IN (SELECT instrument_id FROM securities)) b
  ON b.instrument_id=d.instrument_id AND b.source=d.price_source AND d.day>=b.trade_date

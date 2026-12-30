@@ -18,8 +18,9 @@ def setup():
         with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=rw', uri=True)) as db:
             db.execute('PRAGMA foreign_keys=ON')
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2):
-                ddl = (store.PORTFOLIO_DDL if version == 1 else '') + store.SESSION_DDL
+            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2, 3):
+                ddl = ((store.PORTFOLIO_DDL if version == 1 else '') +
+                       (store.SESSION_DDL if version < 3 else '') + store.LEDGER_DDL)
                 with db:
                     db.executescript('BEGIN IMMEDIATE;\n' + ddl)
                     db.execute(f'PRAGMA user_version={store.VERSION}')

@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 
-from application import portfolio as p
+from application import ledger, portfolio as p, portfolio_returns
 from application.store import connect, database_path
 
 KEY = p.ROOT / 'config' / 'portfolio.token'
@@ -166,6 +166,16 @@ def member(request: Request, pid: str, data: p.Member):
 @router.post('/{pid}/snapshots')
 def snapshots(request: Request, pid: str, data: p.Batch):
     return p.confirm(request.scope['portfolio_owner'], pid, data)
+
+
+@router.post('/{pid}/entries')
+def post_entries(request: Request, pid: str, data: ledger.Post):
+    return ledger.post(request.scope['portfolio_owner'], pid, data)
+
+
+@router.post('/{pid}/performance')
+def performance(request: Request, pid: str, data: portfolio_returns.Period):
+    return portfolio_returns.performance(request.scope['portfolio_owner'], pid, data)
 
 
 @router.post('/{pid}/views')

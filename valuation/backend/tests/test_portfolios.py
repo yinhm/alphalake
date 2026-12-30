@@ -10,7 +10,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from api import portfolios
 from api.main import app
-from application import portfolio as p, store
+from application import ledger as l, portfolio as p, portfolio_returns as perf, store
 from tools import portfolio_setup
 
 DAY = '2026-12-28'
@@ -18,7 +18,7 @@ NEXT = '2026-12-29'
 OWNER = 'local'
 
 
-def prices(day, symbols, since):
+def prices(day, symbols, since, history=None):
     fx = dict(value='0.85507', fixing_date=day, release_id=1, age_days=0)
     rows = []
     for i, (symbol, price, company) in enumerate([
@@ -30,7 +30,10 @@ def prices(day, symbols, since):
         rows.append(dict(symbol=symbol, price_status='same_day', name=symbol, instrument_id=i,
                          price_date=day, list_code='test', close=D(price), company_id=company,
                          currency='HKD' if hk else 'CNY', fx_cny=D(fx['value']) if hk else D(1)))
-    return dict(day=day, hkd=fx, prices=rows, actions=[])
+    body = dict(day=day, hkd=fx, prices=rows, actions=[])
+    if history:
+        body['history'] = [dict(day=d, prices={r['symbol']: r for r in rows}) for d in (history, day)]
+    return body
 
 
 @pytest.fixture
@@ -267,12 +270,14 @@ def test_remote_session_is_private_and_revocable(local):
     assert second.get(url).status_code == 401
 
 
-@pytest.mark.parametrize('version', [1, 2])
+@pytest.mark.parametrize('version', [1, 2, 3])
 def test_upgrade_preserves_owners(tmp_path, monkeypatch, version):
     monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
     monkeypatch.setattr(portfolio_setup, 'KEY', tmp_path / 'key')
     with sqlite3.connect(store.database_path()) as db:
-        schema = store.SCHEMA.replace(store.SESSION_DDL, '')
+        schema = store.SCHEMA.replace(store.LEDGER_DDL, '')
+        if version < 3:
+            schema = schema.replace(store.SESSION_DDL, '')
         if version == 1:
             schema = schema.replace(store.PORTFOLIO_DDL, '')
         db.executescript(schema + f'PRAGMA user_version={version};')
@@ -337,3 +342,203 @@ def test_repeated_security_aggregates_cash_once_and_rejects_race(demo, monkeypat
     with store.connect() as db:
         assert p.read_view(db, OWNER, pid, 1) == v
         assert len(p.detail(db, OWNER, pid, DAY)['history']) == 1
+
+
+
+def entry(aid, kind, ref, day=DAY, **values):
+    return dict(account_id=aid, kind=kind, external_id=ref, day=day, **values)
+
+
+def post(pid, *rows, **kw):
+    change = l.Post(entries=list(rows), **kw)
+    preview = l.post(OWNER, pid, change)
+    change.digest = preview['digest']
+    return l.post(OWNER, pid, change)
+
+
+def get_book(pid, day=NEXT):
+    with store.connect() as db:
+        return l.journal(db, OWNER, pid, day)
+
+
+def test_ledger_book_costs_actions_void_and_replay(demo):
+    pid, batch = demo
+    a, b = [r.id for r in batch.accounts]
+    s = 'sh600941'
+    changes = [entry(a, 'opening', 'o'), entry(b, 'opening', 'o'),
+               entry(a, 'deposit', 'cash', currency='CNY', amount='5000'),
+               entry(a, 'buy', 'b1', symbol=s, shares=10, price='95', fee='2'),
+               entry(a, 'buy', 'b2', symbol=s, shares=10, price='105', fee='3'),
+               entry(a, 'sell', 's1', NEXT, symbol=s, shares=3, price='110', fee='1'),
+               entry(a, 'transfer', 't', NEXT, target_id=b, symbol=s, shares=4),
+               entry(a, 'dividend', 'd', NEXT, symbol=s, currency='CNY', amount='50', fee='10'),
+               entry(a, 'fx', 'fx', NEXT, currency='CNY', amount='850', received='1000', fee='2'),
+               entry(a, 'cash_transfer', 'c', NEXT, currency='HKD', target_id=b, amount='100'),
+               entry(b, 'withdraw', 'w', NEXT, currency='HKD', amount='80')]
+    req = l.Post(entries=changes, source='test')
+    token = l.post(OWNER, pid, req)['digest']
+    assert not get_book(pid)['entries']
+    req.digest = token
+    result = l.post(OWNER, pid, req)
+    assert result['saved'] == len(changes)
+    assert l.post(OWNER, pid, req)['skipped'] == len(changes)
+    book = get_book(pid)
+    assert len(book['entries']) == len(changes)
+    assert book['balances'][a]['cash'] == {'CNY':'2512.00', 'HKD':'900.00'}
+    assert book['balances'][b]['cash']['HKD'] == '20.00'
+    sale = next(x for x in book['entries'] if x['kind'] == 'sell')
+    assert sale['realized'] == '28.25'
+    assert book['balances'][a]['results']['CNY'] == dict(realized='28.25', dividends='40.00')
+    view = value(pid, NEXT, 'ledger')
+    assert view['total'] == p.money(D('2512') + D(920)*D('.85507') + 17*D('106.25'))
+    pos = {x['account_id']:x for x in view['lines'] if x['issuer']}
+    assert pos[a]['cost']['amount'] == '1303.25' and pos[b]['cost']['amount'] == '401.00'
+    assert pos[a]['cost_delta'] == '78.00'
+    assert get_book(pid, DAY)['balances'][a]['cash'] == {'CNY':'2995.00'}
+    with pytest.raises(HTTPException, match='冲突'):
+        post(pid, dict(changes[2], amount='2000'), source='test')
+    with pytest.raises(HTTPException, match='现金不足'):
+        post(pid, void_id=changes_id(book, 'cash'), reason='上游撤销')
+    with pytest.raises(HTTPException, match='持仓不足'):
+        post(pid, entry(a, 'sell', 'bad', symbol=s, shares=21, price='100'))
+    assert get_book(pid) == book
+    post(pid, void_id=sale['id'], reason='重复成交')
+    updated = value(pid, NEXT, 'ledger')
+    assert updated['version'] != view['version']
+    assert next(x for x in get_book(pid)['entries'] if x['id']==sale['id'])['void_reason'] == '重复成交'
+    with store.connect() as db:
+        assert p.read_view(db, OWNER, pid, view['version']) == view
+
+
+def changes_id(book, ref):
+    return next(x['id'] for x in book['entries'] if x['external_id'] == ref)
+
+
+def test_opening_and_independent_reconciliation(demo):
+    pid, batch = demo
+    confirm(pid, batch)
+    a, b = [r.id for r in batch.accounts]
+    with store.connect() as db:
+        openings = [entry(k, 'opening', 'start', snapshot_id=p.snapshot(db, OWNER, k, DAY)['id']) for k in (a,b)]
+    post(pid, *openings)
+    assert value(pid, DAY, 'ledger')['total'] == value(pid)['total']
+    sale = entry(a, 'sell', 's', symbol='sh600941', shares=100, price='101')
+    with pytest.raises(HTTPException, match='次日'):
+        post(pid, sale)
+    req = l.Post(entries=[dict(sale,day=NEXT)])
+    req.digest = l.post(OWNER, pid, req)['digest']
+    post(pid, entry(a, 'deposit', 'flow', NEXT, amount='1', currency='CNY'))
+    with pytest.raises(HTTPException, match='重新预览'):
+        l.post(OWNER, pid, req)
+    result = post(pid, dict(sale,day=NEXT))
+    assert result['entries'][0]['realized'] is None
+    batch.day = NEXT
+    confirm(pid, batch)
+    gap = get_book(pid)['balances'][a]['reconciliation']
+    assert gap['complete'] and {x['key'] for x in gap['differences']} == {'sh600941','CNY'}
+    assert get_book(pid)['balances'][a]['cash']['CNY'] == '30101.00'
+    with pytest.raises(HTTPException):
+        l.post('stranger', pid, req)
+
+
+def test_ledger_http_contract(local, demo):
+    pid, batch = demo
+    a = batch.accounts[0].id
+    origin = 'http://127.0.0.1:8080'
+    client = TestClient(app, base_url=origin, client=('127.0.0.1', 5400))
+    url = '/api/portfolios/' + pid
+    data = dict(entries=[entry(a,'opening','new')])
+    client.headers['Origin'] = origin
+    assert client.post(url+'/entries', json=data).status_code == 401
+    assert client.post('/api/portfolios/session',headers={'Authorization':'Bearer '+local.read_text().strip()}).status_code == 200
+    for invalid in [dict(owner_id='x'), dict(entries=[dict(data['entries'][0], price='1')])]:
+        assert client.post(url+'/entries', json={**data,**invalid}).status_code == 422
+    result = client.post(url+'/entries', json=data)
+    assert result.status_code == 200
+    assert client.post(url+'/entries', json=dict(data, digest=result.json()['digest'])).json()['saved'] == 1
+    body = client.get(url+'?day='+DAY)
+    assert body.headers['cache-control'] == 'private, no-store'
+    assert body.json()['ledger']['balances'][a]['opening'] == DAY
+    assert client.post(url+'/performance', json=dict(day=NEXT,start=DAY)).status_code == 422
+
+
+def test_performance_flows_benchmarks_and_partial(demo, monkeypatch):
+    pid, batch = demo
+    a, b = [r.id for r in batch.accounts]
+    s = 'sh600941'
+    post(pid, entry(a,'opening','begin'), entry(b,'opening','begin'),
+        entry(a,'deposit','c',currency='CNY',amount='1000'),
+        entry(a,'buy','b',symbol=s,shares=10,price='100'),
+        entry(a,'transfer','t',NEXT,target_id=b,symbol=s,shares=2),
+        entry(b,'deposit','h',NEXT,currency='HKD',amount='200'),
+        entry(b,'cash_transfer','move',NEXT,currency='HKD',amount='20',target_id=a),
+        entry(a,'withdraw','draw',NEXT,currency='HKD',amount='10'))
+    with store.connect(write=True) as db:
+        single = p.create(db,OWNER,'独立')['id']
+        p.membership(db,OWNER,single,p.Member(account_id=a,day=DAY))
+    hist = [dict(day=day, fx=fx, prices={s:dict(close=close,instrument_id=1),
+                'sh000300':dict(close=hs),'hkHSI':dict(close=100)})
+            for day,fx,close,hs in [(DAY,'0.8',100,3000),(NEXT,'0.9',110,3030)]]
+    body = dict(history=hist, actions=[])
+    monkeypatch.setattr(p,'market',lambda *args,**kwargs:body)
+    period = perf.Period(start=DAY,day=NEXT)
+    result = perf.performance(OWNER,pid,period)
+    last = result['points'][-1]
+    assert last['total']=='1271.00' and last['incoming']=='180.00' and last['outgoing']=='9.00'
+    assert result['profit']=='100.00' and result['twr']=='8.47'
+    assert last['sh000300']=='1.00' and last['hkHSI']=='12.50'
+    one = perf.performance(OWNER,single,period)
+    assert one['points'][-1]['outgoing']=='229.00' and one['net']=='-211.00' and one['profit']=='100.00'
+    body['actions'] = [dict(action_date=NEXT,action_type='scale',symbol=s)]
+    assert perf.performance(OWNER,pid,period)['twr'] is None
+    body['actions'] = []
+    hist[-1]['prices'][s]['close'] = None
+    missing = perf.performance(OWNER,pid,period)
+    assert missing['twr'] is missing['xirr'] is missing['profit'] is None
+    assert missing['points'][-1]['issues']
+    assert perf.xirr({'2025-01-01':-100,'2026-01-01':110})=='10.00'
+    assert perf.xirr({'2025-01-01':-100,'2026-01-01':90})=='-10.00'
+    assert perf.xirr({'2023-01-01':-100,'2024-01-01':230,'2024-12-31':-132}) is None
+    assert perf.xirr({'2025-01-01':0,'2026-01-01':20}) is None
+
+
+def test_share_verification_and_unmatched_cash_flow(demo, monkeypatch):
+    pid, batch = demo
+    a, b = [r.id for r in batch.accounts]
+    s = 'HK.00941'
+    opening = entry(a,'opening','start')
+    post(pid,opening,entry(b,'opening','start'),
+         entry(a,'deposit','amount',currency='HKD',amount='2000'),
+         entry(a,'buy','trade',symbol=s,shares=10,price='100',fee='1'))
+    with pytest.raises(HTTPException, match='重复设置'):
+        post(pid,dict(opening,external_id='again'))
+    with pytest.raises(HTTPException, match='现金不足'):
+        post(pid,entry(a,'withdraw','oops',NEXT,currency='HKD',amount='1999'),
+             entry(a,'deposit','late',NEXT,currency='HKD',amount='2000'))
+    assert len(get_book(pid)['entries']) == 4
+
+    def action(day,symbols,since):
+        out=prices(day,symbols,since)
+        if since < NEXT <= day:
+            out['actions'] = [dict(action_date=NEXT,action_type='scale',symbol=s)]
+        return out
+    monkeypatch.setattr(p,'market',action)
+    assert value(pid,NEXT,'ledger')['total'] is None
+    post(pid,entry(a,'adjust','check',NEXT,symbol=s,shares=20,note='拆股后股数'))
+    current = value(pid,NEXT,'ledger')
+    assert current['total'] is not None
+    assert next(x for x in current['lines'] if x['issuer'])['cost']['amount']=='1001.00'
+    post(pid,entry(a,'sell','exit',NEXT,symbol=s,shares=20,price='55',fee='5'))
+    closed=get_book(pid)['balances'][a]
+    assert not closed['positions'] and closed['cash']['HKD']=='2094.00'
+    assert closed['results']['HKD']['realized']=='94.00'
+
+
+def test_no_silent_performance_for_membership_change(demo):
+    pid, batch = demo
+    with store.connect(write=True) as db:
+        p.membership(db,OWNER,pid,p.Member(day=NEXT,account_id=batch.accounts[0].id,leave=True))
+    with pytest.raises(HTTPException, match='成员'):
+        perf.performance(OWNER,pid,perf.Period(day=NEXT,start=DAY))
+    with pytest.raises(HTTPException, match='两个日期'):
+        perf.performance(OWNER,pid,perf.Period(day=NEXT,start=NEXT))

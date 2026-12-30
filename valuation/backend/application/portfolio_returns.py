@@ -1,0 +1,205 @@
+"""按自然日收盘重放。区间取期初日收盘后到期末日收盘。"""
+from collections import defaultdict
+from datetime import date
+from decimal import Decimal as D, localcontext
+from math import exp, expm1, fsum
+
+from pydantic import Field
+
+from application import ledger as l, portfolio as p
+from application.store import connect
+
+
+class Period(p.Day):
+    start: str = Field(pattern=r'^\d{4}-\d\d-\d\d$')
+
+
+def xirr(flows):
+    """以 log(1+r) 求根，避免折现因子在负利率时溢出。"""
+    values = sorted((date.fromisoformat(k), float(v)) for k, v in flows.items() if v)
+    if len(values) < 2 or not min(x for _, x in values) < 0 < max(x for _, x in values):
+        return None
+    terms = [((d-values[0][0]).days/365, v) for d, v in values]
+
+    def npv(rate):
+        origin = terms[-1][0] if rate < 0 else 0
+        return fsum(value * exp(-rate * (years-origin)) for years, value in terms)
+
+    # 出入金多次变号时，分段检查多个根，不按初始猜测选收益率。
+    changes = sum((a[1] > 0) != (b[1] > 0) for a, b in zip(terms, terms[1:]))
+    steps = 320 if changes > 1 else 1
+    left, prev, roots = -16, npv(-16), []
+    for i in range(1, steps + 1):
+        right = -16 + i * 32 / steps
+        value = npv(right)
+        if value == 0 or value * prev < 0:
+            lo, hi = left, right
+            if value:
+                for _ in range(64):
+                    mid = (lo + hi) / 2
+                    if prev * npv(mid) > 0:
+                        lo = mid
+                    else:
+                        hi = mid
+            roots.append(hi)
+        left, prev = right, value
+    return p.money(D(str(expm1(roots[0]))) * 100) if len(roots) == 1 else None
+
+
+def mark(row, pos, actions):
+    s = pos['symbol']
+    price = row['prices'].get(s)
+    if not price or not price['close'] or price['instrument_id'] != pos['instrument_id']:
+        return None
+    if s in actions and actions[s] > pos['verified_day']:
+        return None
+    return D(price['close']) * int(pos['shares'])
+
+
+def rate(row, ccy):
+    return D(1) if ccy == 'CNY' else D(row['fx']) if row['fx'] else None
+
+
+def net_assets(row, books, ids, actions):
+    issues = set()
+    value = D(0)
+    for aid in ids:
+        book = books[aid]
+        for pos in book['positions'].values():
+            s = pos['symbol']
+            amount = mark(row, pos, actions)
+            fx = rate(row, l.native(s))
+            if amount is None:
+                issues.add(s + (' 须确认股数' if actions.get(s, '') > pos['verified_day'] else ' 缺价或身份待核'))
+            elif fx:
+                value += amount * fx
+            else:
+                issues.add('缺港元汇率')
+        for ccy, amount in book['cash'].items():
+            if D(amount):
+                fx = rate(row, ccy)
+                if fx:
+                    value += D(amount) * fx
+                else:
+                    issues.add('缺港元汇率')
+    return (None if issues else value), issues
+
+
+def external(row, events, ids):
+    incoming = outgoing = D(0)
+    for e in events:
+        inside = e['account_id'] in ids
+        if e['kind'] in ('deposit', 'withdraw') and inside:
+            inward = e['kind'] == 'deposit'
+            amount = D(e['amount'])
+        elif e.get('target_id') and inside != (e['target_id'] in ids):
+            inward = not inside
+            amount = mark(row, e, {}) if e['kind'] == 'transfer' else D(e['amount'])
+        else:
+            continue
+        fx = rate(row, e.get('currency') or l.native(e['symbol']))
+        if not fx or amount is None:
+            return None, None
+        if inward:
+            incoming += amount * fx
+        else:
+            outgoing += amount * fx
+    return incoming, outgoing
+
+
+def period_data(db, owner, pid, req):
+    members = p.members(db, owner, pid, req.day)
+    ids = {a['id'] for a in members}
+    if not ids or any(a['start_date'] > req.start for a in members) or db.execute(
+            """SELECT 1 FROM portfolio_account WHERE owner_id=? AND portfolio_id=?
+            AND end_date>? AND end_date<=?""", (owner, pid, req.start, req.day)).fetchone():
+        p.fail('区间内组合成员有变动或为空，请按成员稳定的区间分别查看')
+    rows = [e for e in l.entries(db, owner, req.day) if not e['voided_at']]
+    books = l.replay(db, owner, [e for e in rows if e['day'] <= req.start])
+    if not ids <= books.keys():
+        p.fail('请先为所有账户设置期初，起始日不能早于最晚期初')
+    changes = defaultdict(list)
+    for e in rows:
+        if e['day'] > req.start:
+            changes[e['day']].append(e)
+    return ids, books, changes
+
+
+def performance(owner, pid, req):
+    req.validate_day()
+    p.Day(day=req.start).validate_day()
+    count = (date.fromisoformat(req.day) - date.fromisoformat(req.start)).days + 1
+    if not 2 <= count <= 3660:
+        p.fail('请选择至少两个日期，单次不超过 3,660 天')
+    with connect() as db:
+        ids, books, changes = period_data(db, owner, pid, req)
+        frozen = p.digest([sorted(ids), books, changes])
+    symbols = {s for key in ids for s in books[key]['positions']}
+    symbols.update(e['symbol'] for group in changes.values() for e in group if e.get('symbol')
+                   and (e['account_id'] in ids or e.get('target_id') in ids))
+    if count * (len(symbols) + 2) > 120000:
+        p.fail('本次计价超过 12 万个证券日，请缩短区间')
+    since = min([req.start, *[pos['verified_day'] for k in ids for pos in books[k]['positions'].values()]])
+    body = p.market(req.day, symbols, since, history=req.start)
+    history = body.get('history') or []
+    if len(history) != count or any(date.fromisoformat(row['day']).toordinal() !=
+            date.fromisoformat(req.start).toordinal() + i for i, row in enumerate(history)):
+        p.fail('缺少完整的区间行情日历', 503)
+    with connect() as db, localcontext() as ctx:
+        ctx.prec = 60
+        current, state, updated = period_data(db, owner, pid, req)
+        if p.digest([sorted(current), state, updated]) != frozen:
+            p.fail('流水或成员发生变化，请重新计算', 409)
+        actions = {}
+        pending = iter(e for e in body.get('actions') or [] if p.check_shares(e))
+        action = next(pending, None)
+        flows, base, points = defaultdict(D), {}, []
+        nav = D(1)
+        previous = first = net = D(0)
+        for i, row in enumerate(history):
+            day = row['day']
+            while action and action['action_date'] <= day:
+                actions[action['symbol']] = action['action_date']
+                action = next(pending, None)
+            events = changes.get(day, [])
+            for e in events:
+                l.apply(db, owner, books, e)
+            value, issues = net_assets(row, books, ids, actions)
+            inc, out = external(row, events, ids)
+            if i == 0:
+                first = value
+                if value is not None:
+                    flows[day] -= value
+            if inc is None:
+                issues.add('跨账户转入转出缺价或缺汇率')
+                net = None
+            else:
+                flows[day] += out - inc
+                if net is not None:
+                    net += inc - out
+            if value is None or inc is None:
+                nav = None
+            elif i and nav is not None:
+                if previous + inc:
+                    nav *= (value + out) / (previous + inc)
+                elif value + out:
+                    nav = None
+                    issues.add('期初无可投资本金')
+            previous = value
+            point = dict(day=day, total=p.money(value), incoming=p.money(inc), outgoing=p.money(out),
+                         nav=str(nav.quantize(D('.00000001'))) if nav is not None else None,
+                         twr=p.money((nav - 1) * 100) if nav is not None else None, issues=sorted(issues),
+                         fx_date=row.get('fixing_date'))
+            for s, ccy in [('sh000300','CNY'), ('hkHSI','HKD')]:
+                close = row['prices'].get(s, {}).get('close')
+                fx = rate(row, ccy)
+                price = D(close) * fx if close and fx else None
+                if not i:
+                    base[s] = price
+                point[s] = p.money((price / base[s] - 1) * 100) if price and base[s] else None
+            points.append(point)
+        valid = first is not None and value is not None and net is not None
+        if valid:
+            flows[req.day] += value
+        return dict(points=points, net=p.money(net), profit=p.money(value-first-net) if valid else None,
+                    xirr=xirr(flows) if valid else None, twr=points[-1]['twr'], currency='CNY')

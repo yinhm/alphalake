@@ -8,7 +8,22 @@ from data_sources.paths import workspace_path
 from knowledge.schema import DDL as KB_DDL
 
 APP_ID = 0x414C414B
-VERSION = 3
+VERSION = 4
+LEDGER_DDL = """
+CREATE TABLE account_entry (
+    id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, account_id TEXT NOT NULL, target_id TEXT,
+    day TEXT NOT NULL, kind TEXT NOT NULL, snapshot_id INTEGER REFERENCES account_snapshot,
+    source TEXT NOT NULL, external_id TEXT NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)),
+    recorded_at TEXT NOT NULL, voided_at TEXT, void_reason TEXT,
+    UNIQUE(owner_id,account_id,source,external_id),
+    FOREIGN KEY(owner_id,account_id) REFERENCES account,
+    FOREIGN KEY(owner_id,target_id) REFERENCES account,
+    CHECK((voided_at IS NULL)=(void_reason IS NULL))
+);
+CREATE UNIQUE INDEX account_opening ON account_entry(owner_id,account_id)
+    WHERE kind='opening' AND voided_at IS NULL;
+CREATE INDEX ledger_order ON account_entry(owner_id,day,id);
+"""
 SESSION_DDL = """
 CREATE TABLE portfolio_session (
     digest TEXT PRIMARY KEY NOT NULL, expires_at INTEGER NOT NULL
@@ -117,6 +132,7 @@ CREATE TABLE cash_balance (
 );
 {PORTFOLIO_DDL}
 {SESSION_DDL}
+{LEDGER_DDL}
 """
 
 
