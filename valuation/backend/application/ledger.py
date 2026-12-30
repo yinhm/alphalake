@@ -177,22 +177,19 @@ def apply(db, owner, books, e):
         snap = p.snapshot(db, owner, aid, day, sid) if sid else None
         if aid in books and books[aid]['traded']:
             p.fail('补录交易跨越已确认的收盘余额，请先核对起始日期')
-        if sid and (not snap or snap['as_of'] != day or (kind == 'opening' and not (
-                snap['cash_complete'] and snap['positions_complete']))):
-            p.fail('期初须为该账户当日已完整确认的快照')
+        if sid and (not snap or snap['as_of'] != day):
+            p.fail('期初须为该账户当日已保存的余额')
         for v in snap['positions'] if snap else ():
             if v['cost']:
                 v['cost'].update(basis='diluted', source='券商摊薄')
         books[aid] = dict(opening=day, snapshot_id=sid, traded=kind=='opening',
-            complete=not snap or bool(snap['cash_complete'] and snap['positions_complete']), cash=snap['cash'] if snap else {'CNY':'0.00'},
+            cash=snap['cash'] if snap else {'CNY':'0.00'},
             positions={v['symbol']: dict(v, verified_day=day) for v in snap['positions']} if snap else {}, ids=[])
     for key in [aid] + ([e['target_id']] if e.get('target_id') else []):
         if key not in books:
             p.fail(f'{day} 流水缺少期初，请先启用相关账户')
         b = books[key]
         if kind not in ('opening','balance'):
-            if not b['complete']:
-                p.fail('请先完整确认期初持仓和现金')
             b['traded'] = True
         if kind not in ('opening','balance') and b['snapshot_id'] and day == b['opening']:
             p.fail('快照为收盘余额，只能从次日起记账')
@@ -290,8 +287,7 @@ def rolled(db, owner, pid, day):
         a['source'] = 'ledger' if b['traded'] else ('confirmed' if b['day']==day else 'carried')
         a['snapshot'] = dict(positions=sorted(b['positions'].values(),key=lambda x:p.ticker(x['symbol'])),
             cash=b['cash'], as_of=day if b['traded'] else b['day'], opening=b['opening'],
-            positions_complete=bool(not confirmed or confirmed['positions_complete']),
-            cash_complete=bool(not confirmed or confirmed['cash_complete']), confirmed_at=b['updated'],
+            confirmed_at=b['updated'],
             reason='交易流水' if b['traded'] else confirmed['reason'])
     return accounts
 
@@ -304,8 +300,6 @@ def journal(db, owner, pid, day):
     balances = {}
     for aid in regions.keys() & books.keys():
         b = books[aid]
-        if not b['complete']:
-            continue
         data = dict(balance(b, regions[aid]), traded=b['traded'])
         data['results'] = {}
         for ccy in ('CNY', 'HKD'):
@@ -328,9 +322,7 @@ def journal(db, owner, pid, day):
                 want = then['cash'].get(k, '0.00')
                 if value != want:
                     diff.append(dict(key=k, actual=value, expected=want))
-            complete = bool(actual['positions_complete'] and actual['cash_complete'])
-            data['reconciliation'] = dict(day=when, revision=actual['revision'], complete=complete,
-                                          differences=diff if complete else [])
+            data['reconciliation'] = dict(day=when, revision=actual['revision'], differences=diff)
         balances[aid] = data
     return dict(balances=balances, entries=[r for r in reversed(rows)
                 if r['account_id'] in regions or r.get('target_id') in regions])

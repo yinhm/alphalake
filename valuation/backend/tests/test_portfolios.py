@@ -54,7 +54,7 @@ def demo(local):
         ids = [p.add_account(db, OWNER, pid, p.NewAccount(day=DAY, alias=alias, region=region))['id']
                for alias, region in [('内地','mainland'), ('香港','hongkong')]]
     def balance(i, cash, positions):
-        return p.Balance(id=ids[i], positions_complete=True, cash_complete=True, cash=cash,
+        return p.Balance(id=ids[i], previous_id=None, cash=cash,
                          positions=[p.Holding(symbol=s, shares=n) for s, n in positions])
     return pid, p.Batch(day=DAY, accounts=[
         balance(0, {'CNY': '20000'}, [('sh600941', '500'), ('sz300866', '400')]),
@@ -62,8 +62,10 @@ def demo(local):
 
 
 def confirm(pid, r):
-    r.digest = None
-    r.digest = p.confirm(OWNER, pid, r)['digest']
+    with store.connect() as db:
+        for a in r.accounts:
+            old = p.snapshot(db, OWNER, a.id, r.day)
+            a.previous_id = old and old['id']
     return p.confirm(OWNER, pid, r)['saved']
 
 
@@ -116,18 +118,11 @@ def test_edit_conflict_and_explicit_removal(demo):
     pid, r = demo
     stale = r.model_copy(deep=True)
     stale.accounts[0].positions[0].shares = '450'
-    stale.digest = p.confirm(OWNER, pid, stale)['digest']
     assert confirm(pid, r) == 2
     with pytest.raises(HTTPException) as exc:
         p.confirm(OWNER, pid, stale)
     assert exc.value.status_code == 409
     r.accounts[0].positions.pop()
-    with pytest.raises(HTTPException, match='移除'):
-        confirm(pid, r)
-    r.remove = True
-    with pytest.raises(HTTPException, match='原因'):
-        confirm(pid, r)
-    r.reason = '口径修正'
     assert confirm(pid, r) == 1
     r.accounts[0].positions *= 2
     with pytest.raises(HTTPException, match='重复证券'):
@@ -148,15 +143,11 @@ def test_cash_only_zero_and_unverified(demo):
         a.positions.clear()
     assert confirm(pid, r) == 2
     assert value(pid)['total'] == '24275.35'
-    r.reason = '待确认'
-    r.remove = True
     r.accounts[0].cash = {}
-    r.accounts[0].cash_complete = False
     assert confirm(pid, r) == 1
     v = value(pid)
-    assert v['total'] is None and v['known'] == '4275.35' and v['missing']
+    assert v['total'] == v['known'] == '4275.35' and not v['missing']
     for a in r.accounts:
-        a.cash_complete = True
         a.cash = {'CNY': '0'}
     assert confirm(pid, r) == 2
     zero = value(pid)
@@ -494,7 +485,7 @@ def test_opening_and_independent_reconciliation(demo):
     batch.day = NEXT
     confirm(pid, batch)
     gap = get_book(pid)['balances'][a]['reconciliation']
-    assert gap['complete'] and {x['key'] for x in gap['differences']} == {'sh600941','CNY'}
+    assert {x['key'] for x in gap['differences']} == {'sh600941','CNY'}
     assert get_book(pid)['balances'][a]['cash']['CNY'] == '30101.00'
     with pytest.raises(HTTPException):
         l.post('stranger', pid, req)
@@ -726,7 +717,7 @@ def test_date_view_mixes_sources_without_lookahead_or_double_counting(demo):
     assert value(pid, NEXT)['total'] == next_view['total']
     with store.connect(write=True) as db:
         c = p.add_account(db, OWNER, pid, p.NewAccount(day=DAY, alias='后来确认',region='mainland'))['id']
-    batch.accounts = [p.Balance(id=c, positions_complete=True, cash_complete=True, cash={'CNY':'50'}, positions=[])]
+    batch.accounts = [p.Balance(id=c, previous_id=None, cash={'CNY':'50'}, positions=[])]
     assert confirm(pid, batch) == 1
     early = value(pid)
     assert early['total'] is None and early['known']=='255284.62'
@@ -740,7 +731,6 @@ def test_previous_holdings_cannot_block_current_view(demo, monkeypatch):
     confirm(pid, batch)
     batch.day = NEXT
     batch.accounts[0].positions.pop()
-    batch.remove = True
     confirm(pid, batch)
     monkeypatch.setattr(p, 'MAX_SYMBOLS', 3)
     def limited(day, symbols, since, history=None):
@@ -825,7 +815,7 @@ def test_fund_positions_and_untracked_warnings(demo, monkeypatch):
                 list_code='portfolio_funds', price_status='same_day', currency='CNY', fx_cny=D(1), close=D(close)))
         return body
     monkeypatch.setattr(p, 'market', funds)
-    assert not p.confirm(OWNER,pid,batch)['summary'][0]['warnings']
+    assert not p.confirm(OWNER,pid,batch)['warnings']
     confirm(pid, batch)
     v = value(pid)
     assert v['known'] == '104573.00' and len(v['issuers']) == 2 and not v['research']
@@ -835,8 +825,8 @@ def test_fund_positions_and_untracked_warnings(demo, monkeypatch):
          entry(account.id,'sell','fund-sale',NEXT,symbol='sz161130',shares=100,price='4.5'))
     assert value(pid,NEXT)['known']=='104570.20'
     account.positions.append(p.Holding(symbol='sz160000',shares='1'))
-    batch.digest = None
-    warnings = p.confirm(OWNER,pid,batch)['summary'][0]['warnings']
+    account.previous_id = sid
+    warnings = p.confirm(OWNER,pid,batch)['warnings']
     assert len(warnings)==1 and 'sz160000' in warnings[0] and '暂不计价' in warnings[0]
 
 

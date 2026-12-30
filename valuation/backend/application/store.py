@@ -8,7 +8,7 @@ from data_sources.paths import workspace_path
 from knowledge.schema import DDL as KB_DDL
 
 APP_ID = 0x414C414B
-VERSION = 7
+VERSION = 8
 ACCOUNT_DDL = """
 CREATE TABLE account (
     owner_id TEXT NOT NULL, id TEXT NOT NULL, portfolio_id TEXT NOT NULL, alias TEXT NOT NULL,
@@ -27,8 +27,6 @@ LEDGER_DDL = """
 CREATE TABLE reconciliation (
     id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, account_id TEXT NOT NULL, as_of TEXT NOT NULL,
     revision INTEGER NOT NULL CHECK(revision>0), confirmed_at TEXT NOT NULL, source_sha256 TEXT NOT NULL,
-    positions_complete INTEGER NOT NULL CHECK(positions_complete IN (0,1)),
-    cash_complete INTEGER NOT NULL CHECK(cash_complete IN (0,1)),
     parent_id INTEGER REFERENCES reconciliation, reason TEXT NOT NULL,
     UNIQUE(owner_id,account_id,as_of,revision),
     FOREIGN KEY(owner_id,account_id) REFERENCES account

@@ -115,8 +115,6 @@ def period_data(db, owner, pid, req):
     books = l.replay(db, owner, [e for e in rows if e['day'] <= req.start])
     if not ids <= books.keys():
         p.fail('请先为所有账户设置期初，起始日不能早于最晚期初')
-    if any(not books[k]['complete'] for k in ids):
-        p.fail('起始日持仓和现金尚未完整确认')
     changes = defaultdict(list)
     for e in rows:
         if e['day'] > req.start:

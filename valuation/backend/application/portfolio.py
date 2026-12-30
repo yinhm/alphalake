@@ -48,8 +48,7 @@ class Holding(Input):
 
 class Balance(Input):
     id: Label
-    positions_complete: bool
-    cash_complete: bool
+    previous_id: int | None = Field(gt=0)
     positions: list[Holding] = Field(max_length=600)
     cash: dict[Currency, Money]
 
@@ -68,9 +67,6 @@ class Day(Input):
 
 class Batch(Day):
     accounts: list[Balance] = Field(min_length=1, max_length=50)
-    reason: str = Field(default='', max_length=200)
-    digest: str | None = None
-    remove: bool = False
 
 
 class NewAccount(Day):
@@ -274,8 +270,8 @@ def snapshot(db, owner, aid, day, sid=None):
 
 
 def record_balance(db, owner, aid, day, rev, stamp, checksum, reason, old, data, sid=None):
-    sid = db.execute("""INSERT INTO reconciliation VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-        (sid, owner, aid, day, rev, stamp, checksum, data['positions_complete'], data['cash_complete'],
+    sid = db.execute("""INSERT INTO reconciliation VALUES(?,?,?,?,?,?,?,?,?)""",
+        (sid, owner, aid, day, rev, stamp, checksum,
          old and old['id'], reason)).lastrowid
     positions = {v['symbol']:v for v in data['positions']}
     for change in differences(old, data):
@@ -311,8 +307,6 @@ def normalize(req, prices, current):
         if account.id in values:
             fail('重复账户')
         alias = current[account.id]['alias']
-        if account.cash_complete and not account.cash:
-            fail(f'{alias} · 已核对的现金至少填写一个币种，零现金请填 0')
         positions = {}
         for p in account.positions:
             if p.symbol in positions:
@@ -332,8 +326,7 @@ def normalize(req, prices, current):
                                     if '.' in p.cost.unit_amount else p.cost.unit_amount)
             positions[p.symbol] = item
         values[account.id] = dict(positions=sorted(positions.values(), key=lambda x: ticker(x['symbol'])),
-                                  cash={k: money(D(v)) for k, v in account.cash.items()},
-                                  positions_complete=account.positions_complete, cash_complete=account.cash_complete)
+                                  cash={k: money(D(v)) for k, v in account.cash.items()})
     return values
 
 
@@ -354,59 +347,49 @@ def confirm(owner, pid, req):
             fail('账户不在该日组合内', 404)
     symbols = {p.symbol for a in req.accounts for p in a.positions}
     prices = quotes(market(req.day, symbols, req.day)) if symbols else {}
-    with connect(write=req.digest is not None) as db:
+    with connect(write=True) as db:
         current = {a['id']: a for a in scope(db, owner, pid, req.day)}
         if any(a.id not in current for a in req.accounts):
-            fail('成员已变更，请重新预览', 409)
+            fail('成员已变更，请刷新后重试', 409)
         from application import ledger
         history = ledger.entries(db, owner, pid)
         data = normalize(req, prices, current)
-        summary = []
+        warnings = []
         changed = []
-        for aid, value in data.items():
+        for account in req.accounts:
+            aid = account.id
+            value = data[aid]
             a = current[aid]
             old = a['snapshot']
             same_day = old and old['as_of'] == req.day
-            if not same_day or any(old[k] != v for k, v in value.items()):
-                changed.append(aid)
-            changes = differences(old, value)
-            warnings = []
+            if same_day and all(old[k] == v for k, v in value.items()):
+                continue
+            if account.previous_id != (old and old['id']):
+                fail(f"{a['alias']} · 余额已变更，请刷新后重试", 409)
+            changed.append(aid)
             for pos in value['positions']:
                 code = pos['symbol']
                 q = prices.get(code)
                 if not pos['instrument_id']:
                     reason = PRICE_ERRORS.get(q['price_status']) if q else '未匹配到唯一的证券身份'
-                    warnings.append(f'{code} · {reason}。请核对代码、市场和日期，保存后暂不计价。')
+                    warnings.append(f'{code} · {reason}。请核对代码、市场和日期，暂不计价。')
                 elif q['price_status'] == 'last_available':
                     warnings.append(f"{code} · 未取得所选日有效报价，按 {q['price_date']} 收盘价估算。")
                 elif q['price_status'] not in ('same_day', 'closed_carried'):
                     reason = PRICE_ERRORS.get(q['price_status'], '缺报价')
-                    warnings.append(f'{code} · {reason}。可保存持仓，补齐当日行情后刷新。')
+                    warnings.append(f'{code} · {reason}。持仓已保存，补齐当日行情后刷新。')
                 elif q['list_code'] == 'outside':
                     warnings.append(f'{code} · 不在追踪名单内，后续行情需另行同步。')
-            summary.append(dict(trading=ledger.trading(history, aid, req.day), alias=a['alias'], changes=changes, warnings=warnings,
-                                previous=old and old['as_of'], correcting=bool(same_day and aid in changed)))
-        token = digest([owner, pid, req.day, req.reason, data, history, [current[id] for id in sorted(data)]])
-        if req.digest is None:
-            return dict(digest=token, summary=summary, values=data,
-                        names={s: q['name'] for s, q in prices.items() if q})
-        if not changed:
-            return dict(saved=0)
-        if token != req.digest:
-            fail('预览已过期，持仓或内容已变更，请重新预览', 409)
-        if any(c['after'] is None for s in summary for c in s['changes']) and not req.remove:
-            fail('请确认移除本次未列出的证券或余额')
-        if any(s['correcting'] for s in summary) and not req.reason.strip():
-            fail('同日更正须填写原因')
         for aid in changed:
             old, v = current[aid]['snapshot'], data[aid]
             rev = old['revision'] + 1 if old and old['as_of'] == req.day else 1
             stamp = now()
-            sid = record_balance(db, owner, aid, req.day, rev, stamp, digest(v), req.reason, old, v)
+            sid = record_balance(db, owner, aid, req.day, rev, stamp, digest(v), '', old, v)
             if not ledger.trading(history, aid, req.day):
                 ledger.balance_entry(db, owner, aid, req.day, sid, stamp)
-        ledger.rebuild(db, owner, pid)
-        return dict(saved=len(changed))
+        if changed:
+            ledger.rebuild(db, owner, pid)
+        return dict(saved=len(changed), warnings=warnings)
 
 PRICE_ERRORS = {'calendar_missing': '缺交易日历', 'calendar_conflict': '日历与行情冲突', 'before_listing': '尚未上市',
                 'delisted': '已退市', 'no_history': '无行情记录', 'open_day_missing': '开市缺价',
@@ -539,10 +522,6 @@ def holdings(day, accounts, body):
             missing.append(a['alias'] + ' · 截至所选日无持仓或现金记录')
             continue
         items = []
-        for flag, name in [('positions_complete', '证券'), ('cash_complete', '现金')]:
-            entry[flag] = bool(snap[flag])
-            if not snap[flag]:
-                missing.append(a['alias'] + ' · ' + name + '范围未确认')
         for p in snap['positions']:
             s, quantity = p['symbol'], D(p['shares'])
             q = prices.get(s) or {}
@@ -577,7 +556,7 @@ def holdings(day, accounts, body):
                               value=D(amount) * rate if rate else None if D(amount) else D(0)))
         for p in items:
             p.update(account_id=a['id'], alias=a['alias'], amount=money(p['value']))
-        if all((snap['positions_complete'], snap['cash_complete'])) and not any(r['issue'] for r in items):
+        if not any(r['issue'] for r in items):
             entry['total'] = money(totals(items))
         lines.extend(items)
     return lines, missing, sources, events
@@ -589,10 +568,10 @@ def calculate(db, day, accounts, body, limits):
     stocks = [p for p in lines if p['issuer']]
     cash = [p for p in lines if not p['issuer']]
     lines.sort(key=lambda p: (not p['issue'], -(p['value'] or 0)))
-    known = totals(lines) if lines else None
+    known = totals(lines) if lines or (sources and not missing) else None
     issues = sum(bool(p['issue']) for p in lines)
     total = None if issues or missing else known
-    subtotal = totals(stocks) if (all(a.get('positions_complete') for a in sources)
+    subtotal = totals(stocks) if (not missing
                                  and not any(p['issue'] for p in stocks)) else None
     for p in lines:
         p['weight'] = weight(p['value'], total)

@@ -52,7 +52,7 @@ def upgrade_ledger(db):
         l.insert_entry(db,r['owner_id'],e,r['source'],r['recorded_at'],r['id'],r['voided_at'],r['void_reason'])
     for r in db.execute('SELECT * FROM old_account_snapshot ORDER BY owner_id,account_id,as_of,revision'):
         sid,owner,aid,day = r['id'],r['owner_id'],r['account_id'],r['as_of']
-        data = dict(positions_complete=r['positions_complete'],cash_complete=r['cash_complete'],
+        data = dict(
                     cash={k:p.money(Decimal(c)/100) for k,c in db.execute(
                       'SELECT currency,cents FROM old_cash_balance WHERE snapshot_id=?',(sid,))},positions=[])
         for item in db.execute('SELECT * FROM old_position WHERE snapshot_id=? ORDER BY ticker',(sid,)):
@@ -92,7 +92,7 @@ def setup():
             db.row_factory = sqlite3.Row
             db.execute('PRAGMA foreign_keys=ON')
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2, 3, 4, 5, 6):
+            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2, 3, 4, 5, 6, 7):
                 # Rebuild the parent in a single transaction. Validate all child keys before commit.
                 db.execute('PRAGMA foreign_keys=OFF')
                 ddl = ((PORTFOLIO_DDL if version == 1 else '') +
@@ -120,7 +120,12 @@ def setup():
                     db.execute('DROP TABLE IF EXISTS portfolio_view')
                     if db.execute('PRAGMA foreign_key_check').fetchone():
                         raise ValueError('用户库外键不完整')
-                    upgrade_ledger(db)
+                    if version == 7:
+                        db.execute('ALTER TABLE reconciliation DROP COLUMN positions_complete')
+                        db.execute('ALTER TABLE reconciliation DROP COLUMN cash_complete')
+                        db.execute('DELETE FROM portfolio_daily')
+                    else:
+                        upgrade_ledger(db)
                     db.execute(f'PRAGMA user_version={store.VERSION}')
                     store.check(db)
                     if db.execute('PRAGMA foreign_key_check').fetchone():

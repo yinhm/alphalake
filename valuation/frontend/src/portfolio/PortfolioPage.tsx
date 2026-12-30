@@ -229,7 +229,7 @@ export default function PortfolioPage() {
           <button aria-label="后一天" onClick={()=>stepDay(1)} disabled={day>=catalog.today}><ChevronRight size={15}/></button>
         </div>
         <button className="pf-quiet" disabled={day===catalog.today} onClick={()=>{if(discard())run(()=>open(pid,'',editing,page))}}>今天</button>
-        <small>{editing?'持仓确认日':page==='journal'?'截至所选日的流水':page==='performance'?'收益区间终点':day===catalog.today?'当前持仓 · 人民币':'历史持仓 · 人民币'}</small>
+        <small>{editing?'持仓日期':page==='journal'?'截至所选日的流水':page==='performance'?'收益区间终点':day===catalog.today?'当前持仓 · 人民币':'历史持仓 · 人民币'}</small>
         {!editing&&page==='overview'&&<button className="pf-quiet pf-refresh" aria-label="刷新持仓" onClick={()=>run(()=>open())}><RefreshCw size={14}/>刷新</button>}
       </div>}
       {detail&&page==='journal'&&<Journal key={editKey} selected={selectedBook} {...{pid,day,detail,api,run,discard}}
@@ -240,6 +240,7 @@ export default function PortfolioPage() {
         }} overview={()=>open()}/>}
       {detail&&page==='performance'&&<Performance key={editKey} {...{pid,day,detail,api,run}}/>}
       {detail&&editing&&<Accounts key={editKey} {...{pid,day,detail,api,run,discard}} changed={()=>{dirty.current=true}} refresh={async(msg,done)=>{
+        if(done){dirty.current=false;setMessage(msg)}
         await open(pid,day,!done);setMessage(msg)
       }}/>}
       {pid&&!editing&&page==='overview'&&<>

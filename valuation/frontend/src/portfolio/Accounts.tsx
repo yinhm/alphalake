@@ -1,16 +1,12 @@
 import { useState, useId, type InputHTMLAttributes } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { unit, validSymbol, channels, regions, route, symbol, type Api, type Balance, type Region, type Detail, type Member, type Position, type Preview, type Run } from './types'
+import { unit, validSymbol, regions, route, symbol, type Api, type Balance, type Region, type Detail, type Member, type Position, type Run } from './types'
 
 function blank(a:Member):Balance{
   const s=a.snapshot
   return {id:a.id,positions:s?.positions.map(({symbol,shares,channel,cost})=>({symbol,shares,channel,cost}))??[],
-    cash:s?.cash??{},positions_complete:!!s?.positions_complete,cash_complete:!!s?.cash_complete}
+    cash:s?.cash??{}}
 }
-function change(value:unknown,key:string){
-  return Array.isArray(value)?value[0]+' '+unit(key)+(value[2]?' · '+(channels[value[2]]??value[2]):'')+(value[1]?' · 每'+unit(key)+' '+value[1].unit_amount+' '+value[1].currency+' · 合计 '+value[1].amount:''): String(value??'无')
-}
-
 function Field({label,error,submitted,...input}:InputHTMLAttributes<HTMLInputElement>&{label:string;error?:string;submitted:boolean}){
   const id=useId()
   const invalid=!!error&&submitted
@@ -57,15 +53,12 @@ function Editor({value,region,set,submitted}:{value:Balance;submitted:boolean;re
     </div>})}
     <div className="pf-inline">
       <button type="button" onClick={()=>set({...value,positions:[...positions,{symbol:'',shares:'',channel:null,cost:null}]})}><Plus size={14}/>添加持仓</button>
-      <label className="pf-check"><input type="checkbox" checked={value.positions_complete} onChange={e=>set({...value,positions_complete:e.target.checked})}/>已核对全部持仓{!positions.length?'（空仓）':''}</label>
     </div>
     <div className="pf-inline">
       {['CNY','HKD'].map(ccy=><Field key={ccy} label={ccy+' 现金'} submitted={submitted}
-        error={value.cash[ccy]&&!/^(0|[1-9]\d{0,13})(\.\d{1,2})?$/.test(value.cash[ccy])?'填非负金额，最多 2 位小数':
-          ccy==='CNY'&&value.cash_complete&&!Object.keys(value.cash).length?'已勾选核对现金，请至少填一种币种。零余额填 0':undefined}
+        error={value.cash[ccy]&&!/^(0|[1-9]\d{0,13})(\.\d{1,2})?$/.test(value.cash[ccy])?'填非负金额，最多 2 位小数':undefined}
         inputMode="decimal" placeholder="未填报" value={value.cash[ccy]??''}
         onChange={e=>{const cash={...value.cash};if(e.target.value)cash[ccy]=e.target.value;else delete cash[ccy];set({...value,cash})}}/>)}
-      <label className="pf-check"><input type="checkbox" checked={value.cash_complete} onChange={e=>set({...value,cash_complete:e.target.checked})}/>已核对所有币种</label>
     </div>
   </>
 }
@@ -73,19 +66,13 @@ function Editor({value,region,set,submitted}:{value:Balance;submitted:boolean;re
 type Props={pid:string;day:string;detail:Detail;api:Api;run:Run;discard:()=>boolean;changed:()=>void;refresh:(message:string,done?:boolean)=>Promise<void>}
 export default function Accounts({pid,day,detail,api,run,discard,changed,refresh}:Props){
   const [submitted,setSubmitted]=useState(false)
-  const [selected,setSelected]=useState<string[]>(detail.accounts.map(a=>a.id))
-  const [draft,setDraft]=useState(detail.accounts.map(blank))
-  const [reason,setReason]=useState('')
-  const [needsReason,setNeedsReason]=useState(false)
-  const [preview,setPreview]=useState<Preview>()
-  const [remove,setRemove]=useState(false)
+  const [initial]=useState(()=>detail.accounts.map(blank))
+  const [draft,setDraft]=useState(initial)
   const [editing,setEditing]=useState<Member>()
   const [region,setRegion]=useState<Region|''>('')
-  const accounts=draft.filter(b=>selected.includes(b.id)).map(a=>({...a,positions:a.positions.map(p=>({
+  const accounts=draft.flatMap((a,i)=>a===initial[i]?[]:[{...a,previous_id:detail.accounts[i].snapshot?.id??null,positions:a.positions.map(p=>({
     symbol:symbol(p.symbol),shares:p.shares,cost:p.cost&&{unit_amount:p.cost.unit_amount,currency:p.cost.currency}
-  }))}))
-  const request={day,accounts,reason}
-  const removal=preview?.summary.some(s=>s.changes.some(c=>c.after===null))
+  }))}])
   function saveAccount(path:string,data:object,msg:string){
     if(discard())run(async()=>{await api('/'+pid+'/accounts'+path,data);await refresh(msg)})
   }
@@ -104,67 +91,39 @@ export default function Accounts({pid,day,detail,api,run,discard,changed,refresh
           <option value="" disabled>请选择</option>
           {Object.entries(regions).map(([k,v])=><option key={k} value={k}>{v}</option>)}
         </select></label>
-        <button className="pf-primary" disabled={!!preview}>{!editing&&<Plus size={14}/>}{editing?'保存账户':'新增账户'}</button>
+        <button className="pf-primary">{!editing&&<Plus size={14}/>}{editing?'保存账户':'新增账户'}</button>
         {editing&&<button type="button" onClick={()=>{setEditing(undefined);setRegion('')}}>取消</button>}
       </form>
     </section>
     {!!detail.accounts.length&&<form noValidate onSubmit={e=>{
       e.preventDefault()
       const form=e.currentTarget
-      setNeedsReason(false)
       setSubmitted(true)
       const field=form.querySelector<HTMLInputElement>('.pf-accounts input[data-error]')
       if(field){field.focus();field.scrollIntoView({block:'center'});return}
       run(async()=>{
-        setRemove(false)
-        const result=await api<Preview>('/'+pid+'/snapshots',request)
-        if(result.summary.some(s=>s.correcting)&&!reason.trim()){
-          setNeedsReason(true)
-          requestAnimationFrame(()=>form.querySelector<HTMLInputElement>('input[name=reason]')?.focus())
-          return
-        }
-        setPreview(result)
+        const result=await api<{saved:number;warnings:string[]}>('/'+pid+'/snapshots',{day,accounts})
+        await refresh([result.saved?'持仓与现金已保存。':'余额未变化。',...result.warnings].join(' '),true)
       })}}>
-      <p>只勾选本次提交的账户。沪深股票和场内基金填 6 位代码，港股填 5 位。现金未知留空，零余额填 0。</p>
-      <fieldset disabled={!!preview} onChange={()=>{changed();setNeedsReason(false)}}>
+      <p>沪深股票和场内基金填 6 位代码，港股填 5 位。仅保存编辑过的账户，未填写的现金不计入资产。</p>
+      <fieldset>
       <div className="pf-accounts">
       {detail.accounts.map((a,i)=><section className="pf-panel" key={a.id}>
-        <div className="pf-row"><label className="pf-check"><input type="checkbox" checked={selected.includes(a.id)}
-          onChange={e=>setSelected(e.target.checked?[...selected,a.id]:selected.filter(x=>x!==a.id))}/><b>{a.alias}</b></label>
-          <small>{a.region?regions[a.region]+'账户':'开户地区待确认'} · {a.start_date} 起 · {a.snapshot?a.snapshot.as_of+' 已确认':'还未确认'}</small>
+        <div className="pf-row"><b>{a.alias}</b>
+          <small>{a.region?regions[a.region]+'账户':'开户地区待确认'} · {a.start_date} 起 · {a.snapshot?a.snapshot.as_of+' 已保存':'未录入'}</small>
           <button type="button" onClick={()=>{setEditing(a);setRegion(a.region??'');window.scrollTo(0,0)}}>修改账户</button>
           {a.start_date<day&&!a.end_date&&<button type="button" className="pf-quiet" onClick={()=>{
             if(window.confirm('从 '+day+' 起停用该账户？此账户将不再计入组合，历史持仓和流水保留。'))saveAccount('/'+a.id+'/close',{day},'账户已停用')
           }}>停用账户</button>}</div>
         {!a.region&&<p className="pf-alert">请先修改账户并选择开户地区，系统将按证券市场匹配持有渠道。</p>}
-        <p className="pf-note">{detail.ledger.balances[a.id]?.traded?'此处只核对余额，买卖请到交易流水登记。':'持仓与现金全部核对后，按当日收盘余额入账，次日起可登记交易。'}</p>
-        {selected.includes(a.id)&&<Editor submitted={submitted} value={draft[i]} region={a.region} set={b=>{changed();setDraft(draft.map((d,j)=>j===i?b:d))}}/>}
+        <p className="pf-note">{detail.ledger.balances[a.id]?.traded?'此处只核对余额，买卖请到交易流水登记。':'保存后按当日收盘余额入账，次日起可登记交易。'}</p>
+        <Editor submitted={submitted} value={draft[i]} region={a.region} set={b=>{changed();setDraft(draft.map((d,j)=>j===i?b:d))}}/>
       </section>)}
       </div>
       <div className="pf-inline pf-submit">
-        <Field label="说明（同日更正必填）" name="reason" submitted={submitted} value={reason} maxLength={200} placeholder="例如 修正持仓数量"
-          error={needsReason&&!reason.trim()?'这一天已确认过余额，请填写更正原因后重新预览':undefined} onChange={e=>setReason(e.target.value)}/>
-        {!selected.length&&<small>请先勾选一个账户</small>}<button className="pf-primary" disabled={!selected.length}>预览变更</button>
+        <button className="pf-primary" disabled={!accounts.length}>保存持仓</button>
       </div>
       </fieldset>
-      {preview&&<section className="pf-panel">
-        <h2>确认前核对 · {day}</h2>
-        {preview.summary.map((s,i)=><div className="pf-preview" key={i}>
-          <b>{s.alias} · {s.previous?'上次 '+s.previous:'新记录'} {s.correcting?' · 同日修订':''}</b>
-          {s.trading&&<p>仅对账，不覆盖流水推导的持仓与现金。</p>}
-          <p>{accounts[i].positions.map(p=>(preview.names[p.symbol]||p.symbol)+' '+p.shares+' '+unit(p.symbol)).join('、')||'无证券行'} {Object.entries(accounts[i].cash).map(([k,v])=>v+' '+k).join('、')||'未填写现金'}</p>
-          {s.changes.map(c=><p key={c.key}>{c.key} {change(c.before,c.key)} → {change(c.after,c.key)}</p>)}
-          {!s.changes.length&&<p>持仓明细无变化</p>}
-          {(!accounts[i].positions_complete||!accounts[i].cash_complete)&&<p className="pf-alert">范围未核全，组合总额将留空。</p>}
-          {s.warnings.map(w=><p key={w} className="pf-alert">{w}</p>)}
-        </div>)}
-        {removal&&<label className="pf-check"><input type="checkbox" checked={remove} onChange={e=>setRemove(e.target.checked)}/>确认移除本次未列出的证券或余额</label>}
-        <div className="pf-inline"><button type="button" onClick={()=>setPreview(undefined)}>返回修改</button>
-        <button type="button" className="pf-primary" disabled={removal&&!remove} onClick={()=>run(async()=>{
-          await api('/'+pid+'/snapshots',{...request,digest:preview.digest,remove})
-          await refresh('账户余额已确认。已有交易的账户仅更新对账记录。',true)
-        })}>确认保存 {selected.length} 个账户</button></div>
-      </section>}
     </form>}
   </div>
 }

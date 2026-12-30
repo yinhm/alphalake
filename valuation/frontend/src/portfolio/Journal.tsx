@@ -22,7 +22,7 @@ function Reconcile({book}:{book:LedgerBalance}){
   const rec=book.reconciliation
   if (!rec) return <small>尚无独立对账快照</small>
   return <div className={rec.differences.length?'pf-alert':'pf-note'}>
-    对账日 {rec.day} · {!rec.complete?'范围未核全':rec.differences.length?'数量或现金存在差异':'数量与现金一致'}
+    对账日 {rec.day} · {rec.differences.length?'数量或现金存在差异':'数量与现金一致'}
     {rec.differences.map(x=><div key={x.key}>{x.key} · 账面 {x.expected} / 实际 {x.actual}</div>)}
   </div>
 }
@@ -48,7 +48,6 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
   const dividend=kind==='dividend'
   const cash=!stock||dividend
   const transfer=['transfer','cash_transfer'].includes(kind)
-  const validOpening=!snap||!!(snap.positions_complete&&snap.cash_complete)
   const filtered=entries.filter(e=>[name(e.account_id),e.target_id&&name(e.target_id),actions[e.kind],e.name,e.symbol,e.note,e.source,e.external_id,e.day]
     .join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const path='/'+pid+'/entries'
@@ -84,7 +83,7 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
           </select></label>}
         </div>
         {!book?<div className="pf-note">{snap?
-          validOpening?'从 '+snap.as_of+' 已确认持仓开始，次日起记账。':'请先在“账户与持仓”完整确认期初持仓及现金。':
+          '从 '+snap.as_of+' 已保存持仓开始，次日起记账。':
           '从 '+day+' 零余额开始，当天即可入金。已有持仓请先在“账户与持仓”确认期初快照。'}</div>:<>
         <div className="pf-inline" key={kind}>
           <label>发生日期<input type="date" name="day" defaultValue={day} min={earliest} max={day} required/></label>
@@ -109,7 +108,7 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
         </>}
         </>}
         <div className="pf-inline">
-          <button className="pf-primary" disabled={!!pending||(!cancel&&(!book?!validOpening:tooEarly||transfer&&!targets.length))}>{cancel?'预览撤销':book?'预览入账':'预览期初'}<ArrowRight size={15}/></button>
+          <button className="pf-primary" disabled={!!pending||(!cancel&&(book&&(tooEarly||transfer&&!targets.length)))}>{cancel?'预览撤销':book?'预览入账':'预览期初'}<ArrowRight size={15}/></button>
           {cancel&&<button type="button" onClick={()=>{setCancel(undefined);setPending(undefined);changed(false)}}>取消撤销</button>}
         </div>
       </form>

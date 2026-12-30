@@ -2,13 +2,11 @@ export type Region = 'mainland'|'hongkong'
 export type Cost = { unit_amount:string; amount?:string; basis?:'remaining'|'diluted'; source?:string; currency:string }
 export type Position = {symbol:string; shares:string; channel:string|null; cost:Cost|null}
 export type Account = {id:string; alias:string;region:Region|null}
-export type Balance = {id:string; positions_complete:boolean; cash_complete:boolean; positions:Position[]; cash:Record<string,string>}
+export type Balance = {id:string; positions:Position[]; cash:Record<string,string>}
 export type Member = Account & { start_date:string; end_date:string|null; snapshot:(Omit<Balance,"id"> & {id:number;as_of:string; revision:number; reason:string; confirmed_at:string}) | null }
 export type Catalog = { portfolios:{id:string;name:string}[]; today:string }
 export type Detail = { accounts:Member[]; ledger:Journal }
 export const sources = {ledger:'交易流水',confirmed:'当日确认',carried:'沿用持仓',missing:'无记录'}
-export type Preview = {digest:string; summary:{trading:boolean;alias:string;previous:string|null;correcting:boolean;warnings:string[];
-  changes:{key:string;before:unknown;after:unknown}[]}[];names:Record<string,string>}
 export type Group = {key:string;name:string;amount:string|null;weight:string|null;unlinked:boolean;issue:string|null;codes:string[]}
 export type Line = {account_id:string;alias:string;issuer:string|null;ticker:string;name:string;quantity:string;symbol:string;currency:string;
   exchange_mic:string;price_date:string;price_source:string;price_status:string;price_version:number;last_close:string;close:string;
@@ -58,7 +56,7 @@ export function validSymbol(code:string) {
 export const unit=(code:string)=>isFund(code)?'份':'股'
 
 export type LedgerBalance = {traded:boolean;snapshot_id:number|null;opening:string; cash:Record<string,string>; positions:Position[]; sha256:string;
-  reconciliation?:{day:string;revision:number;complete:boolean;differences:{key:string;actual:string;expected:string}[]}}
+  reconciliation?:{day:string;revision:number;differences:{key:string;actual:string;expected:string}[]}}
 export type Activity = {id:number;day:string;kind:string;source:string;external_id:string;account_id:string;target_id?:string;symbol?:string;name?:string;
   channel?:string;target_channel?:string;tax?:string;shares?:number;price?:string;currency?:string;amount?:string;fee:string;received?:string;cash_delta?:string;realized?:string|null;
   voided_at?:string;void_reason?:string;note?:string;snapshot_id?:number}
