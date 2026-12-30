@@ -183,7 +183,7 @@ test('交易入账后持仓自动反映账面余额，收益按指定日期单�
     }
     if(path==='/main/performance'){
       expect(req.postDataJSON()).toEqual({start:account.start_date,day})
-      return route.fulfill({json:{points:[account.start_date,day].map(d=>({day:d,issues:[],total:'600',twr:'0',sh000300:null,hkHSI:null,nav:'1'})),
+      return route.fulfill({json:{hold:{total:'600',twr:'0',net:'500',profit:'0',drawdown:0,points:[{nav:'1'},{nav:'1'}]},archive:[],actions:[],intervals:{episodes:[],windows:[]},difference:[],points:[account.start_date,day].map(d=>({day:d,issues:[],total:'600',twr:'0',sh000300:null,hkHSI:null,nav:'1'})),
         attribution:{rows:[{ticker:'现金',name:'现金',kind:'汇兑',amount:0,points:0}],curve:[{day,汇兑:0}]},
         stats:{stages:[],sessions:2,monthly:{'2026-12':0},duration:0},net:'500',profit:'0',xirr:'0',twr:'0'}})
     }
@@ -205,6 +205,11 @@ test('交易入账后持仓自动反映账面余额，收益按指定日期单�
   await click('收益分析')
   await click('计算至 '+day)
   await expect(page.locator('.pf-metrics').first()).toContainText('0.00%')
+  await expect(page.locator('.pf-comparison')).toContainText('600.00')
+  await click('回撤与滚动')
+  await expect(page.getByText(/不足 21 个完整交易日/)).toBeVisible()
+  await click('持仓档案')
+  await expect(page.getByText('股息与派付 · 全组合')).toBeVisible()
   await click('收益归因')
   await expect(page.getByText('盈亏构成 · 元')).toBeVisible()
   await click('单位净值')

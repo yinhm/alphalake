@@ -167,7 +167,7 @@ def difference(actual, hold):
     return sorted(rows.values(), key=lambda r: -abs(r['amount']))
 
 
-def intervals(points):
+def intervals(points, daily=None):
     """按日净值识别不重叠的回撤，按交易日观察完整滚动窗口。"""
     from datetime import date
     from statistics import median, stdev
@@ -175,23 +175,33 @@ def intervals(points):
 
     episodes, windows, sessions = [], [], []
     peak = trough = points[0]
+    peak_idx = trough_idx = 0
+    complete = daily is not None and len(daily) == len(points)-1 and all(x is not None for x in daily)
     for i, point in enumerate(points):
         if point['nav'] is None:
             return None
         if not i or point['session']:
             sessions.append(point)
         if D(point['nav']) < D(trough['nav']):
-            trough = point
+            trough, trough_idx = point, i
         recovered = D(point['nav']) >= D(peak['nav'])
         if recovered or i == len(points) - 1:
             if trough is not peak:
                 start = date.fromisoformat(peak['day'])
                 bottom = date.fromisoformat(trough['day'])
                 stop = date.fromisoformat(point['day'])
-                episodes.append(dict(start=peak['day'], bottom=trough['day'], recovery=point['day'] if recovered else None,
+                drivers = defaultdict(D)
+                if complete:
+                    for pieces, factor in daily[peak_idx:trough_idx]:
+                        for (_, symbol, _), amount in pieces.items():
+                            drivers[symbol] += amount * factor / D(peak['nav'])
+                episodes.append(dict(drivers=[dict(symbol=s, points=float(v)) for s, v in
+                                     sorted(drivers.items(), key=lambda x:x[1]) if v],
+                                     start=peak['day'], bottom=trough['day'], recovery=point['day'] if recovered else None,
                                      drop=float(100 * (D(trough['nav']) / D(peak['nav']) - 1)),
                                      fall=(bottom-start).days, duration=(stop-start).days))
             peak = trough = point
+            peak_idx = trough_idx = i
     for width in (21, 63, 126, 252, 756, 1260):
         if len(sessions) <= width:
             break

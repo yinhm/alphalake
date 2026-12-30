@@ -5,7 +5,7 @@ import { fmt,pct,type Period } from './types'
 
 type RiskRow={key:string;name:string;weight:number;vol:number;risk:number|null;stress:number|null}
 type Risk={count:number;window:number;start:string;end:string;effective:number;vol:number;pressure:number;loss:number;
-  rows:RiskRow[];pairs:[number,number,number][];full:number[][];calm:number[][];stress:number[][]}
+  rolling?:Record<string,number|string|null>[];rows:RiskRow[];pairs:[number,number,number][];full:number[][];calm:number[][];stress:number[][]}
 const colors=['#087d83','#4565c4','#ce8627','#b84858','#7757aa']
 function heat(x:number|null){
   if(x==null)return {}
@@ -53,6 +53,15 @@ export function Diagnostics({view:v,pid,run,api}:Props){
         <tbody>{data.rows.map((r,i)=><tr key={r.key}><th>{i+1} {r.name}</th>
           {data[matrix][i].map((x,j)=><td key={j} title={r.name+' × '+data.rows[j].name+' '+fmt(x,4)} style={heat(x)}>{fmt(x)}</td>)}</tr>)}</tbody>
       </table></div><small>蓝绿表示同向，橙色表示反向。零波动或样本不足留空。</small>
+      {data.rolling&&data.rolling.length>1&&data.pairs.length>0&&<>
+        <h3>相关性变化 · 滚动 30 个共同观测</h3>
+        <div className="pf-inline">{data.pairs.slice(0,3).map(([,i,j],k)=><span key={k} style={{color:colors[k]}}>{data.rows[i].name} × {data.rows[j].name}</span>)}</div>
+        <ResponsiveContainer width="100%" height={215} minWidth={0}>
+          <LineChart data={data.rolling}><CartesianGrid vertical={false}/><XAxis dataKey="day" minTickGap={42}/><YAxis width={42} domain={[-1,1]}/><Tooltip formatter={v=>fmt(Number(v),3)}/>
+            {data.pairs.slice(0,3).map(([,i,j],k)=><Line key={k} dataKey={String(k)} name={data.rows[i].name+' × '+data.rows[j].name} stroke={colors[k]} dot={false} isAnimationActive={false}/>)}
+          </LineChart>
+        </ResponsiveContainer>
+      </>}
       </>}
     </>}
   </section>

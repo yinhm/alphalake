@@ -301,12 +301,22 @@ def performance(owner, pid, req, *, save=True):
             avg = sum(D(r['total']) for r in points) / count
             stats['turnover'] = p.money(50 * traded / avg) if avg and traded is not None else None
         final = holdings(books)
+        paths = defaultdict(list)
+        for row in history:
+            for s, q in row['prices'].items():
+                if s in symbols and q.get('tradeday'):
+                    paths[s].append(dict(day=row['day'], close=q['close']))
+        linked = defaultdict(list)
+        for record in p.decisions(db, owner, pid, req.day)[0]:
+            if req.start <= record['day']:
+                for s in {record['subject'], *(e['symbol'] for e in record['entries'] if not e['voided_at'])} & symbols:
+                    linked[s].append({k:record[k] for k in ('day','action','reason','report_id')})
         archive = [dict(symbol=s, name=(quotes.get(s) or {}).get('name') or s,
-                        initial=initial[s], final=final[s]) for s in sorted(symbols)]
+                        initial=initial[s], final=final[s], prices=paths[s], decisions=linked[s]) for s in sorted(symbols)]
         return dict(
             archive=archive,
             actions=[e for e in body.get('actions') or [] if e['action_date'] > req.start],
-            intervals=compare.intervals(points),
+            intervals=compare.intervals(points, daily),
             points=points,
             hold=hold,
             target=target,

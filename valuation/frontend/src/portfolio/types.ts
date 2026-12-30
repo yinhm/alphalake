@@ -62,9 +62,24 @@ export type Activity = {id:number;day:string;kind:string;source:string;external_
 export type Journal = {balances:Record<string,LedgerBalance & {
   results:Record<string,{realized:string|null;dividends:string}>}>; entries:Activity[]}
 export type Projection = {digest:string; changes:{id:string;before:LedgerBalance|null;after:LedgerBalance|null}[];entries:Activity[]}
-export type Point = {blend?:number;drawdown?:number;day:string;nav:string|null;twr:string|null;sh000300:string|null;hkHSI:string|null;
+export type Scenario = {
+  gap?:string;total?:string;net?:string;profit?:string;twr?:string;drawdown?:number
+  points?:{day:string;nav:string;total:string}[]
+  unpaid?:{symbol:string;day:string;due?:string;shares:number}[]
+  drift?:{symbol:string;weight:number;target:number}[]
+  fills?:{symbol:string;signal:string;day:string;price:string;requested:number;shares:number;fee:string}[]
+  pending?:string[];first_signal?:string
+}
+export type Point = {rolling?:number;rolling_vol?:number;blend?:number;drawdown?:number;day:string;nav:string|null;twr:string|null;sh000300:string|null;hkHSI:string|null;
   total:string|null;incoming:string|null;outgoing:string|null;issues:string[];fx_date:string|null}
-export type Period = {stats:Stats|null;attribution:{rows:Contribution[];curve:Record<string,string|number>[]} | null; points:Point[];net:string|null;profit:string|null;xirr:string|null;twr:string|null}
+export type Period = {
+  hold:Scenario;target?:Scenario
+  difference?:{ticker:string;name:string;amount:number;points:number;parts:Record<string,number>}[]
+  archive:{symbol:string;name:string;initial:number;final:number;prices:{day:string;close:number|null}[];decisions:Pick<Decision,'day'|'action'|'reason'|'report_id'>[]}[]
+  actions:View['events']
+  intervals?:{episodes:{drivers:{symbol:string;points:number}[];start:string;bottom:string;recovery:string|null;drop:number;fall:number;duration:number}[]
+    windows:{width:number;count:number;worst:number;best:number;median:number;positive:number}[]}
+  stats:Stats|null;attribution:{rows:Contribution[];curve:Record<string,string|number>[]} | null; points:Point[];net:string|null;profit:string|null;xirr:string|null;twr:string|null}
 
 export type Decision = {current_weight:string|null;id:number;subject:string;name:string;day:string;weight:string|null;target_bp:number|null;
   action:string;reason:string;invalidation:string;report_id:string|null;entries:(Activity&{alias:string})[]}

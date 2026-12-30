@@ -1278,6 +1278,7 @@ def test_entitlement_before_sale(demo, monkeypatch):
     assert r['hold']['total']=='1090.00' and r['profit']=='-10.00'
     assert r['archive'][0]['final']==0 and r['difference'][0]['amount']==-100
     assert r['intervals']['episodes'][0]['recovery'] is None
+    assert r['intervals']['episodes'][0]['drivers']==[dict(symbol=s, points=-10)]
     event['action_date']=end
     assert '股息数量' in run()['hold']['gap']
 
@@ -1288,7 +1289,7 @@ def test_rolling_and_recovery():
     points = [dict(day=str(date(2025,1,1)+timedelta(days=i)),session=True,nav=str(n))
               for i,n in enumerate([1,.75,.8,1,1.1]+[1.1]*59)]
     stats = intervals(points)
-    assert stats['episodes']==[dict(start='2025-01-01',bottom='2025-01-02',recovery='2025-01-04',drop=-25,fall=1,duration=3)]
+    assert stats['episodes']==[dict(drivers=[],start='2025-01-01',bottom='2025-01-02',recovery='2025-01-04',drop=-25,fall=1,duration=3)]
     assert [w['count'] for w in stats['windows']]==[43,1]
     assert points[-1]['rolling']==pytest.approx(10) and points[-1]['rolling_vol']>0
     points[1]['nav']=None

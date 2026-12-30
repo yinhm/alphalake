@@ -367,3 +367,14 @@
  .pf-decision select {max-width:100%}
  .pf-cascade {gap:5px;font-size:12px}
 }
+.pf-comparison,.pf-archive {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.pf-comparison tbody tr:nth-child(3) {background:#e9f5f3;font-weight:600}
+.pf-archive button[aria-pressed=true] {color:white;background:var(--teal)}
+.pf-returns .pf-config details {max-width:min(480px,100%)}
+.pf-returns .pf-config summary {cursor:pointer;color:var(--teal);font-weight:600;padding:6px 0}
+.pf-returns .pf-config details[open] {flex-basis:100%}
+.pf-returns .pf-config details[open] .pf-inline {margin-block:8px}
+.pf-returns .pf-config details input[type=number] {max-width:138px}
+@media(max-width:1080px){
+  .pf-comparison,.pf-archive {grid-template-columns:minmax(0,1fr)}
+}
