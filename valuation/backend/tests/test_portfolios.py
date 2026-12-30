@@ -1073,6 +1073,8 @@ def test_fundamentals_period_and_basis(demo, monkeypatch):
         line['instrument_type'] = 'equity'
     result = analysis.fundamentals(v, {})
     assert result['summary']['pe']['value'] == 25
+    pair = next(x for x in result['rows'] if x['code']=='SZSE:300866')['comparison']['cash']
+    assert pair == [30/10**8,40/10**8]
     assert result['summary']['growth']['value'] == 20
     assert result['summary']['roe']['value'] == 12.5
     assert result['summary']['pe']['coverage'] < 100

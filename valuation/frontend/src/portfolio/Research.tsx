@@ -6,7 +6,7 @@ import type { Props } from './Dashboard'
 const labels={pe:'PE',pb:'PB',roe:'ROE',roic:'ROIC 代理',dividend:'已记录股息率',fcf:'经营净现减购建 / 市值',
   growth:'收入同比',profit:'营业利润同比',cash:'经营现金流同比',capex:'购建支出同比',margin:'营业利润率',prior_margin:'同期利润率',netDebt:'净债务 / 市值'}
 type Key=keyof typeof labels
-type Snapshot={rows:({code:string;name:string;date:string;price:number;weight:string;period?:string}&Partial<Record<Key,number|null>>)[]
+type Snapshot={rows:({code:string;name:string;date:string;price:number|null;weight:string|null;period?:string;comparison?:Partial<Record<Key,(number|null)[]>>}&Partial<Record<Key,number|null>>)[]
   summary:Partial<Record<Key| 'matched_margin',{value:number|null;coverage:number|null}>>;warning:string|null}
 const show=(key:Key,x?:number|null)=>key==='pe'||key==='pb'?x==null?'—':fmt(x)+'×':pct(x)
 const rate=(x:number|null)=>x==null?'—':pct(x*100)
@@ -38,7 +38,9 @@ export function Fundamentals({view:v,pid,api,run}:Props){
         {keys.map(k=><th key={k}>{labels[k]}</th>)}</tr></thead>
         <tbody>{data.rows.map(r=><tr key={r.code}><td>{r.period?<Link to={'/stock/'+r.code}>{r.name}</Link>:r.name}<small>{r.code}</small></td>
           <td>{pct(r.weight)}</td><td>{fmt(r.price)}<small>{r.date}</small></td><td>{r.period??'—'}</td>
-          {keys.map(k=><td key={k}>{show(k,r[k])}</td>)}</tr>)}</tbody></table></div>
+          {keys.map(k=><td key={k}>{show(k,r[k])}
+            {mode===1&&r.comparison?.[k]&&<small>{r.comparison[k].map(n=>fmt(n,3)).join(' → ')}</small>}</td>)}</tr>)}</tbody></table></div>
+      {mode===1&&<small>同比下方为公司实际金额（亿元），上年同期 → 本期。小基数下优先看金额与正负变化。</small>}
       <small>最近可用 TTM，按当前持股占报告期总股本比例汇总分子、分母。覆盖率按证券市值计。持股比例固定，变化对照上年同期，组合利润率限两期可比样本。缺项或分母非正留空。</small>
       <details><summary>指标口径与适用范围</summary><p>财务限沪深非金融企业。PE 用归母净利润，PB 用期末归母权益，ROE 用期初期末平均归母权益。负利润参与组合合计。股本按期末数，未调整期后变动。</p>
         <p>ROIC 为同报告期估值快照的 EBIT 按有效税率税后化，除以一年前股东权益、少数股权与债务之和减现金类资产。未作研发资本化。净债务为债务减现金类资产。经营现金净额减购建支出未调整融资影响，不能代替估值 FCFF。</p>

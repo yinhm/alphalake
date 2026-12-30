@@ -441,7 +441,9 @@ def fundamentals(v, body):
         )
         if prior:
             _, _, eq, s0, o0, c0, k0 = prior
+            result['comparison'] = {}
             for k, x, y in [('growth', sales, s0), ('profit', op, o0), ('cash', ocf, c0), ('capex', capex, k0)]:
+                result['comparison'][k] = [float(n / 10**8) if n is not None else None for n in (y, x)]
                 result[k] = field(k, x - y if None not in (x, y) else None, y)
             if eq and equity and min(eq, equity) > 0:
                 result['roe'] = field('roe', income, (eq + equity) / 2)
