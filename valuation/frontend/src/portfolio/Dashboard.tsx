@@ -35,24 +35,35 @@ function venue(code:string) {
   return code.startsWith('cash:')?'cash':code==='XHKG'||code.startsWith('HKEX:')?'hk':'cn'
 }
 
+const allocationColors:Record<string,string>={
+  CN_A:'var(--teal)',XHKG:'var(--hk)','cash:CNY':'#ce8627','cash:HKD':'#795caf'
+}
+
 function Exposure({v}:{v:View}){
-  const mix=[...v.markets,...v.cash]
+  const mix=[...v.markets,...v.cash].map(g=>({...g,color:allocationColors[g.key]??'var(--cash)'}))
+  const slices=mix.filter(g=>Number(g.amount)>0)
+  const sum=slices.reduce((n,g)=>n+Number(g.amount),0)
+  const largest=slices.reduce<typeof mix[number]|undefined>((a,g)=>!a||Number(g.amount)>Number(a.amount)?g:a,undefined)
+  const label=(g:typeof mix[number])=>market[g.key]??(g.key==='未核'?'上市地待核':g.name)
+  let end=0
+  const stops=slices.map(g=>{
+    const start=end
+    end+=Number(g.amount)/sum*100
+    return g.color+' '+start+'% '+end+'%'
+  })
   return <aside className="pf-rail">
     <section className="pf-panel">
       <h2>市场与现金</h2>
-      {v.total!==null&&<div className="pf-track" aria-hidden="true">{mix.map(g=><i key={g.key} className={venue(g.key)} style={{width:(g.weight??0)+'%'}}/>)}</div>}
-      {mix.map(g=><div className="pf-stat" key={g.key}>
-        <span><i className={venue(g.key)}/>{market[g.key]??(g.key==='未核'?'上市地待核':g.name)}</span><b>{g.issue&&g.amount!==null?'已知 ':''}{fmt(g.amount)}</b><span>{pct(g.weight)}</span>
-      </div>)}
+      <div className="pf-allocation">
+        {v.total!==null&&largest&&<div className="pf-donut" aria-hidden="true"
+          style={{background:'conic-gradient('+stops.join(',')+')'}}>
+          <div><small>{label(largest)}</small><b>{pct(largest.weight)}</b></div>
+        </div>}
+        <div>{mix.map(g=><div className="pf-stat" key={g.key}>
+          <span><i style={{background:g.color}}/>{label(g)}</span><b>{g.issue&&g.amount!==null?'已知 ':''}{fmt(g.amount)}</b><span>{pct(g.weight)}</span>
+        </div>)}</div>
+      </div>
       <small>A股含沪深场内基金。金额均折算为人民币。</small>
-    </section>
-    <section className="pf-panel">
-      <h2>账户持仓 <small>{v.accounts.length} 个账户</small></h2>
-      {v.accounts.map(a=><div className="pf-stat" key={a.id}>
-        <div>{a.alias}<small>{sources[a.source]}</small></div>
-        <time className={a.date!==v.pricing_date?'pf-warn':''}>{a.date??'未确认'}</time>
-        <b>{fmt(a.total)}</b>
-      </div>)}
     </section>
   </aside>
 }

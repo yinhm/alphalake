@@ -172,18 +172,17 @@
 .pf-breakdown small {text-align:right}
 .pf-table footer {padding:12px 16px 5px}
 .pf-table>small,.pf .pf-empty {padding:0 16px}
-.pf-rail .pf-track i+i {box-shadow:inset 1px 0 #fff}
-.pf-rail h2 {display:flex;align-items:center;justify-content:space-between}
-.pf-rail .pf-track {height:12px;margin:16px 0 12px;overflow:hidden}
+.pf-allocation {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px 26px;margin-top:12px}
+.pf-allocation>div:last-child {flex:1 1 240px;min-width:0}
+.pf-donut,.pf-donut>div {display:grid;place-items:center;border-radius:50%;aspect-ratio:1}
+.pf-donut {width:164px}
+.pf-donut>div {width:72%;align-content:center;background:white}
+.pf-donut b {font-size:21px;letter-spacing:-.5px}
 .pf-stat {display:grid;align-items:baseline;grid-template-columns:1fr auto minmax(60px,24%);gap:6px;text-align:right;border-bottom:1px solid #e7edf2;padding:8px 0;font-size:13px}
 .pf-stat>:first-child {text-align:left}
 .pf-stat>:last-child {color:var(--muted)}
 .pf-stat span:first-child {display:flex;align-items:center;gap:6px}
 .pf-stat i {width:8px;height:8px;border-radius:2px;background:var(--teal);flex:none}
-.pf-stat i.hk {background:var(--hk)}
-.pf-stat i.cash {background:var(--cash)}
-.pf-rail section:last-child .pf-stat {grid-template-columns:minmax(0,1fr) auto minmax(0,34%)}
-.pf-rail .pf-stat:last-child {border-bottom:0;padding-bottom:0}
 .pf-rail section>small {margin-top:11px}
 @media (max-width:820px), (min-width:1081px) and (max-width:1120px){
   .pf-line {grid-template-columns:1fr 25% 30%}
@@ -210,7 +209,6 @@
   .pf-header a {padding-inline:9px}
   .pf-header .pf-brand {margin-right:6px}
   .pf-book {grid-template-columns:1fr}
-  .pf-rail {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .pf-toolbar {gap:8px}
   .pf-summary>div {padding-inline:12px}
 }
@@ -253,7 +251,6 @@
   .pf-summary b {font-size:17px;line-height:26px}
   .pf-nav {justify-content:space-between;gap:2px}
   .pf-nav button {padding:8px 1px;font-size:13px}
-  .pf-rail {display:block}
   .pf-review {grid-template-columns:1fr}
   .pf-inline label {flex:1 1 120px}
   .pf .pf-inline button {min-height:38px}

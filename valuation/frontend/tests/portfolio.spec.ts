@@ -39,7 +39,7 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
     const issuers=missing?[row]:[{...row,codes:[row.key,mainland.key]}];
     return route.fulfill({json:{pricing_date:day,total:missing?null:'31005.85',accounts:[{...account,source:missing?'carried':'confirmed'}],known:null,lines:missing?[]:[{account_id:'a',ticker:row.key,issuer:row.key,symbol:'HK.00941',
       price_status:'last_available',price_date:'2026-12-24',close:'79.20',currency:'HKD',quantity:'310'}],issuers,
-      securities,cash:[],markets:[],issues:missing?1:0,missing:[],fx:{},events:[],research:{},limits:[],benchmarks:[]}});
+      securities,cash:[],markets:missing?[]:[{...mainland,key:'CN_A'},{...securities[1],key:'XHKG'}],issues:missing?1:0,missing:[],fx:{},events:[],research:{},limits:[],benchmarks:[]}});
   });
   await page.setViewportSize({width:390,height:850});
   await page.goto('/portfolio');
@@ -54,6 +54,7 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   expect(requests.filter(path=>path==='/session')).toHaveLength(1);
   expect(requests).not.toContain('/p');
   await expect(page.getByText('开市缺价')).toBeVisible();
+  await expect(page.locator('.pf-donut')).toHaveCount(0)
   await expect(page.locator('.pf')).not.toContainText('31,005.85');
   await expect(page.getByLabel('业务日期')).toBeVisible()
   await expect(page.getByLabel('已保存版本')).toHaveCount(0)
@@ -63,6 +64,10 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await expect(page.locator('.pf-summary')).toContainText('31,005.85')
   await expect(page.getByText(/1 只证券沿用最近有效收盘价/)).toContainText('2026-12-24')
   await expect(page.locator('.pf-summary')).toContainText('估算总资产')
+  await expect(page.getByRole('heading',{name:/账户持仓/})).toHaveCount(0)
+  await expect(page.locator('.pf-donut')).toContainText('香港67.75%')
+  await expect(page.locator('.pf-donut')).toHaveCSS('background-image',/conic-gradient/)
+  await expect(page.locator('.pf-rail .pf-stat')).toHaveCount(2)
   await expect(page.locator('.pf-table summary')).toHaveCount(2)
   await page.getByRole('button',{name:'发行人',exact:true}).click()
   const row=page.locator('.pf-table summary');
@@ -90,6 +95,7 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await page.getByRole('button',{name:'今天'}).click()
   await expect(page.getByLabel('业务日期')).toHaveValue('2026-12-29')
   await expect(page.locator('.pf-summary')).toContainText('已定价部分')
+  await expect(page.locator('.pf-donut')).toHaveCount(0)
   await expect(page.locator('.pf')).not.toContainText('31,005.85')
   await expect(page.getByRole('button',{name:'后一天'})).toBeDisabled()
   await expect(page.locator('.pf')).toContainText('账户一（2026-12-28）')
