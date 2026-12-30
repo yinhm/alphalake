@@ -32,7 +32,7 @@ def prices(day, symbols, since, history=None):
                          currency='HKD' if hk else 'CNY', fx_cny=D(fx['value']) if hk else D(1)))
     body = dict(day=day, hkd=fx, prices=rows, actions=[])
     if history:
-        body['history'] = [dict(day=d, prices={r['symbol']: r for r in rows}) for d in (history, day)]
+        body['history'] = [dict(day=d, fx=fx['value'], fixing_date=d, prices={r['symbol']: r for r in rows}) for d in (history, day)]
     return body
 
 
@@ -67,11 +67,11 @@ def confirm(pid, r):
     return p.confirm(OWNER, pid, r)['saved']
 
 
-def value(pid, day=DAY, mode='confirmed'):
-    return p.price(OWNER, pid, p.Price(day=day, mode=mode))
+def value(pid, day=DAY):
+    return p.view(OWNER, pid, day)
 
 
-def test_portfolio_valuation_and_revisions(demo, monkeypatch):
+def test_portfolio_daily_view_and_revisions(demo, monkeypatch):
     pid, r = demo
     assert confirm(pid, r) == 2 and p.confirm(OWNER, pid, r)['saved'] == 0
     v = value(pid)
@@ -80,20 +80,20 @@ def test_portfolio_valuation_and_revisions(demo, monkeypatch):
     assert sorted(a['total'] for a in v['accounts']) == ['123125.00', '132159.62']
     assert len(v['issuers']) == 3 and v['issuers'][0]['weight'] == '47.34'
     for price, fx, result in [(-1000, 0, '-12084.65'), (0, -500, '-6607.98'), (-1000, -500, '-18354.03')]:
-        assert p.stress(v, p.Shock(issuer='company:13', price_bp=price, hkd_bp=fx))['change'] == result
-    with store.connect(write=True) as db:
-        p.set_limit(db, OWNER, pid, p.Limit(subject='company:13', max_bp=4000, version=v['version'],
-                                           reason='两地持仓合计', day=DAY))
+        assert p.view(OWNER, pid, DAY, p.Shock(day=DAY, digest=v['digest'], issuer='company:13', price_bp=price, hkd_bp=fx))['change'] == result
+    limit = p.Limit(subject='company:13', max_bp=4000, digest=v['digest'], reason='两地持仓合计', day=DAY)
+    p.view(OWNER, pid, DAY, limit)
+    with pytest.raises(HTTPException, match='刷新'):
+        p.view(OWNER, pid, DAY, limit)
     assert value(pid)['limits'][0]['points'] == '7.34'
-    partial = value(pid, NEXT)
-    assert partial['known'] is partial['total'] is None
-    assert value(pid, NEXT, 'estimate')['total'] == v['total']
+    carried = value(pid, NEXT)
+    assert carried['total'] == v['total']
+    assert all(a['source']=='carried' and a['date']==DAY for a in carried['accounts'])
     r.day = NEXT
     r.accounts[0].cash['CNY'] = '20003.33'
     assert confirm(pid, r) == 2
     assert value(pid, NEXT)['difference']['balance'] == '3.33'
-    with store.connect() as db:
-        assert p.read_view(db, OWNER, pid, v['version']) == v
+    assert value(pid, DAY)['total'] == v['total']
     def gap(*args):
         body = prices(*args)
         body['prices'][2].update(price_status='open_day_missing', close=None)
@@ -104,7 +104,7 @@ def test_portfolio_valuation_and_revisions(demo, monkeypatch):
     assert all(row['weight'] is None for row in missing['lines'])
     assert missing['issuers'][0]['issue'] and missing['stock_total'] is None
     with pytest.raises(HTTPException):
-        p.stress(missing, p.Shock(issuer='', price_bp=0, hkd_bp=-500))
+        p.view(OWNER, pid, DAY, p.Shock(day=DAY, digest=missing['digest'], issuer='', price_bp=0, hkd_bp=-500))
 
 
 def test_edit_conflict_and_explicit_removal(demo):
@@ -168,11 +168,11 @@ def test_events_and_ownership(demo, monkeypatch):
     def events(*args):
         return dict(prices(*args), actions=[event])
     monkeypatch.setattr(p, 'market', events)
-    assert value(pid, NEXT, 'estimate')['issues'] == 1
+    assert value(pid, NEXT)['issues'] == 1
     event.update(action_type='distribution', cash_dividend_per_10=10)
-    assert value(pid, NEXT, 'estimate')['total'] == '255284.62'
+    assert value(pid, NEXT)['total'] == '255284.62'
     event['source_action_types'] = ['DIVIDEND', 'ALLOT']
-    assert value(pid, NEXT, 'estimate')['issues'] == 1
+    assert value(pid, NEXT)['issues'] == 1
     r.day = NEXT
     confirm(pid, r)
     assert value(pid, NEXT)['total'] == '255284.62'
@@ -183,14 +183,15 @@ def test_events_and_ownership(demo, monkeypatch):
         with pytest.raises(HTTPException, match='账户不存在'):
             p.edit_account(db, OWNER, other, aid, p.AccountEdit(alias='新名称',region='mainland',
                            previous_alias='内地',previous_region='mainland'))
-        for who, group in [('other', pid), (OWNER, other)]:
-            with pytest.raises(HTTPException) as exc:
-                p.read_view(db, who, group, 1)
-            assert exc.value.status_code == 404
+        with pytest.raises(HTTPException) as exc:
+            p.view('other', pid, DAY)
+        assert exc.value.status_code == 404
         with pytest.raises(HTTPException, match='之后'):
             p.close_account(db, OWNER, pid, aid, p.Day(day=NEXT))
         p.close_account(db, OWNER, pid, aid, p.Day(day='2026-12-30'))
         assert len(p.scope(db, OWNER, pid, '2026-12-30')) == 1
+    with pytest.raises(HTTPException, match='没有有效账户'):
+        value(other)
     with pytest.raises(HTTPException, match='账户不在'):
         confirm(other, r)
 
@@ -367,8 +368,8 @@ def test_repeated_security_aggregates_cash_once_and_rejects_race(demo, monkeypat
     with pytest.raises(HTTPException, match='计价期间'):
         value(pid)
     with store.connect() as db:
-        assert p.read_view(db, OWNER, pid, 1) == v
-        assert len(p.detail(db, OWNER, pid, DAY)['history']) == 1
+        assert 'history' not in p.detail(db, OWNER, pid, DAY)
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='portfolio_view'").fetchone()
 
 
 
@@ -416,7 +417,7 @@ def test_ledger_book_costs_actions_void_and_replay(demo):
     sale = next(x for x in book['entries'] if x['kind'] == 'sell')
     assert sale['realized'] == '28.25'
     assert book['balances'][a]['results']['CNY'] == dict(realized='28.25', dividends='40.00')
-    view = value(pid, NEXT, 'ledger')
+    view = value(pid, NEXT)
     assert view['total'] == p.money(D('2512') + D(920)*D('.85507') + 17*D('106.25'))
     pos = {x['account_id']:x for x in view['lines'] if x['issuer']}
     assert pos[a]['cost']['amount'] == '1303.25' and pos[b]['cost']['amount'] == '401.00'
@@ -430,11 +431,10 @@ def test_ledger_book_costs_actions_void_and_replay(demo):
         post(pid, entry(a, 'sell', 'bad', symbol=s, shares=21, price='100'))
     assert get_book(pid) == book
     post(pid, void_id=sale['id'], reason='重复成交')
-    updated = value(pid, NEXT, 'ledger')
-    assert updated['version'] != view['version']
+    updated = value(pid, NEXT)
+    assert updated['digest'] != view['digest'] and updated['total'] != view['total']
+    assert value(pid, DAY)['total'] == p.money(D('2995') + 20 * D('106.25'))
     assert next(x for x in get_book(pid)['entries'] if x['id']==sale['id'])['void_reason'] == '重复成交'
-    with store.connect() as db:
-        assert p.read_view(db, OWNER, pid, view['version']) == view
 
 
 def changes_id(book, ref):
@@ -448,7 +448,8 @@ def test_opening_and_independent_reconciliation(demo):
     with store.connect() as db:
         openings = [entry(k, 'opening', 'start', snapshot_id=p.snapshot(db, OWNER, k, DAY)['id']) for k in (a,b)]
     post(pid, *openings)
-    assert value(pid, DAY, 'ledger')['total'] == value(pid)['total']
+    assert value(pid, DAY)['total'] == '255284.62'
+    assert all(a['source']=='ledger' for a in value(pid, DAY)['accounts'])
     sale = entry(a, 'sell', 's', symbol='sh600941', shares=100, price='101')
     with pytest.raises(HTTPException, match='次日'):
         post(pid, sale)
@@ -539,15 +540,15 @@ def test_share_verification_and_unmatched_cash_flow(demo, monkeypatch):
              entry(a,'deposit','late',NEXT,currency='HKD',amount='2000'))
     assert len(get_book(pid)['entries']) == 4
 
-    def action(day,symbols,since):
-        out=prices(day,symbols,since)
+    def action(day,symbols,since,history=None):
+        out=prices(day,symbols,since,history)
         if since < NEXT <= day:
             out['actions'] = [dict(action_date=NEXT,action_type='scale',symbol=s)]
         return out
     monkeypatch.setattr(p,'market',action)
-    assert value(pid,NEXT,'ledger')['total'] is None
+    assert value(pid, NEXT)['total'] is None
     post(pid,entry(a,'adjust','check',NEXT,symbol=s,shares=20,note='拆股后股数'))
-    current = value(pid,NEXT,'ledger')
+    current = value(pid, NEXT)
     assert current['total'] is not None
     assert next(x for x in current['lines'] if x['issuer'])['cost']['amount']=='1001.00'
     post(pid,entry(a,'sell','exit',NEXT,symbol=s,shares=20,price='55',fee='5'))
@@ -619,8 +620,7 @@ def test_cost_per_share_and_account_routes(demo):
             alias='新名称', region='hongkong', previous_alias='内地', previous_region='mainland'))
     lines = {i['symbol']: i['channel'] for i in value(pid)['lines'] if i.get('symbol')}
     assert lines == {'sh600941':'sh_connect', 'sz300866':'sz_connect', 'HK.00941':'hongkong', 'HK.00700':'hongkong'}
-    with store.connect() as db:
-        assert p.read_view(db, OWNER, pid, old['version']) == old
+    assert value(pid)['total'] == old['total']
     pos.cost.unit_amount = '99999999999999'
     with pytest.raises(HTTPException, match='总成本'):
         confirm(pid, batch)
@@ -667,3 +667,101 @@ def test_upgrade_rejects_shared_accounts_atomically(tmp_path, monkeypatch):
         assert db.execute('PRAGMA user_version').fetchone()[0] == 4
         assert db.execute('SELECT count(*) FROM portfolio_account').fetchone()[0] == 2
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='new_account'").fetchone()
+
+
+def test_date_view_mixes_sources_without_lookahead_or_double_counting(demo):
+    pid, batch = demo
+    a, b = batch.accounts
+    confirm(pid, batch)
+    with store.connect() as db:
+        sid = p.snapshot(db, OWNER, a.id, DAY)['id']
+    post(pid, entry(a.id,'opening','o',snapshot_id=sid),
+         entry(a.id,'sell','s',NEXT,symbol='sh600941',shares=100,price='101'))
+    assert value(pid, DAY)['total'] == '255284.62'
+    next_view = value(pid, NEXT)
+    assert next_view['total'] == '254759.62'
+    assert [(a['source'], a['date']) for a in next_view['accounts']] == [('ledger',NEXT),('carried',DAY)]
+    assert next_view['difference']['net'] == '-525.00'
+    # 对账单与账簿冲突时不能把账簿持仓覆盖回去。
+    batch.day = NEXT
+    batch.accounts = [a]
+    assert confirm(pid, batch) == 1
+    assert value(pid, NEXT)['total'] == next_view['total']
+    with store.connect(write=True) as db:
+        c = p.add_account(db, OWNER, pid, p.NewAccount(day=DAY, alias='后来确认',region='mainland'))['id']
+    batch.accounts = [p.Balance(id=c, positions_complete=True, cash_complete=True, cash={'CNY':'50'}, positions=[])]
+    assert confirm(pid, batch) == 1
+    early = value(pid)
+    assert early['total'] is None and early['known']=='255284.62'
+    assert early['accounts'][-1]['source']=='missing'
+    assert value(pid, NEXT)['difference'] is None
+    assert value(pid, NEXT)['total']=='254809.62'
+
+
+def test_previous_holdings_cannot_block_current_view(demo, monkeypatch):
+    pid, batch = demo
+    confirm(pid, batch)
+    batch.day = NEXT
+    batch.accounts[0].positions.pop()
+    batch.remove = True
+    confirm(pid, batch)
+    monkeypatch.setattr(p, 'MAX_SYMBOLS', 3)
+    def limited(day, symbols, since, history=None):
+        assert len(symbols) == 3 and history is None
+        return prices(day, symbols, since)
+    monkeypatch.setattr(p, 'market', limited)
+    v = value(pid, NEXT)
+    assert v['difference'] is None and v['total'] == '205284.62'
+
+
+def test_date_view_http_read_only_and_stale_action(local, demo, monkeypatch):
+    pid, batch = demo
+    confirm(pid, batch)
+    origin = 'http://127.0.0.1:8080'
+    client = TestClient(app, base_url=origin, client=('127.0.0.1',5400), headers={'Origin':origin})
+    url = f'/api/portfolios/{pid}'
+    path = url+'/view?day='+DAY
+    assert client.get(path).status_code==401
+    client.post('/api/portfolios/session',headers={'Authorization':'Bearer '+local.read_text().strip()}).raise_for_status()
+    with store.connect() as db:
+        check = db.execute('PRAGMA data_version').fetchone()[0]
+        v = client.get(path).json()
+        assert 'version' not in v and v['pricing_date']==DAY and 'history' not in client.get(url+'?day='+DAY).json()
+        assert client.get(path).json()==v
+        assert db.execute('PRAGMA data_version').fetchone()[0]==check
+    assert client.get(url+'/view?day=2099-12-31').status_code==422
+    assert client.post(url+'/views',json={'day':DAY,'mode':'confirmed'}).status_code in (404,405)
+    shock = dict(day=DAY,digest=v['digest'],issuer='company:13',price_bp=-1000,hkd_bp=0)
+    assert client.post(url+'/stress',json=shock).json()['change']=='-12084.65'
+    def repriced(*args):
+        data = prices(*args)
+        data['prices'][0]['close'] += 1
+        return data
+    monkeypatch.setattr(p,'market',repriced)
+    assert client.get(path).json()['total']=='255784.62'
+    assert client.post(url+'/stress',json=shock).status_code==409
+    assert client.post(url+'/limits',json=dict(day=DAY,digest=v['digest'],subject='company:13',
+                       max_bp=4000,reason='单一发行人')).status_code==409
+    with store.connect() as db:
+        assert not p.active_limits(db, OWNER, pid, DAY)
+
+
+def test_v5_upgrade_retires_only_derived_views(demo):
+    pid, batch = demo
+    confirm(pid, batch)
+    with store.connect(write=True) as db:
+        sid = p.snapshot(db, OWNER, batch.accounts[0].id, DAY)['id']
+    post(pid, entry(batch.accounts[0].id,'opening','o',snapshot_id=sid))
+    v = value(pid)
+    p.view(OWNER, pid, DAY, p.Limit(day=DAY,digest=v['digest'],subject='company:13',max_bp=4000,reason='集中度'))
+    before = value(pid)
+    with store.connect(write=True) as db:
+        db.execute('CREATE TABLE portfolio_view (version INTEGER, result TEXT)')
+        db.execute("INSERT INTO portfolio_view VALUES(1,'{}')")
+        db.execute('PRAGMA user_version=5')
+    portfolio_setup.setup()
+    portfolio_setup.setup()
+    assert value(pid)==before
+    with store.connect() as db:
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='portfolio_view'").fetchone()
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()

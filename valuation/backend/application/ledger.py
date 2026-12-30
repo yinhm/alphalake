@@ -202,12 +202,17 @@ def rolled(db, owner, pid, day):
     books = replay(db, owner, entries(db, owner, pid, day))
     for a in accounts:
         b = books.get(a['id'])
-        if not b:
-            p.fail(a['alias'] + ' 尚未启用流水，请设置期初')
-        a['snapshot'] = dict(balance(b, a['region']), id=b['snapshot_id'], as_of=day, revision=len(b['ids']),
-            source_sha256=p.digest(b), positions_complete=True, cash_complete=True, confirmed_at=b['updated'],
-            reason=f"流水从 {b['opening']} 起，共 {len(b['ids'])} 笔（含期初）")
+        if b:
+            a['source'] = 'ledger'
+            a['snapshot'] = dict(balance(b, a['region']), as_of=day,
+                positions_complete=True, cash_complete=True, confirmed_at=b['updated'],
+                reason=f"流水从 {b['opening']} 起，共 {len(b['ids'])} 笔（含期初）")
+        else:
+            snap = p.snapshot(db, owner, a['id'], day)
+            a['snapshot'] = snap
+            a['source'] = 'missing' if not snap else 'confirmed' if snap['as_of'] == day else 'carried'
     return accounts
+
 
 def journal(db, owner, pid, day):
     members = p.members(db, owner, pid, day)

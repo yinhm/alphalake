@@ -190,23 +190,16 @@ def performance(request: Request, pid: str, data: portfolio_returns.Period):
     return portfolio_returns.performance(request.scope['portfolio_owner'], pid, data)
 
 
-@router.post('/{pid}/views')
-def price(request: Request, pid: str, data: p.Price):
-    return p.price(request.scope['portfolio_owner'], pid, data)
-
-
-@router.get('/{pid}/views/{version}')
-def view(request: Request, pid: str, version: int):
-    with connect() as db:
-        return p.read_view(db, request.scope['portfolio_owner'], pid, version)
+@router.get('/{pid}/view')
+def view(request: Request, pid: str, day: str):
+    return p.view(request.scope['portfolio_owner'], pid, day)
 
 
 @router.post('/{pid}/limits')
 def limit(request: Request, pid: str, data: p.Limit):
-    with connect(write=True) as db:
-        return p.set_limit(db, request.scope['portfolio_owner'], pid, data)
+    return p.view(request.scope['portfolio_owner'], pid, data.day, data)
 
 
-@router.post('/{pid}/views/{version}/stress')
-def stress(request: Request, pid: str, version: int, data: p.Shock):
-    return p.stress(view(request, pid, version), data)
+@router.post('/{pid}/stress')
+def stress(request: Request, pid: str, data: p.Shock):
+    return p.view(request.scope['portfolio_owner'], pid, data.day, data)

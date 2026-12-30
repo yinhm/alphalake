@@ -23,6 +23,7 @@ from data_sources.valuation_results import read_dataset, STORY_STATES
 ROOT = Path(__file__).resolve().parents[3]
 CNY_ZONE = timezone(timedelta(hours=8))
 QUOTE_SLOT = BoundedSemaphore(1)
+MAX_SYMBOLS = 2000
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 Money = Annotated[str, Field(pattern=r'^(0|[1-9][0-9]{0,13})(\.[0-9]{1,2})?$')]
 Symbol = Annotated[str, Field(pattern=r'^(sh6[0-9]{5}|sz[03][0-9]{5}|HK\.0[0-9]{4})$')]
@@ -87,19 +88,18 @@ class AccountEdit(Input):
     previous_region: Region | None
 
 
-class Price(Day):
-    mode: Literal['confirmed', 'estimate', 'ledger']
+class ViewAction(Day):
+    digest: str = Field(pattern='^[0-9a-f]{64}$')
 
 
-class Limit(Day):
-    version: int = Field(gt=0)
+class Limit(ViewAction):
     subject: str = Field(min_length=1, max_length=60)
     max_bp: int | None = Field(ge=0, le=10000)
     reason: str = Field(min_length=1, max_length=200)
     report_id: str | None = None
 
 
-class Shock(Input):
+class Shock(ViewAction):
     issuer: str
     price_bp: int = Field(ge=-10000, le=100000)
     hkd_bp: int = Field(ge=-10000, le=100000)
@@ -135,7 +135,7 @@ def as_symbol(code):
 
 
 def market(day, symbols, since, history=None):
-    if len(symbols) > 2000:
+    if len(symbols) > MAX_SYMBOLS:
         fail('本次证券超过批量查询上限')
     if not QUOTE_SLOT.acquire(timeout=3):
         fail('查价繁忙，请稍后再试', 503)
@@ -151,7 +151,7 @@ def market(day, symbols, since, history=None):
             raise ValueError()
         return body
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        fail('本机行情暂不可读。确认记录和已保存版本不受影响，请稍后重试', 503)
+        fail('本机行情暂不可读，请稍后刷新。账户记录不受影响', 503)
     finally:
         QUOTE_SLOT.release()
 
@@ -168,7 +168,7 @@ def quotes(body):
 def require(db, owner, pid):
     row = db.execute('SELECT name FROM portfolio WHERE owner_id=? AND id=?', (owner, pid)).fetchone()
     if not row:
-        fail('组合或版本不存在', 404)
+        fail('组合不存在', 404)
     return row[0]
 
 
@@ -267,10 +267,7 @@ def catalog(db, owner):
 def detail(db, owner, pid, day):
     Day(day=day).validate_day()
     from application.ledger import journal
-    return dict(accounts=scope(db, owner, pid, day), ledger=journal(db, owner, pid, day),
-                history=[dict(r) for r in db.execute("""SELECT version,pricing_date,mode,created_at,
-                  json_extract(result,'$.total') AS total FROM portfolio_view
-                  WHERE owner_id=? AND portfolio_id=? ORDER BY version DESC""", (owner, pid))])
+    return dict(accounts=scope(db, owner, pid, day), ledger=journal(db, owner, pid, day))
 
 
 def normalize(req, prices, current):
@@ -348,7 +345,7 @@ def confirm(owner, pid, req):
         if token != req.digest:
             fail('预览已过期，持仓或内容已变更，请重新预览', 409)
         if any(c['after'] is None for s in summary for c in s['changes']) and not req.remove:
-            fail('请明确确认移除上版缺行')
+            fail('请确认移除本次未列出的证券或余额')
         if any(s['correcting'] for s in summary) and not req.reason.strip():
             fail('同日更正须填写原因')
         for aid in changed:
@@ -455,12 +452,10 @@ def active_limits(db, owner, pid, day):
         WHERE n=1 AND max_bp IS NOT NULL ORDER BY subject""", (owner, pid, day))]
 
 
-def set_limit(db, owner, pid, req):
-    req.validate_day()
-    v = read_view(db, owner, pid, req.version)
+def set_limit(db, owner, pid, req, v):
     allowed = {a['key']: a['codes'] for a in v['issuers'] + v['securities'] + v['cash']}
     if req.subject not in allowed or not req.reason.strip():
-        fail('请选择当前版本的观察对象并说明依据')
+        fail('请选择当日持仓中的观察对象并说明依据')
     if req.report_id and not any(r.get('report_id') == req.report_id and code in allowed[req.subject]
                                  for code, r in v['research'].items()):
         fail('报告与观察对象不符')
@@ -483,19 +478,18 @@ def exposure(lines, limits, total, research):
             limit.update(over=delta > 0, delta=money(delta), points=weight(delta, total))
 
 
-def calculate(db, day, mode, accounts, body, limits):
+def holdings(day, accounts, body):
     prices, fx = quotes(body), body['hkd']
     events = [dict(e, check_shares=check_shares(e)) for e in body['actions'] or []]
     lines, missing, sources = [], [], []
     for a in accounts:
         snap = a['snapshot']
         entry = dict(id=a['id'], alias=a['alias'], region=a['region'], start_date=a['start_date'], date=snap and snap['as_of'],
-                     snapshot_id=snap and snap['id'], revision=snap and snap['revision'], total=None,
-                     confirmed_at=snap and snap['confirmed_at'], reason=snap and snap['reason'],
-                     sha256=snap and snap['source_sha256'])
+                     source=a['source'], total=None, confirmed_at=snap and snap['confirmed_at'],
+                     reason=snap and snap['reason'])
         sources.append(entry)
-        if not snap or (mode == 'confirmed' and snap['as_of'] != day):
-            missing.append(a['alias'] + ' · 未确认当日余额')
+        if not snap:
+            missing.append(a['alias'] + ' · 截至所选日无持仓或现金记录')
             continue
         items = []
         for flag, name in [('positions_complete', '证券'), ('cash_complete', '现金')]:
@@ -537,6 +531,12 @@ def calculate(db, day, mode, accounts, body, limits):
         if all((snap['positions_complete'], snap['cash_complete'])) and not any(r['issue'] for r in items):
             entry['total'] = money(totals(items))
         lines.extend(items)
+    return lines, missing, sources, events
+
+
+def calculate(db, day, accounts, body, limits):
+    fx = body['hkd']
+    lines, missing, sources, events = holdings(day, accounts, body)
     stocks = [p for p in lines if p['issuer']]
     cash = [p for p in lines if not p['issuer']]
     lines.sort(key=lambda p: (not p['issue'], -(p['value'] or 0)))
@@ -554,7 +554,7 @@ def calculate(db, day, mode, accounts, body, limits):
     def ratio(items, base=total):
         return weight(totals(items), base) if total else None
     top = [r['key'] for r in issuers if not r['unlinked'] and not r['issue']][:5]
-    return dict(policy='close-cny-v1', pricing_date=day, mode=mode, known=money(known), total=money(total),
+    return dict(pricing_date=day, known=money(known), total=money(total),
                 accounts=sources, lines=lines, issuers=issuers, securities=securities, cash=grouped(cash, 'ticker', total),
                 stock_total=money(subtotal), missing=missing, issues=issues, fx=fx, events=events, limits=limits,
                 benchmarks=[q for q in body['prices'] or [] if q['list_code'] == 'benchmark'],
@@ -594,8 +594,8 @@ def difference(before, after):
         return {(p['account_id'], p['ticker']): p for p in v['lines']}
     prior, current = indexed(before), indexed(after)
     net = totals(after['lines']) - totals(before['lines'])
-    result = dict(day=before['pricing_date'], version=before['version'], net=money(net))
-    if prior.keys() != current.keys() or after['events']:
+    result = dict(day=before['pricing_date'], net=money(net))
+    if prior.keys() != current.keys() or any(e['action_date'] > before['pricing_date'] for e in after['events']):
         return result
     price = fx = balance = D(0)
     for k, line in current.items():
@@ -612,56 +612,58 @@ def difference(before, after):
     return dict(result, price=money(price), fx=money(fx), balance=money(balance))
 
 
-def read_view(db, owner, pid, version):
-    row = db.execute('SELECT result,sha256,created_at FROM portfolio_view WHERE owner_id=? AND portfolio_id=? AND version=?',
-                     (owner, pid, version)).fetchone()
+def previous_view(day, accounts, body):
+    # 复用同一次批量取价的前日行情。行情历史行只含已通过日历及价格核验的收盘价。
+    row = next((r for r in body.get('history') or [] if r['day'] == day), None)
     if not row:
-        fail('组合或版本不存在', 404)
-    if sha256(row[0].encode()).hexdigest() != row[1]:
-        fail('保存的计价版本校验失败', 503)
-    return dict(json.loads(row[0]), created_at=row[2], version=version)
+        return None
+    fx = D(row['fx']) if row['fx'] else None
+    prices = [dict(symbol=s, instrument_id=q['instrument_id'], list_code='', close=D(q['close']) if q['close'] else None,
+                   price_status='same_day', currency='HKD' if s.startswith('HK.') else 'CNY',
+                   fx_cny=fx if s.startswith('HK.') else D(1))
+              for s, q in row['prices'].items()]
+    previous = dict(prices=prices, hkd=dict(value=fx, fixing_date=row['fixing_date']),
+                    actions=[e for e in body['actions'] or [] if e['action_date'] <= day])
+    lines, missing, sources, _ = holdings(day, accounts, previous)
+    if missing or not lines or any(p['issue'] for p in lines):
+        return None
+    return dict(pricing_date=day, accounts=sources, lines=lines, total=money(totals(lines)))
 
 
-def source(db, owner, pid, req):
-    if req.mode == 'ledger':
-        from application.ledger import rolled
-        accounts = rolled(db, owner, pid, req.day)
-    else:
-        accounts = scope(db, owner, pid, req.day)
-    if not accounts:
-        fail('请先创建该日有效的账户')
-    prior = db.execute("""SELECT version FROM portfolio_view WHERE owner_id=? AND portfolio_id=?
-        AND mode=? AND pricing_date<? AND json_extract(result,'$.total') IS NOT NULL
-        ORDER BY pricing_date DESC,version DESC LIMIT 1""", (owner, pid, req.mode, req.day)).fetchone()
-    return accounts, active_limits(db, owner, pid, req.day), prior and prior[0]
-
-
-def price(owner, pid, req):
-    req.validate_day()
+def view(owner, pid, day, action=None):
+    from application.ledger import rolled
+    Day(day=day).validate_day()
     with connect() as db:
-        accounts, limits, prior = source(db, owner, pid, req)
-        before = read_view(db, owner, pid, prior) if prior else None
-    used = [a['snapshot'] for a in accounts if a['snapshot'] and
-            (req.mode == 'estimate' or a['snapshot']['as_of'] == req.day)]
-    symbols = {p['symbol'] for s in used for p in s['positions']}
-    since = min([req.day, *[s.get('opening', s['as_of']) for s in used], *([before['pricing_date']] if before else [])])
-    body = market(req.day, symbols, since)
-    with connect() as db, localcontext() as ctx:
+        accounts = rolled(db, owner, pid, day)
+        if not accounts:
+            fail('所选日期没有有效账户')
+        prior_day = (date.fromisoformat(day) - timedelta(days=1)).isoformat() if day > '0001-01-01' else None
+        prior = rolled(db, owner, pid, prior_day) if prior_day and all(a['start_date'] < day for a in accounts) else []
+        if {a['id'] for a in accounts} != {a['id'] for a in prior} or any(not a['snapshot'] for a in prior):
+            prior = []
+    snaps = [a['snapshot'] for a in accounts if a['snapshot']]
+    symbols = {p['symbol'] for s in snaps for p in s['positions']}
+    if prior:
+        combined = symbols | {p['symbol'] for a in prior for p in a['snapshot']['positions']}
+        if len(combined) <= MAX_SYMBOLS:
+            symbols = combined
+            snaps.extend(a['snapshot'] for a in prior)
+        else:
+            prior = []  # 前日对比不能挤占当日持仓的取价额度。
+    since = min([day, *[s.get('opening', s['as_of']) for s in snaps]])
+    body = market(day, symbols, since, prior_day) if prior else market(day, symbols, since)
+    with connect(write=isinstance(action, Limit)) as db, localcontext() as ctx:
         ctx.prec = 60
-        v = calculate(db, req.day, req.mode, accounts, body, [dict(r) for r in limits])
-        v['difference'] = difference(before, v) if req.mode != 'estimate' else None
-        payload = dump(v)
-        checksum = sha256(payload.encode()).hexdigest()
-        selection = db.execute('SELECT current FROM screen_selection').fetchone()
-    with connect(write=True) as db:
-        if source(db, owner, pid, req) != (accounts, limits, prior):
-            fail('计价期间成员、确认记录或上限已变化，请重新计算', 409)
-        if db.execute('SELECT current FROM screen_selection').fetchone() != selection:
-            fail('计价期间研究批次已更新，请重新计算', 409)
-        db.execute("""INSERT INTO portfolio_view
-            SELECT ?,?,coalesce(max(version),0)+1,?,?,?,?,? FROM portfolio_view WHERE owner_id=? AND portfolio_id=?
-            ON CONFLICT(owner_id,portfolio_id,sha256) DO NOTHING""",
-            (owner, pid, req.day, req.mode, now(), checksum, payload, owner, pid))
-        version = db.execute('SELECT version FROM portfolio_view WHERE owner_id=? AND portfolio_id=? AND sha256=?',
-                             (owner, pid, checksum)).fetchone()[0]
-        return read_view(db, owner, pid, version)
+        if rolled(db, owner, pid, day) != accounts or (prior and rolled(db, owner, pid, prior_day) != prior):
+            fail('计价期间持仓发生变化，请刷新', 409)
+        v = calculate(db, day, accounts, body, active_limits(db, owner, pid, day))
+        before = previous_view(prior_day, prior, body) if prior and v['total'] is not None else None
+        v['difference'] = difference(before, v)
+        v['digest'] = digest([owner, pid, v])
+        if action:
+            if action.day != day or v['digest'] != action.digest:
+                fail('持仓、行情或观察依据已变化，请刷新后重试', 409)
+            if isinstance(action, Limit):
+                return set_limit(db, owner, pid, action, v)
+            return stress(v, action)
+        return json.loads(dump(v))
