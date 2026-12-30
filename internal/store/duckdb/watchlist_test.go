@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestImportCoverageWatchlist(t *testing.T) {
@@ -95,5 +96,71 @@ func TestImportCoverageWatchlist(t *testing.T) {
  AND countif(symbol='sz000001' AND instrument_id=1)=1 AND (SELECT count(*)=1 FROM meta.ingest_run WHERE dataset='watchlist')
  FROM classification.watchlist WHERE list_code='coverage_500'`).Scan(&valid); err != nil || !valid {
 		t.Fatal(err, valid)
+	}
+}
+
+func TestPortfolioFunds(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	t.Setenv("ALPHALAKE_WORKSPACE", root)
+	db, err := OpenInitialized(ctx, filepath.Join(root, "funds.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if funds, e := PortfolioFunds(ctx, db, false); e != nil || len(funds) != 0 {
+		t.Fatal(funds, e)
+	}
+	_, err = db.Exec(`INSERT INTO core.instrument(instrument_id,instrument_type,exchange_mic,currency) VALUES
+ (1,'etf','XSHE','CNY'),(2,'etf','XSHG','CNY'),(3,'equity','XSHG','CNY');
+ INSERT INTO core.instrument_identifier(instrument_id,provider,identifier_type,identifier_value,is_primary) VALUES
+ (1,'tdx','symbol','sz161130',true),(2,'tdx','symbol','sh511880',true),(3,'tdx','symbol','sh600000',true);
+ INSERT INTO market.trading_calendar(trade_date,exchange_mic,is_open,source) VALUES ('2026-12-30','XSHG',true,'hkex'),('2026-12-30','XSHE',true,'hkex');
+ INSERT INTO market.ohlcv_daily(instrument_id,source,trade_date,close,volume,version_id,history_synced,ingest_run_id) VALUES
+ (1,'tdx','2026-12-30',4.528,2228900,1,true,1),(2,'tdx','2026-12-30',100.045,161427900,2,true,1)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(filepath.Join(root, "portfolio"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "portfolio/funds.json")
+	write := func(s string) {
+		if e := os.WriteFile(path, []byte(s), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	write(`{"date":"2025-01-01","symbols":["sz161130","sh511880"]}`)
+	for _, register := range []bool{true, true, false} {
+		if funds, e := PortfolioFunds(ctx, db, register); e != nil || len(funds) != 2 {
+			t.Fatal(funds, e)
+		}
+	}
+	day, _ := time.Parse(time.DateOnly, "2026-12-30")
+	for _, symbols := range [][]string{nil, {"sz161130", "sh511880"}} {
+		raw, e := PortfolioPrices(ctx, db, day, symbols, day, time.Time{})
+		var result struct {
+			Prices []struct {
+				Symbol string
+				Close  float64
+			}
+		}
+		if e != nil || json.Unmarshal(raw, &result) != nil || len(result.Prices) != 2 || result.Prices[0].Close != 100.045 || result.Prices[1].Close != 4.528 {
+			t.Fatal(e, string(raw))
+		}
+	}
+	write(`{"date":"2025-01-01","symbols":["sz161130"]}`)
+	if _, e := PortfolioFunds(ctx, db, false); e == nil {
+		t.Fatal("accepted unapproved edit")
+	}
+	write(`{"date":"2025-01-01","symbols":["sh600000"]}`)
+	if _, e := PortfolioFunds(ctx, db, true); e == nil {
+		t.Fatal("accepted equity")
+	}
+	if e := os.Remove(path); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := PortfolioFunds(ctx, db, false); e == nil {
+		t.Fatal("lost fund list")
 	}
 }

@@ -11,7 +11,7 @@ schema62 把追踪名单兼作证券身份表，把接口返回的项目数组�
 | 业务 | 共享对象 | 边界 |
 |---|---|---|
 | 证券 | `core.instrument`、`core.instrument_identifier` | 用证券主键关联，来源代码按提供方和有效期解析。交易所、交易币种属于证券。A/H 对照核实双边市场代码后共享 `core.company`。同一发行人的证券仍各自独立，不按同名同号推断 |
-| 股票池 | `classification.taxonomy/node/membership` | 类型 `watchlist`。当前成员视图 `classification.watchlist` 按清单、分组、证券和活动主标识来源列示，区间左闭右开。沪深正式池投影自冻结指针，港股通来自已核对的固定名单。两者互不扩容，池内分组不参与行业估计 |
+| 股票池 | `classification.taxonomy/node/membership` | 类型 `watchlist`。当前成员视图 `classification.watchlist` 按清单、分组、证券和活动主标识来源列示，区间左闭右开。沪深正式池投影自冻结指针，港股通来自已核对的固定名单。组合场内基金独立登记为 `portfolio_funds`，沿用 ADR 001 的 `etf` 类型。三份名单独立，池内分组不参与行业估计 |
 | 交易日与基准 | `market.trading_calendar`、`market.ohlcv_daily` | 交易所与港股通服务按来源区分。基准沿用指数证券和日线，不能用行情缺口反推休市。见[查价规则](../portfolio-market-data-spec.md#4-组合交易日与指定日期价格) |
 | 行情与事件 | `market.ohlcv_daily`、`corporate_action`、`adjustment_segment` | 原价与系数分开。事件保留来源类型、说明和原件。区间含首尾，末段结束日为空。按证券、来源和方法选段，不能跨来源套用 |
 | 财务 | `fundamental.source_record`、`provider_field`、`statement_snapshot` | 原件加行号定位，金额只物化一次。来源无市场字节时留空。金额单位为 `report_currency` 或 `report_currency/share`，`fields_in('CNY')` 只解析单位名，不换汇 |

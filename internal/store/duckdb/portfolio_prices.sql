@@ -4,14 +4,14 @@ requested AS (
 ), securities AS (
  SELECT instrument_id,symbol,provider AS price_source,list_code
  FROM classification.watchlist
- WHERE $2 IS NULL AND (list_code,provider) IN (('coverage_500','tdx'),('southbound_100','futu'))
+ WHERE $2 IS NULL AND (list_code,provider) IN (('coverage_500','tdx'),('portfolio_funds','tdx'),('southbound_100','futu'))
  UNION ALL
  SELECT DISTINCT d.instrument_id,r.symbol,d.provider,coalesce(w.list_code,'outside')
  FROM requested r JOIN core.instrument_identifier d ON d.identifier_value=r.symbol
  JOIN core.instrument i ON i.instrument_id=d.instrument_id
  LEFT JOIN classification.watchlist w ON w.instrument_id=d.instrument_id AND w.provider=d.provider AND w.symbol=r.symbol
  CROSS JOIN asof_day
- WHERE d.identifier_type='symbol' AND d.is_primary AND i.instrument_type='equity'
+ WHERE d.identifier_type='symbol' AND d.is_primary AND (i.instrument_type='equity' OR (d.provider='tdx' AND i.instrument_type='etf'))
  AND (d.valid_from IS NULL OR d.valid_from<=pricing_day) AND (d.valid_to IS NULL OR d.valid_to>pricing_day)
  AND ((d.provider='futu' AND i.exchange_mic='XHKG' AND i.currency='HKD' AND regexp_full_match(r.symbol,'HK[.][0-9]{5}'))
    OR (d.provider='tdx' AND i.currency='CNY' AND ((i.exchange_mic='XSHG' AND regexp_full_match(r.symbol,'sh[0-9]{6}'))
@@ -41,7 +41,7 @@ requested AS (
  FROM market.corporate_action a JOIN securities s ON s.instrument_id=a.instrument_id AND a.source=s.price_source
  WHERE a.action_date>$3::DATE AND a.action_date<=$1::DATE
 ), prices AS (
- SELECT s.list_code,s.symbol,i.name,i.instrument_id,i.company_id,i.exchange_mic,i.currency,
+ SELECT s.list_code,s.symbol,i.name,i.instrument_id,i.instrument_type,IF(i.instrument_type='equity',i.company_id,NULL) AS company_id,i.exchange_mic,i.currency,
  s.price_source,m.market_open,m.expected_date,
  CASE WHEN i.exchange_mic='XHKG' THEN sb.is_open END AS southbound_open,
  max(p.price_date) OVER (PARTITION BY s.list_code,i.exchange_mic,s.price_source) AS latest_peer_date,

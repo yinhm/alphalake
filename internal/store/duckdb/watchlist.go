@@ -57,7 +57,7 @@ func projectWatchlist(ctx context.Context, tx snapshotDB, run int64, code, name,
 		}
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT instrument_id,symbol,group_code,exchange_mic,quote_currency,
-    coalesce(effective_from=? AND a.sha256=? AND instrument_type='equity' AND a.source='alphalake' AND a.dataset='watchlist' AND a.source_locator=w.list_code AND a.local_path=? AND a.content_length=?,false)
+    coalesce(effective_from=? AND a.sha256=? AND instrument_type=IF(w.list_code='portfolio_funds','etf','equity') AND a.source='alphalake' AND a.dataset='watchlist' AND a.source_locator=w.list_code AND a.local_path=? AND a.content_length=?,false)
  FROM classification.watchlist w LEFT JOIN meta.artifact a USING(artifact_id)
  WHERE list_code=? AND provider=?`, day, digest, path, len(raw), code, provider)
 	if err != nil {
@@ -208,22 +208,27 @@ func coverageWatchlist(ctx context.Context, db *sql.DB, verify bool) ([]watchMem
 		err = projectWatchlist(ctx, db, 0, "coverage_500", "沪深研究覆盖", "tdx", dateUTC(p.Frozen), p.File, raw, members, true)
 		return members, err
 	}
+	return members, saveWatchlist(ctx, db, "coverage_500", "沪深研究覆盖", dateUTC(p.Frozen), p.File, raw, members)
+}
+
+func saveWatchlist(ctx context.Context, db *sql.DB, code, name string, day time.Time, path string, raw []byte, members []watchMember) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer tx.Rollback()
 	var run int64
 	if err = tx.QueryRowContext(ctx, `INSERT INTO meta.ingest_run(source,dataset,status) VALUES('alphalake','watchlist','running') RETURNING ingest_run_id`).Scan(&run); err != nil {
-		return nil, err
+		return err
 	}
-	if err = projectWatchlist(ctx, tx, run, "coverage_500", "沪深研究覆盖", "tdx", dateUTC(p.Frozen), p.File, raw, members, false); err != nil {
-		return nil, err
+	if err = projectWatchlist(ctx, tx, run, code, name, "tdx", day, path, raw, members, false); err != nil {
+		return err
 	}
-	if err = finishIngestRun(ctx, tx, run, IngestRunCompleted, &p.SHA, nil); err != nil {
-		return nil, err
+	sha := fmt.Sprintf("%x", sha256.Sum256(raw))
+	if err = finishIngestRun(ctx, tx, run, IngestRunCompleted, &sha, nil); err != nil {
+		return err
 	}
-	return members, tx.Commit()
+	return tx.Commit()
 }
 
 // CoverageInstruments verifies the stored projection against the frozen files.
@@ -241,4 +246,61 @@ func CoverageInstruments(ctx context.Context, db *sql.DB) ([]domain.InstrumentOb
 		})
 	}
 	return out, nil
+}
+
+// PortfolioFunds keeps exchange-traded funds separate from the equity research universe.
+func PortfolioFunds(ctx context.Context, db *sql.DB, register bool) ([]domain.InstrumentObservation, error) {
+	const path = "portfolio/funds.json"
+	const code = "portfolio_funds"
+	root, err := FinancialArchiveRoot(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(filepath.Join(root, path))
+	if !register && os.IsNotExist(err) {
+		var registered bool
+		if err = db.QueryRowContext(ctx, "SELECT EXISTS(FROM classification.taxonomy WHERE source='alphalake' AND taxonomy_code=?)", code).Scan(&registered); err != nil {
+			return nil, err
+		}
+		if registered {
+			return nil, errors.New("portfolio fund list missing")
+		}
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Date    string
+		Symbols []string
+	}
+	if err = json.Unmarshal(raw, &list); err != nil {
+		return nil, err
+	}
+	day, err := time.Parse(time.DateOnly, list.Date)
+	if err != nil || len(list.Symbols) == 0 || day.After(time.Now()) {
+		return nil, errors.New("invalid portfolio fund list")
+	}
+	rows, err := ListTDXInstruments(ctx, db, list.Symbols...)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) != len(list.Symbols) {
+		return nil, errors.New("incomplete or duplicate portfolio fund identities")
+	}
+	var members []watchMember
+	for _, r := range rows {
+		i, s := r.Instrument, r.Identifier.Value
+		if i.Type != domain.InstrumentETF || i.Currency != "CNY" || len(s) != 8 || !sixDigitCode.MatchString(s[2:]) ||
+			!((s[:2] == "sh" && i.ExchangeMIC == "XSHG") || (s[:2] == "sz" && i.ExchangeMIC == "XSHE")) {
+			return nil, fmt.Errorf("unsupported portfolio fund %s", s)
+		}
+		members = append(members, watchMember{i.InstrumentID, s, "funds", i.ExchangeMIC, i.Currency})
+	}
+	if register {
+		err = saveWatchlist(ctx, db, code, "组合场内基金", day, path, raw, members)
+	} else {
+		err = projectWatchlist(ctx, db, 0, code, "组合场内基金", "tdx", day, path, raw, members, true)
+	}
+	return rows, err
 }

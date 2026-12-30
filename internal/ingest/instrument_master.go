@@ -115,6 +115,13 @@ func (scope MarketScope) instruments(ctx context.Context, db *sql.DB, run int64,
 			m.Observations, err = duckstore.ListTDXInstruments(ctx, db)
 		} else {
 			m.Observations, err = duckstore.CoverageInstruments(ctx, db)
+			if err == nil {
+				funds, e := duckstore.PortfolioFunds(ctx, db, false)
+				if e != nil {
+					return m, e
+				}
+				m.Observations = append(m.Observations, funds...)
+			}
 		}
 		return m, err
 	}

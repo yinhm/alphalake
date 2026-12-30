@@ -28,9 +28,9 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 		return true, errHelp
 	}
 	switch args[0] {
-	case "import-coverage-watchlist":
+	case "import-coverage-watchlist", "import-portfolio-funds":
 		if len(args) != 2 {
-			return true, usageError("import-coverage-watchlist <db>")
+			return true, usageError("%s <db>", args[0])
 		}
 		if _, err := os.Stat(args[1]); err != nil {
 			return true, err
@@ -39,7 +39,12 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 		if err != nil {
 			return true, err
 		}
-		return true, errors.Join(duckstore.ImportCoverageWatchlist(ctx, db), db.Close())
+		if args[0] == "import-portfolio-funds" {
+			_, err = duckstore.PortfolioFunds(ctx, db, true)
+		} else {
+			err = duckstore.ImportCoverageWatchlist(ctx, db)
+		}
+		return true, errors.Join(err, db.Close())
 	case "futu":
 		if len(args) == 2 && args[1] == "quota" {
 			q, err := futu.HistoryQuota(ctx)
