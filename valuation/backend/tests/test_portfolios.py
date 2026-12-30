@@ -29,6 +29,7 @@ def prices(day, symbols, since, history=None):
         hk = symbol.startswith('HK')
         rows.append(dict(symbol=symbol, price_status='same_day', name=symbol, instrument_id=i,
                          price_date=day, list_code='test', close=D(price), company_id=company,
+                         exchange_mic='XHKG' if hk else 'XSHG' if symbol.startswith('sh') else 'XSHE',
                          currency='HKD' if hk else 'CNY', fx_cny=D(fx['value']) if hk else D(1)))
     body = dict(day=day, hkd=fx, prices=rows, actions=[])
     if history:
@@ -80,6 +81,10 @@ def test_portfolio_daily_view_and_revisions(demo, monkeypatch):
     assert v == value(pid)
     assert (v['total'], v['hkd']) == ('255284.62', '51.77')
     assert sorted(a['total'] for a in v['accounts']) == ['123125.00', '132159.62']
+    markets = {m['key']: m for m in v['markets']}
+    assert set(markets) == {'CN_A', 'XHKG'}
+    assert markets['CN_A']['codes'] == ['SHSE:600941', 'SZSE:300866']
+    assert (markets['CN_A']['amount'], markets['CN_A']['weight']) == ('103125.00', '40.40')
     assert len(v['issuers']) == 3 and v['issuers'][0]['weight'] == '47.34'
     for price, fx, result in [(-1000, 0, '-12084.65'), (0, -500, '-6607.98'), (-1000, -500, '-18354.03')]:
         assert p.view(OWNER, pid, DAY, p.Shock(day=DAY, digest=v['digest'], issuer='company:13', price_bp=price, hkd_bp=fx))['change'] == result

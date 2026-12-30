@@ -590,7 +590,8 @@ def calculate(db, day, accounts, body, limits):
                 top5=ratio([r for r in stocks if r['issuer'] in top]) if top else None,
                 unlinked=ratio([r for r in stocks if not r.get('company_id')]),
                 hkd=ratio([r for r in lines if r.get('currency') == 'HKD']),
-                markets=grouped([dict(r, market=r.get('exchange_mic', '未核')) for r in stocks], 'market', total),
+                markets=grouped([dict(r, market='CN_A' if r.get('exchange_mic') in ('XSHG', 'XSHE')
+                                      else r.get('exchange_mic', '未核')) for r in stocks], 'market', total),
                 linked=ratio([r for r in stocks if r['ticker'] in research], subtotal),
                 comparable=ratio([r for r in stocks if research.get(r['ticker'], {}).get('difference') is not None], subtotal))
 

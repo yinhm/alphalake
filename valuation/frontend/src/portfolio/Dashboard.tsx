@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowUpRight, ChevronDown, Search } from 'lucide-react'
 import { isFund, unit, channels, sources, fmt, pct, type Api, type Line, type Run, type View } from './types'
 
 type Props = {view:View;pid:string;api:Api;run:Run;refresh:()=>Promise<void>}
-const market:Record<string,string>={XHKG:'香港',XSHG:'上海',XSHE:'深圳'}
+const market:Record<string,string>={XHKG:'香港',CN_A:'A股'}
 const grade:Record<string,string>={A:'已核对',B:'代理比较',C:'待核条件',D:'无主值'}
 const modeNames=['发行人','证券','账户']
 
@@ -44,7 +44,7 @@ function Exposure({v}:{v:View}){
       {mix.map(g=><div className="pf-stat" key={g.key}>
         <span><i className={venue(g.key)}/>{market[g.key]??(g.key==='未核'?'上市地待核':g.name)}</span><b>{g.issue&&g.amount!==null?'已知 ':''}{fmt(g.amount)}</b><span>{pct(g.weight)}</span>
       </div>)}
-      <small>金额已折算为人民币。报价币种与经营币种可能不同。</small>
+      <small>A股含沪深场内基金。金额均折算为人民币。</small>
     </section>
     <section className="pf-panel">
       <h2>账户持仓 <small>{v.accounts.length} 个账户</small></h2>
@@ -154,7 +154,7 @@ function Risk({view:v,pid,api,run,refresh}:Props){
         <h2>已识别发行人集中度</h2>
         {v.issuers.filter(g=>!g.unlinked&&!g.issue).slice(0,5).map(g=><Bar key={g.key} name={g.name} value={g.weight} code={g.key}/>)}
         <p>已识别发行人前五合计 {pct(v.top5)} · 未归属发行人（含基金） {pct(v.unlinked)}</p>
-        <h3>上市地与现金</h3>
+        <h3>市场与现金</h3>
         {v.markets.map(g=><Bar key={g.key} name={market[g.key]??g.key} value={g.weight} code={g.key}/>)}
         {v.cash.map(g=><Bar key={g.key} name={g.name} value={g.weight} code={g.key}/>)}
       </section>
