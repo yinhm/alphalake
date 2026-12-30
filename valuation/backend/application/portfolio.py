@@ -470,7 +470,7 @@ def grouped(lines, key, total):
         value = totals(rows)
         issue = next((r['issue'] for r in rows if r['issue']), None)
         result.append(dict(key=code, name=rows[0]['name'], amount=money(value), weight=weight(value, total),
-                           unlinked=not rows[0].get('company_id'), issue=issue,
+                           fund=key in ('issuer', 'ticker') and rows[0].get('instrument_type') == 'etf', issue=issue,
                            codes=sorted({r['ticker'] for r in rows})))
     return sorted(result, key=lambda r: (not r['issue'], -D(r['amount'] or 0), r['key']))
 
@@ -581,14 +581,14 @@ def calculate(db, day, accounts, body, limits):
     exposure(lines, limits, total, research)
     def ratio(items, base=total):
         return weight(totals(items), base) if total else None
-    top = [r['key'] for r in issuers if not r['unlinked'] and not r['issue']][:5]
+    top = [r['key'] for r in issuers if not r['fund'] and not r['issue']][:5]
     return dict(pricing_date=day, known=money(known), total=money(total),
                 accounts=sources, lines=lines, issuers=issuers, securities=securities, cash=grouped(cash, 'ticker', total),
                 stock_total=money(subtotal), missing=missing, issues=issues, fx=fx, events=events, limits=limits,
                 benchmarks=[q for q in body['prices'] or [] if q['list_code'] == 'benchmark'],
                 calendar=digest(body['calendar']) if body.get('calendar') else None, batch=batch, research=research,
                 top5=ratio([r for r in stocks if r['issuer'] in top]) if top else None,
-                unlinked=ratio([r for r in stocks if not r.get('company_id')]),
+                fund_weight=ratio([r for r in stocks if r.get('instrument_type') == 'etf']),
                 hkd=ratio([r for r in lines if r.get('currency') == 'HKD']),
                 markets=grouped([dict(r, market='CN_A' if r.get('exchange_mic') in ('XSHG', 'XSHE')
                                       else r.get('exchange_mic', '未核')) for r in stocks], 'market', total),

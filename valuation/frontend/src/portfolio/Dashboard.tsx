@@ -71,7 +71,7 @@ function Exposure({v}:{v:View}){
 function Holdings({v}:{v:View}){
   const [mode,setMode]=useState(1)
   const [search,setSearch]=useState('')
-  const accounts=v.accounts.map(a=>({key:a.id,name:a.alias,amount:a.total,weight:null,issue:a.total==null?'未完整计价':null,unlinked:false,codes:[a.date??'无确认']}))
+  const accounts=v.accounts.map(a=>({key:a.id,name:a.alias,amount:a.total,weight:null,issue:a.total==null?'未完整计价':null,fund:false,codes:[a.date??'无确认']}))
   const groups=mode===2?accounts:[...(mode===0?v.issuers:v.securities),...v.cash]
   const rows=new Map<string,Line[]>()
   for(const p of v.lines) {
@@ -116,7 +116,7 @@ function Holdings({v}:{v:View}){
           <summary className="pf-line">
             <span className="pf-identity"><ChevronDown size={14}/><span>
               <b>{g.name}</b>
-              {mode===0&&g.unlinked&&!cash&&<em>{isFund(g.codes[0])?'基金未穿透':'关联待核'}</em>}
+              {mode===0&&g.fund&&<em>基金未穿透</em>}
               {g.issue&&<em>{g.issue}</em>}
               {limit?.over&&<em>超限</em>}
               <small>{account?account.date:cash?first?.currency:g.codes.join(' / ')}
@@ -162,9 +162,10 @@ function Risk({view:v,pid,api,run,refresh}:Props){
   return <>
     <div className="pf-grid">
       <section className="pf-panel">
-        <h2>已识别发行人集中度</h2>
-        {v.issuers.filter(g=>!g.unlinked&&!g.issue).slice(0,5).map(g=><Bar key={g.key} name={g.name} value={g.weight} code={g.key}/>)}
-        <p>已识别发行人前五合计 {pct(v.top5)} · 未归属发行人（含基金） {pct(v.unlinked)}</p>
+        <h2>发行人集中度</h2>
+        {v.issuers.filter(g=>!g.fund&&!g.issue).slice(0,5).map(g=><Bar key={g.key} name={g.name} value={g.weight} code={g.key}/>)}
+        <p>前五大合计 {pct(v.top5)} · 未穿透基金 {pct(v.fund_weight)}</p>
+        <small>已关联的 A/H 股合并，其他股票按证券分别统计。基金和现金只计入总资产。</small>
         <h3>市场与现金</h3>
         {v.markets.map(g=><Bar key={g.key} name={market[g.key]??g.key} value={g.weight} code={g.key}/>)}
         {v.cash.map(g=><Bar key={g.key} name={g.name} value={g.weight} code={g.key}/>)}
@@ -260,7 +261,7 @@ function Changes({v}:{v:View}){
 export default function Dashboard(props:Props){
   const v=props.view
   const [tab,setTab]=useState(0)
-  const main=v.issuers.find(g=>!g.unlinked&&!g.issue)
+  const main=v.total===null?undefined:v.issuers.find(g=>!g.fund&&!g.issue)
   const alert=v.limits.filter(l=>l.over)
   const priorPrices=v.lines.filter(l=>!l.issue&&l.price_status==='last_available')
   const carried=v.accounts.filter(a=>a.source==='carried')
@@ -271,7 +272,7 @@ export default function Dashboard(props:Props){
         <strong>{v.total==null&&v.known==null?'—':'¥'+fmt(v.total??v.known)}</strong>
         <small>{v.pricing_date} · {v.accounts.length} 个账户</small></div>
       <div><span>证券市值（元）</span><b>{fmt(v.stock_total)}</b><small>{v.securities.length} 只证券</small></div>
-      <div><span>最大已识别发行人</span><b>{pct(main?.weight)}</b><small>{main?.name??'暂无可核对项'}</small></div>
+      <div><span>最大发行人仓位</span><b>{pct(main?.weight)}</b><small>{main?.name??(v.total===null?'待完整计价':'暂无股票持仓')}</small></div>
       <div><span>港元计价占比</span><b>{pct(v.hkd)}</b><small>含港元现金</small></div>
       <div><span>港元兑人民币</span><b>{v.fx.value?Number(v.fx.value):'—'}</b><small>{v.fx.fixing_date??'缺汇率'} {v.fx.age_days>0?'沿用 '+v.fx.age_days+' 天':''}</small></div>
     </section>

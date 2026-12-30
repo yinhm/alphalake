@@ -7,12 +7,12 @@ export type Member = Account & { start_date:string; end_date:string|null; snapsh
 export type Catalog = { portfolios:{id:string;name:string}[]; today:string }
 export type Detail = { accounts:Member[]; ledger:Journal }
 export const sources = {ledger:'交易流水',confirmed:'当日确认',carried:'沿用持仓',missing:'无记录'}
-export type Group = {key:string;name:string;amount:string|null;weight:string|null;unlinked:boolean;issue:string|null;codes:string[]}
+export type Group = {key:string;name:string;amount:string|null;weight:string|null;fund:boolean;issue:string|null;codes:string[]}
 export type Line = {account_id:string;alias:string;issuer:string|null;ticker:string;name:string;quantity:string;symbol:string;currency:string;
   exchange_mic:string;price_date:string;price_source:string;price_status:string;price_version:number;last_close:string;close:string;
   fx_cny:string;fx_date:string;weight:string|null;issue:string|null;amount:string|null;channel:string|null;cost:Cost|null;cost_delta?:string}
 export type View = {pricing_date:string;digest:string;total:string|null;known:string|null;stock_total:string|null;missing:string[];issues:number;hkd:string|null;
-  top5:string|null;unlinked:string|null;linked:string|null;comparable:string|null;
+  top5:string|null;fund_weight:string|null;linked:string|null;comparable:string|null;
   accounts:(Account & {source:keyof typeof sources;date:string|null;total:string|null;reason:string|null;confirmed_at:string|null})[];
   fx:{fixing_date:string;value:string;age_days:number;release_id:number};lines:Line[];issuers:Group[];securities:Group[];cash:Group[];markets:Group[];
   events:{symbol:string;action_date:string;action_type:string;description:string;check_shares:boolean;source:string;cash_dividend_per_10:string;

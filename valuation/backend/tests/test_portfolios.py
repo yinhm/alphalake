@@ -85,6 +85,9 @@ def test_portfolio_daily_view_and_revisions(demo, monkeypatch):
     assert set(markets) == {'CN_A', 'XHKG'}
     assert markets['CN_A']['codes'] == ['SHSE:600941', 'SZSE:300866']
     assert (markets['CN_A']['amount'], markets['CN_A']['weight']) == ('103125.00', '40.40')
+    assert v['top5'] == '90.49' and v['fund_weight'] == '0.00'
+    assert {g['key'] for g in v['issuers'] if not g['fund']} == {
+        'company:13', 'single:SZSE:300866', 'single:HKEX:00700'}
     assert len(v['issuers']) == 3 and v['issuers'][0]['weight'] == '47.34'
     for price, fx, result in [(-1000, 0, '-12084.65'), (0, -500, '-6607.98'), (-1000, -500, '-18354.03')]:
         assert p.view(OWNER, pid, DAY, p.Shock(day=DAY, digest=v['digest'], issuer='company:13', price_bp=price, hkd_bp=fx))['change'] == result
@@ -823,6 +826,7 @@ def test_fund_positions_and_untracked_warnings(demo, monkeypatch):
     assert not p.confirm(OWNER,pid,batch)['warnings']
     confirm(pid, batch)
     v = value(pid)
+    assert all(g['fund'] for g in v['issuers']) and v['top5'] is None
     assert v['known'] == '104573.00' and len(v['issuers']) == 2 and not v['research']
     with store.connect() as db:
         sid = p.snapshot(db,OWNER,account.id,DAY)['id']
@@ -843,7 +847,9 @@ def test_latest_price_and_later_identity_are_view_only(demo, monkeypatch):
         return body
     monkeypatch.setattr(p, 'market', unknown)
     confirm(pid, r)
-    assert value(pid)['total'] is None
+    pending = value(pid)
+    assert pending['total'] is pending['top5'] is None
+    assert any('证券身份待核' in (g['issue'] or '') for g in pending['issuers'])
 
     def delayed(*args):
         body = prices(*args)
@@ -880,3 +886,30 @@ def test_initial_diluted_cost_sale_and_void(demo):
     restored = get_book(pid)['balances'][a.id]
     assert not restored['traded']
     assert next(x for x in restored['positions'] if x['symbol']=='sh600941')['cost']['amount']=='5000.00'
+
+
+def test_top_five_includes_standalone_stocks_and_skips_larger_fund(demo, monkeypatch):
+    pid, batch = demo
+    a, b = batch.accounts
+    a.cash = {'CNY':'100'}
+    b.cash = {}
+    a.positions = [p.Holding(symbol='sh511880', shares='100')]
+    a.positions.extend(p.Holding(symbol=f'sh60000{i}', shares=str(i)) for i in range(1,7))
+    b.positions = [p.Holding(symbol='sh600006', shares='1')]
+
+    def market(day, symbols, since, history=None):
+        body = prices(day, [], since, history)
+        body['prices'] = [dict(symbol=s, instrument_id=i, name=s, price_status='same_day',
+            instrument_type='etf' if s=='sh511880' else 'equity', exchange_mic='XSHG',
+            list_code='test', currency='CNY', fx_cny=D(1), close=D(10))
+            for i,s in enumerate(sorted(symbols),1)]
+        return body
+
+    monkeypatch.setattr(p, 'market', market)
+    confirm(pid, batch)
+    v = value(pid)
+    assert v['total'] == '1320.00'
+    assert v['fund_weight'] == '75.76'
+    assert v['top5'] == '15.91'  # (7 + 5 + 4 + 3 + 2) × 10 / 1320
+    first = next(g for g in v['issuers'] if not g['fund'])
+    assert first['key'] == 'single:SHSE:600006' and first['amount'] == '70.00'
