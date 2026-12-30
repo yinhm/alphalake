@@ -378,3 +378,14 @@
 @media(max-width:1080px){
   .pf-comparison,.pf-archive {grid-template-columns:minmax(0,1fr)}
 }
+.pf-work{display:grid;grid-template-columns:132px minmax(0,1fr);gap:20px}
+.pf-work .pf-business{position:sticky;top:12px;align-self:start;display:grid;gap:3px}
+.pf-business button{justify-content:flex-start;padding:9px 12px;border:0;border-radius:5px}
+.pf-business [aria-pressed=true]{background:#daeeef}
+.pf button.pf-ticker{border:0;background:none;color:#006a78;padding:0;font:inherit;min-height:0}
+.pf button.pf-ticker:hover{text-decoration:underline}
+@media(max-width:1180px){
+ .pf-work{display:block}
+ .pf-work .pf-business{display:flex;position:static;flex-wrap:nowrap;overflow:auto;justify-content:flex-start}
+ .pf-business button{flex:none;padding:7px 9px}
+}

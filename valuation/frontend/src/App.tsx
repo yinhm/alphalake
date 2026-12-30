@@ -94,7 +94,7 @@ export default function App() {
   const isResearchRoute = pathname === '/research' || pathname.startsWith('/research/');
   const isMacroRoute = pathname === '/macro' || pathname.startsWith('/macro/');
   const isScreenRoute = pathname === '/screen';
-  const isPortfolio = pathname.replace(/\/$/, '') === '/portfolio';
+  const isPortfolio = pathname === '/portfolio' || pathname.startsWith('/portfolio/');
   const isStockRoute = pathname === '/stock' || pathname.startsWith('/stock/');
 
   return (

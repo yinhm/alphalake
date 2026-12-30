@@ -1,21 +1,31 @@
+import { useRead } from './useRead'
 import { Archive, Comparison, Policy, Windows } from './Comparison'
 import { Attribution, Statistics } from './Diagnostics'
 import { useState } from 'react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { fmt, pct, type Api, type Detail, type Period, type Run, type View } from './types'
 
+const totalLines=[['twr','组合','#087d83'],['H00300','沪深300全收益','#4565c4'],['HSIGTR','恒指总股息累计','#b46d1b']] as const
 const baseLines=[['twr','组合','#087d83'],['sh000300','沪深300','#4565c4'],['hkHSI','恒生指数','#b46d1b']] as const
 
-export default function Performance({pid,day,detail,api,run,view}:{view?:View;pid:string;day:string;detail:Detail;api:Api;run:Run}){
+export default function Performance({pid,day,detail,api,run,view,page,ticker}:{page:string;ticker?:string;view?:View;pid:string;day:string;detail:Detail;api:Api;run:Run}){
   const balances=detail.ledger.balances
   const ready=detail.accounts.length>0&&detail.accounts.every(a=>balances[a.id])
   const earliest=detail.accounts.flatMap(a=>[a.start_date,balances[a.id]?.opening??'']).sort().at(-1)
   const [start,setStart]=useState(earliest??'')
-  const [period,setPeriod]=useState<Period>()
+  const [custom,setPeriod]=useState<Period>()
+  const [manual,configure]=useState(false)
+  const auto=useRead(ready&&!manual&&start&&start<day?pid+start+day:'',()=>api<Period>('/'+pid+'/performance',{day,start}))
+  const period=manual?custom:auto.data
   const [tab,setTab]=useState(4)
   const nav=tab===1
   const [blend,setBlend]=useState(false)
-  const lines=blend?[...baseLines,['blend','自定组合','#8257ab'] as const]:baseLines
+  const [total,choose]=useState(true)
+  const basis=total?totalLines:baseLines
+  const lines=blend?[...basis,['blend','自定组合','#8257ab'] as const]:basis
+  const archive=<Archive {...{detail,view,period,ticker,pid,api}} income={page==='income'}/>
+  if(page!=='performance')return <section className="pf-panel">{auto.error&&<p role="alert">{auto.error}</p>}<div className="pf-row"><label>起始收盘日<input type="date" min={earliest} max={day} value={start} onChange={e=>setStart(e.target.value)}/></label>
+      <small>{!ready||!start||start>=day?'仅展示账面记录，区间分析需完整期初和第二个收盘日。':!period&&!auto.error?'正在重放区间…':period?'区间从起始收盘后算起。':''}</small></div>{archive}</section>
   if(!ready) return <section className="pf-panel"><h2>收益分析</h2><p>请为每个账户保存期初余额，或从零余额开始，并登记区间内的资金进出和成交。</p></section>
   const end=period?.points.at(-1)
   const numeric=period?.points.map(r=>({day:r.day,nav:r.nav===null?null:Number(r.nav),
@@ -23,9 +33,10 @@ export default function Performance({pid,day,detail,api,run,view}:{view?:View;pi
   const gaps=period?.points.filter(r=>r.issues.length)??[]
   const conflicts=Object.values(balances).filter(b=>b.reconciliation?.differences.length)
   return <section className="pf-panel pf-returns">
+    {auto.error&&<p role="alert">{auto.error}</p>}
     <div className="pf-row">
       <h2>收益分析</h2>
-      <form className="pf-config" onChange={()=>setPeriod(undefined)} onSubmit={e=>{
+      <form className="pf-config" onChange={e=>{const f=new FormData(e.currentTarget);configure(['mode','cn','hk','rf'].some(k=>!!f.get(k)));setPeriod(undefined)}} onSubmit={e=>{
         e.preventDefault()
         const f=new FormData(e.currentTarget)
         const bp=(key:string)=>f.get(key)?Math.round(Number(f.get(key))*100):undefined
@@ -33,10 +44,12 @@ export default function Performance({pid,day,detail,api,run,view}:{view?:View;pi
         const lots=Object.fromEntries(Array.from(f.entries()).filter(([k,v])=>k.startsWith('lot:')&&v).map(([k,v])=>[k.slice(4),Number(v)]))
         const policy=mode?{mode,lots,fee_bp:Number(f.get('cost')),band_bp:bp('band')??1}:undefined
         setPeriod(undefined)
+        configure(true)
         setBlend(bp('cn')!=null)
-        run(async()=>setPeriod(await api<Period>('/'+pid+'/performance',{day,start,policy,cn_bp:bp('cn'),hk_bp:bp('hk'),rf_bp:bp('rf')})))
+        run(async()=>setPeriod(await api<Period>('/'+pid+'/performance',{day,start,policy,total_return:bp('cn')!=null?total:undefined,cn_bp:bp('cn'),hk_bp:bp('hk'),rf_bp:bp('rf')})))
       }}>
-        <label>起始收盘日<input type="date" min={earliest} max={day} value={start} required onChange={e=>{setStart(e.target.value);setPeriod(undefined)}}/></label>
+        <label>起始收盘日<input type="date" min={earliest} max={day} value={start} required onChange={e=>{setStart(e.target.value);setBlend(false);setPeriod(undefined)}}/></label>
+        <label>基准口径<select value={total?'gross':'price'} onChange={e=>{choose(e.target.value==='gross');setBlend(false)}}><option value="gross">税前全收益</option><option value="price">价格指数</option></select></label>
         <Policy detail={detail}/>
         <details><summary>基准与利率</summary>
           <div className="pf-inline">
@@ -51,6 +64,8 @@ export default function Performance({pid,day,detail,api,run,view}:{view?:View;pi
     {start>=day?<p className="pf-alert">需至少两个收盘日，请将上方业务日期调至期初之后。</p>:
       <p>期初按当日收盘后的资产计入。收益按已登记流水计算，请先核对资金、交易和分红。</p>}
     {conflicts.length>0&&<p className="pf-alert">{conflicts.length} 个账户与最近快照不一致，以下结果仅反映流水。</p>}
+    {manual&&!period&&<small>已更改自定条件，请点击计算应用。</small>}
+    {!manual&&start&&start<day&&!period&&!auto.error&&<small>正在核对逐日净值…</small>}
     {!period&&<Archive detail={detail} view={view}/>}
     {period&&end&&<>
       <div className="pf-metrics">
@@ -78,12 +93,22 @@ export default function Performance({pid,day,detail,api,run,view}:{view?:View;pi
         </LineChart>
       </ResponsiveContainer>}
       {tab<3&&<Statistics period={period}/>}
-      <small>初始净值为 1。入金按日初、出金按日末处理。两项基准均为价格指数，不含红利再投资，恒指折算成人民币。</small>
+      {!!period.reviews?.length&&<details><summary>决策后表现 · {period.reviews.length} 条</summary>
+        <small>从决策日和实际登记日的较晚者收盘起算，列示关联证券的实盘损益。同一证券的观察区间可能重叠，不能相加或当作决策因果收益。</small>
+        {period.reviews.map(r=>{
+          const d=view?.decisions?.find(x=>x.id===r.id)
+          return <article key={r.id} className="pf-preview"><b>{r.effective} · {d?.name} {d?.action} · ¥{fmt(r.amount)}</b>
+            <p>{d?.reason}</p><small>{r.symbols.join(' / ')||'未关联区间证券'} · {d?.invalidation||'未登记复核条件'}</small>
+            {d?.report_id&&<a href={'/research/'+d.report_id}>当时的研究</a>}</article>
+        })}
+      </details>}
+      <small>初始净值为 1。入金按日初、出金按日末。恒指折算人民币。{total?'全收益假设税前再投资，实盘按到账净额。缺少基期或当日指数时留空。':'价格指数不含分红。'} 口径差异不能解释为管理能力。</small>
+      <div className="pf-metrics">{lines.slice(1).map(([k,name])=><div key={k}><small>相对 {name}</small><strong>{end[k]==null||end.twr==null?'—':fmt(Number(end.twr)-Number(end[k]))+' pp'}</strong><small>{period.points.filter(x=>x[k]!=null).length} / {period.points.length} 日可比</small></div>)}</div>
       <small>XIRR 为实际间隔天数折算的年化收益率，不足 60 个交易日暂不展示。资金流无有效解、检测到多解或关键金额缺失时留空。</small>
       <details><summary>每日估值和资金进出 · {period.points.length} 日</summary>
-        <div className="pf-scroll"><table><thead><tr>{['日期','总资产','流入','流出','净值','累计收益','沪深300','恒生指数','汇率日'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+        <div className="pf-scroll"><table><thead><tr>{['日期','总资产','流入','流出','净值','累计收益',basis[1][1],basis[2][1],'汇率日'].map(x=><th key={x}>{x}</th>)}</tr></thead>
           <tbody>{period.points.map(r=><tr key={r.day}><td>{r.day}</td><td>{fmt(r.total)}</td><td>{fmt(r.incoming)}</td><td>{fmt(r.outgoing)}</td>
-            <td>{fmt(r.nav,6)}</td><td>{pct(r.twr)}</td><td>{pct(r.sh000300)}</td><td>{pct(r.hkHSI)}</td><td>{r.fx_date??'—'}</td></tr>)}</tbody>
+            <td>{fmt(r.nav,6)}</td><td>{pct(r.twr)}</td><td>{pct(r[basis[1][0]])}</td><td>{pct(r[basis[2][0]])}</td><td>{r.fx_date??'—'}</td></tr>)}</tbody>
         </table></div>
       </details>
     </>}

@@ -1,3 +1,4 @@
+import { useRead } from './useRead'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { fmt,pct,symbol,type Detail,type View,type Activity } from './types'
@@ -6,22 +7,24 @@ import type { Props } from './Dashboard'
 const labels={pe:'PE',pb:'PB',roe:'ROE',roic:'ROIC 代理',dividend:'已记录股息率',fcf:'经营净现减购建 / 市值',
   growth:'收入同比',profit:'营业利润同比',cash:'经营现金流同比',capex:'购建支出同比',margin:'营业利润率',prior_margin:'同期利润率',netDebt:'净债务 / 市值'}
 type Key=keyof typeof labels
-type Snapshot={rows:({code:string;name:string;date:string;price:number|null;weight:string|null;period?:string;balance_period?:string;cashflow_period?:string;shares_date?:string;earnings?:number|null;currency?:string;gap?:string;mainland?:boolean;
+export type Snapshot={lookthrough?:{label:string;value:string;coverage:number;prior:string;matched:number;change:string;growth:number;drivers:{symbol:string;amount:string}[]}[];rows:({code:string;name:string;date:string;price:number|null;weight:string|null;period?:string;balance_period?:string;cashflow_period?:string;shares_date?:string;earnings?:number|null;currency?:string;gap?:string;mainland?:boolean;
   capex_period?:string;fixed_only?:boolean;purchases?:number;roic_period?:string;debt_period?:string;roic_gap?:string;nopat?:number;invested?:number;net_debt_amount?:number;comparison?:Partial<Record<Key,(number|null)[]>>}&Partial<Record<Key,number|null>>)[]
   summary:Partial<Record<Key| 'matched_margin',{value:number|null;coverage:number|null}>>;warning:string|null}
 const show=(key:Key,x?:number|null)=>key==='pe'||key==='pb'?x==null?'—':fmt(x)+'×':pct(x)
 const rate=(x:number|null)=>x==null?'—':pct(x*100)
-export function Fundamentals({view:v,pid,api,run}:Props){
-  const [data,update]=useState<Snapshot>()
+export function Fundamentals({view:v,pid,api}:Props){
   const [mode,setMode]=useState(0)
   const [details,setDetails]=useState(false)
   const shortDate=(date?:string)=>date?.startsWith(v.pricing_date.slice(0,4)+'-')?date.slice(5):date??'—'
   const keys:Key[]=mode===0?['pe','pb','roe','roic','dividend','fcf']:['growth','profit','margin','prior_margin','cash','capex','netDebt']
+  const url='/'+pid+'/fundamentals?day='+v.pricing_date
+  const {data,error,reload}=useRead(url,()=>api<Snapshot>(url))
   return <section className="pf-panel">
+    {error?<p role="alert">{error}</p>:!data&&<small>读取中…</small>}
     <div className="pf-row"><div className="pf-tabs">
-      {['基本面','经营变化','研究估值'].map((x,i)=><button key={x} aria-pressed={i===mode} onClick={()=>setMode(i)}>{x}</button>)}
+      {['基本面','经营变化','研究估值','穿透经营'].map((x,i)=><button key={x} aria-pressed={i===mode} onClick={()=>setMode(i)}>{x}</button>)}
     </div>
-    {mode!==2&&<button className="pf-primary" onClick={()=>run(async()=>update(await api<Snapshot>('/'+pid+'/fundamentals?day='+v.pricing_date)))}>{data?'更新分析':'读取持仓财务'}</button>}</div>
+    {mode!==2&&<button className="pf-primary" onClick={reload}>{data?'更新分析':'读取持仓财务'}</button>}</div>
     {mode===2?<><div className="pf-scroll"><table>
       <thead><tr>{['证券','仓位','报告日','条件价值 / 元','口径','同版价差','首年增长','首年利润率','WACC','永续增长'].map(k=><th key={k}>{k}</th>)}</tr></thead>
       <tbody>{v.securities.map(g=>{
@@ -33,7 +36,12 @@ export function Fundamentals({view:v,pid,api,run}:Props){
       })}</tbody></table></div><small>条件价值沿用对应报告。同版可比占证券市值 {pct(v.comparable)}，港股不套用 A 股结果。</small></>:
     !data?<p>按 {v.pricing_date} 持仓与价格读取可用财报，展示组合指标及各自覆盖的证券市值比例。</p>:<>
       {data.warning&&<p className="pf-alert">{data.warning}</p>}
-      <div className="pf-metrics pf-facts">{keys.map(k=>{
+      {mode===3?<><h3>当前持仓对应的经营规模 · 人民币元</h3>
+        <small>各公司最近可用 TTM × 当前持股比例 × 当日换算汇率。同比按同一组公司、当前股本与汇率重算，报告期可能不同。反映经营来源，不能当作账户收益。</small>
+        <div className="pf-scroll"><table><thead><tr>{['指标','当期','市值覆盖','可比上期','可比增量','同比','可比覆盖','主要来源'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+          <tbody>{data.lookthrough?.map(x=><tr key={x.label}><td>{x.label}</td><td>{fmt(x.value)}</td><td>{pct(x.coverage)}</td><td>{fmt(x.prior)}</td><td>{fmt(x.change)}</td><td>{pct(x.growth)}</td><td>{pct(x.matched)}</td>
+            <td>{x.drivers.length?<details><summary>{x.drivers[0].symbol} · {fmt(x.drivers[0].amount)}</summary>{x.drivers.map(r=><p key={r.symbol}>{r.symbol} · {fmt(r.amount)}</p>)}</details>:'—'}</td></tr>)}</tbody></table></div>
+        {!data.lookthrough?.length&&<p>暂无可穿透的财报及股本。</p>}</>:<><div className="pf-metrics pf-facts">{keys.map(k=>{
         const s=data.summary[mode===1&&k==='margin'?'matched_margin':k]
         return <div key={k}><small>{labels[k]}</small><strong>{show(k,s?.value)}</strong><small>覆盖 {pct(s?.coverage)}</small></div>
       })}</div>
@@ -65,6 +73,7 @@ export function Fundamentals({view:v,pid,api,run}:Props){
         <p>沪深及境内合并表 ROIC 为同报告期估值快照的 EBIT 按有效税率税后化，除以一年前股东权益、少数股权与债务之和减现金类资产。未作研发资本化。港股富途口径用 TTM 营业利润乘以（1 − 所得税费用 / 税前利润），除以上年同期总权益加单列债务减现金及等价物。净债务取单列借款、透支、租赁及债券减现金及等价物，未含另列定存、短期投资，可能漏计合并列报的融资项。</p>
         <p>港股购建按最近可用的固定资产及可核无形资产购置现金流计算，现金流减购建使用同一期间。经营现金净额减购建支出未调整融资影响，不能代替估值 FCFF。</p>
         <p>股息率只计近 365 日可核同币现金分派条款，含特别股息，按原币收盘价折算。没有记录不填零，不代表账户实收或未来派息。</p></details>
+    </>}
     </>}
   </section>
 }

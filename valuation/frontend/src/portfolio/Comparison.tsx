@@ -1,6 +1,9 @@
+import type { Snapshot } from './Research'
+import { useRead } from './useRead'
+import { useNavigate } from 'react-router-dom'
 import { useState } from 'react'
 import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import {fmt,pct,type Period,type Detail,type Scenario,type View} from './types'
+import {fmt,pct,type Api,type Period,type Detail,type Scenario,type View} from './types'
 
 export function Policy({detail}:{detail:Detail}){
   const [mode,setMode]=useState('')
@@ -89,7 +92,8 @@ export function Windows({period:p}:{period:Period}){
   </>
 }
 
-export function Archive({period,detail,view}:{period?:Period;detail:Detail;view?:View}){
+export function Archive({period,detail,view,ticker,income,pid,api}:{pid?:string;api?:Api;ticker?:string;income?:boolean;period?:Period;detail:Detail;view?:View}){
+  const navigate=useNavigate()
   const [selection,choose]=useState('')
   const [filter,setFilter]=useState('')
   const [scope,setScope]=useState('全部')
@@ -102,8 +106,12 @@ export function Archive({period,detail,view}:{period?:Period;detail:Detail;view?
   for(const item of view?.securities??[])names.set(item.key,item.name)
   const rows=period?.archive??[...new Set([...current.keys(),...names.keys()])].sort().map(symbol=>({symbol,name:names.get(symbol)??symbol,initial:null,final:current.get(symbol)??0}))
   const list=rows.filter(r=>(scope==='全部'||(scope==='在仓')===(r.final>0))&&(r.symbol+r.name).toLowerCase().includes(filter.trim().toLowerCase()))
-  const selected=list.find(r=>r.symbol===selection)??list[0]
-  const history=period?.archive.find(r=>r.symbol===selected?.symbol)
+  const selected=list.find(r=>r.symbol===(ticker||selection))??(ticker&&!filter&&scope==='全部'?undefined:list[0])
+  const currentRow=view?.securities.find(x=>x.key===selected?.symbol)
+  const facts=useRead(!income&&api&&pid&&view?pid+view.pricing_date:'',()=>api!<Snapshot>('/'+pid+'/fundamentals?day='+view?.pricing_date))
+  const financial=facts.data?.rows.find(x=>x.code===selected?.symbol)
+  const research=selected&&view?.research[selected.symbol]
+  const trace=period?.archive.find(r=>r.symbol===selected?.symbol)
   const operations=entries.filter(e=>e.symbol===selected?.symbol)
   const labels:Record<string,string>={buy:'买入',sell:'卖出',dividend:'分红',transfer:'转仓',adjust:'调整股数'}
   const payouts=entries.filter(e=>e.kind==='dividend')
@@ -111,35 +119,53 @@ export function Archive({period,detail,view}:{period?:Period;detail:Detail;view?
   const gains=new Map<string,number>()
   for(const x of period?.attribution?.rows??[])gains.set(x.ticker,(gains.get(x.ticker)??0)+x.amount)
   return <>
+    {!income&&<>
     <div className="pf-row"><h3>持仓档案 · {list.length} 项</h3><div className="pf-tabs">{['全部','在仓','已清仓'].map(k=><button key={k} aria-pressed={scope===k} onClick={()=>setScope(k)}>{k}</button>)}</div>
       <input type="search" placeholder="证券名称或代码" aria-label="查找持仓档案" value={filter} onChange={e=>setFilter(e.target.value)}/></div>
     {!period&&<small>截至所选日的账户记录。计算收益后可按区间核对期初、期末与已清仓证券的贡献。</small>}
     {!selected?<p>无匹配证券。</p>:<div className="pf-grid pf-archive">
       <div className="pf-scroll"><table><thead><tr><th>证券</th>{period&&<th>期初</th>}<th>期末</th>{period&&<th>损益 · 元</th>}</tr></thead>
-        <tbody>{list.map(r=><tr key={r.symbol}><td><button aria-pressed={selected===r} onClick={()=>choose(r.symbol)}>{r.name}{r.name!==r.symbol&&' '+r.symbol}</button></td>
+        <tbody>{list.map(r=><tr key={r.symbol}><td><button aria-pressed={selected===r} onClick={()=>{choose(r.symbol);if(location.pathname.startsWith('/portfolio/holdings'))navigate('/portfolio/holdings/'+r.symbol)}}>{r.name}{r.name!==r.symbol&&' '+r.symbol}</button></td>
           {period&&<td>{fmt(r.initial,0)}</td>}<td>{r.final?fmt(r.final,0):'已清仓'}</td>{period&&<td>{fmt(period.attribution?gains.get(r.symbol)??0:null)}</td>}</tr>)}</tbody></table></div>
       <div><h3>{selected.name} · 账户与交易</h3>
+        <p>{selected.symbol} · 市值 ¥{fmt(currentRow?.amount)} · 仓位 {pct(currentRow?.weight)}</p>
+        {facts.error&&<small>{facts.error}</small>}
+        {financial&&<><h3>经营与估值 · {financial.period??'缺报告期'}</h3>
+          <div className="pf-metrics pf-facts">{[['收入同比',pct(financial.growth)],['营业利润同比',pct(financial.profit)],['利润率',pct(financial.margin)],['上年同期',pct(financial.prior_margin)],['ROE',pct(financial.roe)],['PE',fmt(financial.pe)]].map(([k,x])=><div key={k}><small>{k}</small><strong>{x}</strong></div>)}</div>
+          {financial.gap&&<small>{financial.gap}</small>}</>}
+        {research&&<p><a href={'/research/'+research.report_id}>研究报告 · {research.date}</a> · 条件价值 {fmt(research.condition)} · {research.historical?'历史研究':research.status}</p>}
+        {period?.difference?.filter(x=>x.ticker===selected.symbol).map(x=><p key={x.ticker}>相对期初不操作 · ¥{fmt(x.amount)} · {fmt(x.points)} pp</p>)}
+        {period?.attribution?.rows.filter(x=>x.ticker===selected.symbol).map((x,i)=><small key={i}>{x.account} · {x.kind} ¥{fmt(x.amount)} · 贡献 {fmt(x.points)} pp</small>)}
         {detail.accounts.map(a=>{
           const pos=detail.ledger.balances[a.id]?.positions.find(x=>x.symbol===selected.symbol)
           return pos&&<p key={a.id}>{a.alias} · {fmt(pos.shares,0)} 股 / 份 · {pos.cost?.basis==='diluted'?'摊薄':'单位'}成本 {fmt(pos.cost?.unit_amount,4)} {pos.cost?.currency}</p>
         })}
-        {history&&history.prices.length>1&&<>
+        {trace&&trace.prices.length>1&&<>
           <small>原币收盘价 · 买入蓝点 / 卖出橙点</small>
-          <ResponsiveContainer width="100%" height={185} minWidth={0}><LineChart data={history.prices}>
+          <ResponsiveContainer width="100%" height={185} minWidth={0}><LineChart data={trace.prices}>
             <CartesianGrid vertical={false}/><XAxis dataKey="day" minTickGap={32} tickFormatter={v=>v.slice(5)}/><YAxis width={58} domain={['auto','auto']}/><Tooltip/>
             <Line name="收盘价" dataKey="close" stroke="#087d83" dot={false} isAnimationActive={false}/>
             {operations.filter(e=>e.price).map(e=><ReferenceDot key={e.id} x={e.day} y={Number(e.price)} r={4} fill={e.kind==='buy'?'#4565c4':'#b46d1b'} ifOverflow="extendDomain"/>)}
           </LineChart></ResponsiveContainer>
         </>}
-        {history?.decisions.map((d,i)=><p key={i}>{d.day} · {d.action} · {d.reason} {d.report_id&&<a href={'/research/'+d.report_id}>查看研究</a>}</p>)}
+        {!period&&view?.decisions?.filter(d=>d.subject===selected.symbol||d.entries.some(e=>!e.voided_at&&e.symbol===selected.symbol)).map(d=><p key={d.id}>{d.day} · {d.action} · {d.reason}</p>)}
+        {trace?.decisions.map((d,i)=><p key={i}>{d.day} · {d.action} · {d.reason} {d.report_id&&<a href={'/research/'+d.report_id}>查看研究</a>}</p>)}
         {!operations.length?<small>暂无区间内成交或分派流水。</small>:<div className="pf-scroll"><table><thead><tr><th>日期</th><th>账户</th><th>类型</th><th>数量</th><th>单价</th><th>现金变动</th></tr></thead>
           <tbody>{operations.map(e=><tr key={e.id}><td>{e.day}</td><td>{detail.accounts.find(a=>a.id===e.account_id)?.alias}</td><td>{labels[e.kind]}</td><td>{fmt(e.shares,0)}</td><td>{e.price??'—'}</td><td>{fmt(e.cash_delta)} {e.currency??(selected.symbol.endsWith('.HK')?'HKD':'CNY')}</td></tr>)}</tbody></table></div>}
       </div>
     </div>}
+    </>}
+    {(!ticker||income)&&<>
+    <h3>应收核对 · 除息前持股</h3>
+    {!period?.receivables?.length?<small>暂无可核对的区间权益。</small>:<div className="pf-scroll"><table><thead><tr>{['除息','账户','证券','股数','币种','税前应收','派付日','到账匹配','税费','实收'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+      <tbody>{period.receivables.map((r,i)=><tr key={i}><td>{r.day}</td><td>{r.account}</td><td>{r.symbol}</td><td>{fmt(r.shares,0)}</td><td>{r.currency??'—'}</td><td>{fmt(r.gross)}</td><td>{r.due??'—'}</td>
+        <td>{r.received??(r.due&&r.due>period.points.at(-1)!.day?'待派付':'待核对')}</td><td>{r.received?fmt(Number(r.tax)+Number(r.fee)):'—'}</td><td>{fmt(r.net)}</td></tr>)}</tbody></table></div>}
+    <small>仅按账户、证券、币种、税前金额与派付时间唯一匹配。跨币种、跨区间或拆笔实收请对照流水。应收不计入现金。</small>
     <h3>股息与派付 · 全组合</h3>
     {!payouts.length?<small>没有已登记的分红流水。</small>:<div className="pf-scroll"><table><thead><tr>{['到账日','证券','账户','币种','税前','税额','费用','实收'].map(k=><th key={k}>{k}</th>)}</tr></thead>
       <tbody>{payouts.map(e=><tr key={e.id}><td>{e.day}</td><td>{e.symbol}</td><td>{detail.accounts.find(a=>a.id===e.account_id)?.alias}</td><td>{e.currency}</td><td>{fmt(e.amount)}</td><td>{fmt(e.tax)}</td><td>{fmt(e.fee)}</td><td>{fmt(e.cash_delta)}</td></tr>)}</tbody></table></div>}
     {!!actions.length&&<><h3>分派日历 · 公告不计入现金</h3><div className="pf-scroll"><table><thead><tr>{['除权日','证券','派付日','每十股','特别股息','币种'].map(k=><th key={k}>{k}</th>)}</tr></thead>
       <tbody>{actions.map((e,i)=><tr key={i}><td>{e.action_date}</td><td>{e.symbol}</td><td>{e.payable_date??'未披露'}</td><td>{fmt(e.cash_dividend_per_10,4)}</td><td>{fmt(e.special_dividend_per_10,4)}</td><td>{e.distribution_currency??'—'}</td></tr>)}</tbody></table></div></>}
+    </>}
   </>
 }

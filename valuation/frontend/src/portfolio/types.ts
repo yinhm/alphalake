@@ -13,7 +13,7 @@ export type Line = {account_id:string;alias:string;issuer:string|null;ticker:str
   fx_cny:string;fx_date:string;weight:string|null;issue:string|null;amount:string|null;channel:string|null;cost:Cost|null;cost_delta?:string}
 export type View = {pricing_date:string;digest:string;total:string|null;known:string|null;stock_total:string|null;missing:string[];issues:number;hkd:string|null;
   exited:{symbol:string;name:string}[];decisions:Decision[];targets:Record<string,number>;daily:{profit:string;change:string;contribution:Record<string,string>}|null;top5:string|null;fund_weight:string|null;linked:string|null;comparable:string|null;
-  accounts:(Account & {source:keyof typeof sources;date:string|null;total:string|null;reason:string|null;confirmed_at:string|null})[];
+  accounts:(Account & {opening?:string;source:keyof typeof sources;date:string|null;total:string|null;reason:string|null;confirmed_at:string|null})[];
   fx:{fixing_date:string;value:string;age_days:number;release_id:number};lines:Line[];issuers:Group[];securities:Group[];cash:Group[];markets:Group[];
   events:{symbol:string;action_date:string;action_type:string;description:string;check_shares:boolean;source:string;cash_dividend_per_10:string;
     special_dividend_per_10:string;distribution_currency:string;payable_date:string}[];
@@ -70,13 +70,15 @@ export type Scenario = {
   fills?:{symbol:string;signal:string;day:string;price:string;requested:number;shares:number;fee:string}[]
   pending?:string[];first_signal?:string
 }
-export type Point = {rolling?:number;rolling_vol?:number;blend?:number;drawdown?:number;day:string;nav:string|null;twr:string|null;sh000300:string|null;hkHSI:string|null;
+export type Point = {session:boolean;H00300?:string|null;HSIGTR?:string|null;rolling?:number;rolling_vol?:number;blend?:number;drawdown?:number;day:string;nav:string|null;twr:string|null;sh000300:string|null;hkHSI:string|null;
   total:string|null;incoming:string|null;outgoing:string|null;issues:string[];fx_date:string|null}
 export type Period = {
+  reviews?:{id:number;effective:string;amount:string|null;symbols:string[]}[]
   hold:Scenario;target?:Scenario
   difference?:{ticker:string;name:string;amount:number;points:number;parts:Record<string,number>}[]
   archive:{symbol:string;name:string;initial:number;final:number;prices:{day:string;close:number|null}[];decisions:Pick<Decision,'day'|'action'|'reason'|'report_id'>[]}[]
   actions:View['events']
+  receivables?:{symbol:string;account:string;day:string;due?:string;currency:string;shares:number;gross?:string;received?:string;net?:string;tax?:string;fee?:string}[]
   intervals?:{episodes:{drivers:{symbol:string;points:number}[];start:string;bottom:string;recovery:string|null;drop:number;fall:number;duration:number}[]
     windows:{width:number;count:number;worst:number;best:number;median:number;positive:number}[]}
   stats:Stats|null;attribution:{rows:Contribution[];curve:Record<string,string|number>[]} | null; points:Point[];net:string|null;profit:string|null;xirr:string|null;twr:string|null}

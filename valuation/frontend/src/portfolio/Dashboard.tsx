@@ -1,3 +1,6 @@
+import { useRead } from './useRead'
+import { LineChart, Line as Curve, Tooltip, ResponsiveContainer, YAxis, XAxis } from 'recharts'
+import type { Period } from './types'
 import { Diagnostics } from "./Diagnostics"
 import { Decisions, Fundamentals } from "./Research"
 import { useState } from 'react'
@@ -70,8 +73,9 @@ function Exposure({v}:{v:View}){
   </aside>
 }
 
-function Holdings({v}:{v:View}){
+function Holdings({v,visit}:{v:View;visit:Visit}){
   const [mode,setMode]=useState(1)
+  const [sort,order]=useState(()=>localStorage.getItem('pf-sort')||'default')
   const [search,setSearch]=useState('')
   const accounts=v.accounts.map(a=>({key:a.id,name:a.alias,amount:a.total,weight:null,issue:a.total==null?'未完整计价':null,fund:false,codes:[a.date??'无确认']}))
   const groups=mode===2?accounts:[...(mode===0?v.issuers:v.securities),...v.cash]
@@ -88,12 +92,16 @@ function Holdings({v}:{v:View}){
     if(/^\d{5,6}$/.test(query)) return codes.some(code=>code.startsWith(query+'.'))
     return [g.name,...codes,...lines.flatMap(p=>[p.name,p.symbol,p.alias])].join(' ').toLowerCase().includes(query)
   })
+  const score=(g:typeof groups[number])=>Number((sort==='move'?rows.get(g.key)?.[0]?.change:sort==='gain'?v.daily?.contribution[g.key]:g.amount)??-Infinity)
+  if(mode===1&&sort!=='default')matches.sort((a,b)=>score(b)-score(a))
   return <div className="pf-book">
     <section className="pf-panel pf-table" data-quotes={mode!==2}>
       <div className="pf-row pf-tools">
         <div className="pf-tabs" role="group" aria-label="持仓分组">
           {modeNames.map((name,i)=><button key={name} aria-pressed={i===mode} onClick={()=>setMode(i)}>{name}</button>)}
         </div>
+        {mode===1&&<select aria-label="持仓排序" value={sort} onChange={e=>{order(e.target.value);localStorage.setItem('pf-sort',e.target.value)}}>
+          <option value="default">默认顺序</option><option value="amount">市值 ↓</option><option value="move">日涨幅 ↓</option><option value="gain">当日贡献 ↓</option></select>}
         <label className="pf-search"><Search size={14}/><input type="search" aria-label="筛选持仓" placeholder="名称、代码或账户" value={search} onChange={e=>setSearch(e.target.value)}/></label>
       </div>
       <div className="pf-line pf-caption">
@@ -120,7 +128,7 @@ function Holdings({v}:{v:View}){
         return <details key={mode+g.key} open={g.issue?true:undefined}>
           <summary className="pf-line">
             <span className="pf-identity"><ChevronDown size={14}/><span>
-              <b>{g.name}</b>
+              <b>{!cash&&mode===1?<button className="pf-ticker" onClick={e=>{e.preventDefault();visit('holdings',g.key)}}>{g.name}</button>:g.name}</b>
               {mode===0&&g.fund&&<em>基金未穿透</em>}
               {g.issue&&<em>{g.issue}</em>}
               {limit?.over&&<em>超限</em>}
@@ -267,9 +275,40 @@ function Changes({v}:{v:View}){
   </section>
 }
 
-export default function Dashboard(props:Props){
+function Overview({view:v,pid,api}:Props){
+  const day=v.pricing_date
+  const [days,setDays]=useState(30)
+  const floor=new Date(Date.parse(day)-days*86400000).toISOString().slice(0,10)
+  const start=[floor,...v.accounts.map(a=>a.opening??day)].sort().at(-1)!
+  const {data,error}=useRead(start<day?pid+start+day:'',()=>api<Period>('/'+pid+'/performance',{start,day}))
+  const end=data?.points.at(-1)
+  const drivers=Object.entries(v.daily?.contribution??{}).sort((a,b)=>Math.abs(Number(b[1]))-Math.abs(Number(a[1]))).slice(0,4)
+  const alerts=v.events.filter(e=>e.action_date===day||e.payable_date===day)
+  return <>
+    {(!!drivers.length||!!alerts.length)&&<div className="pf-inline pf-note">
+      {drivers.map(([k,x])=><span key={k}>{v.securities.find(r=>r.key===k)?.name??k} <b>{fmt(x,3)} pp</b></span>)}
+      {alerts.map((x,i)=><span key={i}>{x.symbol} · {x.payable_date===day?'派付日':x.description||x.action_type}</span>)}
+    </div>}
+    {start<day&&<section className="pf-panel"><div className="pf-row">
+      <div className="pf-inline"><b>累计收益 · {start} 起</b>
+        <span style={{color:'#087d83'}}>实盘 {pct(end?.twr)}</span><span style={{color:'#4565c4'}}>沪深300全收益 {pct(end?.H00300)}</span>
+        <span style={{color:'#b46d1b'}}>恒指总股息累计 {pct(end?.HSIGTR)}</span></div>
+      <div className="pf-tabs">{[30,90,365].map(n=><button key={n} aria-pressed={days===n} onClick={()=>setDays(n)}>近{n}日</button>)}</div>
+    </div>
+    {error?<small>{error}</small>:!data?<small>核对区间收益…</small>:data.points.some(r=>r.session&&r.twr!=null&&r.day>start)?
+      <ResponsiveContainer width="100%" height={148} minWidth={0}><LineChart data={data.points.map(r=>({day:r.day,...Object.fromEntries(['twr','H00300','HSIGTR'].map(k=>[k,r[k as keyof typeof r]==null?null:Number(r[k as keyof typeof r])]))}))}>
+        <XAxis dataKey="day" minTickGap={40} tickFormatter={x=>x.slice(5)}/><YAxis width={68} tickFormatter={pct} domain={['auto','auto']}/><Tooltip formatter={x=>pct(Number(x))}/>
+        {['twr','H00300','HSIGTR'].map((k,i)=><Curve key={k} name={['实盘','沪深300全收益','恒指总股息累计'][i]} dataKey={k} stroke={['#087d83','#4565c4','#b46d1b'][i]} dot={false} isAnimationActive={false}/>)}
+      </LineChart></ResponsiveContainer>:<small>暂无第二个完整交易日，持仓仍按可用行情展示。</small>}
+      {data&&end?.twr==null&&<small>净值中断，详见收益分析。</small>}
+    </section>}
+  </>
+}
+
+type Visit=(key:'risk'|'holdings',ticker?:string)=>void
+export default function Dashboard(props:Props & {page:string;visit:Visit}){
   const v=props.view
-  const [tab,setTab]=useState(0)
+  const tab=['overview','risk','income','review','fundamentals','decisions'].indexOf(props.page)
   const main=v.total===null?undefined:v.issuers.find(g=>!g.fund&&!g.issue)
   const alert=v.limits.filter(l=>l.over)
   const priorPrices=v.lines.filter(l=>!l.issue&&l.price_status==='last_available')
@@ -288,11 +327,10 @@ export default function Dashboard(props:Props){
     {!!carried.length&&<p className="pf-note">按最近确认的持仓数量和现金估算 · {carried.map(a=>a.alias+'（'+a.date+'）').join('、')}。如有变动，请核对持仓或登记交易。</p>}
     {v.total===null&&<div className="pf-alert"><AlertTriangle size={16}/> {v.missing.join('、')} {v.issues>0&&v.issues+' 行无法计价。'} 完整资产、权重和压力结果留空。</div>}
     {alert.length>0&&<div className="pf-signals">
-      {alert.map(l=><button key={l.id} onClick={()=>setTab(1)}><AlertTriangle size={14}/>{l.name} 高于观察线 {l.points} 个百分点</button>)}
+      {alert.map(l=><button key={l.id} onClick={()=>props.visit('risk')}><AlertTriangle size={14}/>{l.name} 高于观察线 {l.points} 个百分点</button>)}
     </div>}
-    <nav className="pf-nav" aria-label="组合分析">{['持仓总览','风险与试算','变化与事件','研究复核','基本面与估值','目标与调仓'].map((name,i)=>
-      <button key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}>{name}</button>)}</nav>
+    {tab===0&&<Overview {...props}/>}
     {tab===1&&<Diagnostics {...props}/>}
-    {tab===0?<Holdings v={v}/>:tab===1?<Risk {...props}/>:tab===2?<Changes v={v}/>:tab===3?<Review v={v}/>:tab===4?<Fundamentals {...props}/>:<Decisions {...props}/>}
+    {tab===0?<Holdings v={v} visit={props.visit}/>:tab===1?<Risk {...props}/>:tab===2?<Changes v={v}/>:tab===3?<Review v={v}/>:tab===4?<Fundamentals {...props}/>:<Decisions {...props}/>}
   </>
 }

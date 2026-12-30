@@ -1,3 +1,4 @@
+import { useRead } from './useRead'
 import { useState } from 'react'
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid } from 'recharts'
 import type { Props } from './Dashboard'
@@ -16,19 +17,21 @@ function Meter({value,color}:{value:number|null;color:string}){
   return <td><span className="pf-meter" style={{backgroundImage:'linear-gradient(to right,'+color+'29 '+Math.min(100,Math.abs(value??0))+'%,transparent 0)'}}>{pct(value)}</span></td>
 }
 
-export function Diagnostics({view:v,pid,run,api}:Props){
+export function Diagnostics({view:v,pid,api}:Props){
   const [window,setWindow]=useState(60)
   const [mode,setMode]=useState('issuer')
-  const [data,update]=useState<Risk>()
   const [matrix,setMatrix]=useState<'full'|'calm'|'stress'>('full')
   const [sort,order]=useState<'weight'|'risk'|'stress'>('weight')
+  const url='/'+pid+'/risk?day='+v.pricing_date+'&window='+window+'&mode='+mode
+  const {data,error,reload}=useRead(url,()=>api<Risk>(url))
   return <section className="pf-panel">
+    {error?<p role="alert">{error}</p>:!data&&<small>读取中…</small>}
     <div className="pf-row"><h2>风险贡献与相关性</h2>
       <div className="pf-inline">
-        <select aria-label="风险分组" value={mode} onChange={e=>{setMode(e.target.value);update(undefined)}}><option value="issuer">按发行人</option><option value="security">按证券</option></select>
-        <select aria-label="观察交易日" value={window} onChange={e=>{setWindow(Number(e.target.value));update(undefined)}}>
+        <select aria-label="风险分组" value={mode} onChange={e=>{setMode(e.target.value)}}><option value="issuer">按发行人</option><option value="security">按证券</option></select>
+        <select aria-label="观察交易日" value={window} onChange={e=>{setWindow(Number(e.target.value))}}>
           {[60,120,250].map(n=><option key={n} value={n}>{n} 日</option>)}</select>
-        <button className="pf-primary" onClick={()=>run(async()=>update(await api<Risk>('/'+pid+'/risk?day='+v.pricing_date+'&window='+window+'&mode='+mode)))}>计算风险</button>
+        <button className="pf-primary" onClick={reload}>计算风险</button>
       </div>
     </div>
     <small>按当前仓位回看人民币价格波动，包含港元现金汇率风险。只取同步开市的相邻观测，跳过缺价、分派及待核股数事件。结果为历史情景，不代表实际账户收益。</small>

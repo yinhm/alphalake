@@ -1,3 +1,5 @@
+import { useNavigate, useLocation } from 'react-router-dom'
+import Simulator from './Simulator'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, LockKeyhole, Lock, Plus, RefreshCw, Settings2, ShieldCheck } from 'lucide-react'
 import type { Catalog, Detail, View } from './types'
@@ -7,6 +9,15 @@ import Journal from './Journal'
 import Performance from './Performance'
 import './portfolio.css'
 
+const routes={
+  overview:'组合总览',holdings:'持仓总览',performance:'收益分析',risk:'风险与试算',income:'股息与事件',
+  fundamentals:'基本面与估值',review:'研究复核',simulator:'组合模拟',decisions:'目标与调仓',transactions:'交易流水',accounts:'账户管理'
+}
+type Page=keyof typeof routes
+function route():Page{
+  const key=location.pathname.split('/')[2]
+  return Object.hasOwn(routes,key)?key as Page:'overview'
+}
 const root = '/api/portfolios'
 const canUnlock = location.protocol==='https:' || ['127.0.0.1','localhost','[::1]'].includes(location.hostname)
 const example = [
@@ -58,6 +69,9 @@ function Welcome({unlock,error}:{unlock:(key:string)=>void;error:string}) {
 }
 
 export default function PortfolioPage() {
+  const navigate=useNavigate()
+  const {pathname}=useLocation()
+  const loadedPath=useRef(pathname)
   const generation = useRef(0)
   const channel = useRef<BroadcastChannel|null>(null)
   const [checking,setChecking]=useState(canUnlock)
@@ -69,7 +83,7 @@ export default function PortfolioPage() {
   const [detail,setDetail]=useState<Detail>()
   const [view,setView]=useState<View>()
   const [selectedBook,setSelectedBook]=useState<string>()
-  const [page,setPage]=useState<'overview'|'journal'|'performance'>('overview')
+  const [page,setPage]=useState<Page>(route)
   const [editing,setEditing]=useState(false)
   const [creating,setCreating]=useState(false)
   const [busy,setBusy]=useState(false)
@@ -85,13 +99,19 @@ export default function PortfolioPage() {
   const restore = useEffectEvent(async()=>{
     if(!canUnlock) return
     const current=generation.current
-    try {await open('','')}
+    try {await open('','',false,route())}
     catch(e) {
       if(current===generation.current) setError(e instanceof Error?e.message:'无法恢复登录')
     } finally {
       if(current===generation.current) setChecking(false)
     }
   })
+  const back=useEffectEvent(()=>{
+    if(!catalog||pathname===loadedPath.current)return
+    if(busy||!discard()){navigate(loadedPath.current,{replace:true});return}
+    run(()=>open(pid,day,false,route()))
+  })
+  useEffect(()=>{back()},[pathname])
   useEffect(()=>{
     const invalidate=()=>{generation.current++}
     const events = 'BroadcastChannel' in window ? new BroadcastChannel('portfolio') : null
@@ -158,19 +178,27 @@ export default function PortfolioPage() {
     try{await task()}catch(e){setError(e instanceof Error?e.message:'加载失败')}
     finally{setBusy(false)}
   }
-  async function open(id=pid,date=day,showEditor=false,section:typeof page='overview'){
+  function path(key:Page){return key==='overview'?'/portfolio':'/portfolio/'+key}
+  function visit(key:Page,ticker=''){
+    if(discard())run(()=>open(pid,day,false,key,ticker))
+  }
+  async function open(id=pid,date=day,showEditor=false,section:Page='overview',ticker=section==='holdings'?location.pathname.split('/')[3]??'':''){
     const cat=await api<Catalog>('')
     const next=id||cat.portfolios[0]?.id||''
     const when=date||cat.today
-    const edit=section==='overview'&&showEditor
-    const overview=section==='overview'&&!edit
-    const data=next&&!overview?await api<Detail>('/'+next+'?day='+when):undefined
+    if(showEditor)section='accounts'
+    const edit=section==='accounts'
+    const ledger=edit||['transactions','performance','income','holdings'].includes(section)
+    const data=next&&ledger?await api<Detail>('/'+next+'?day='+when):undefined
     dirty.current=false
-    setView(section==='performance'&&next===pid&&when===day?view:undefined)
+    const url=path(section)+(ticker?'/'+ticker:'')
+    loadedPath.current=url
+    if(url!==location.pathname)navigate(url)
+    setView(undefined)
     setCatalog(cat);setPid(next);setDay(when);setDetail(data)
-    if(next!==pid) setSelectedBook(undefined)
+    if(next!==pid)setSelectedBook(undefined)
     setPage(section);setCreating(!next);setEditing(edit);setEditKey(k=>k+1)
-    if(next&&overview){
+    if(next&&!edit&&section!=='transactions'&&section!=='simulator'){
       setView(await api<View>('/'+next+'/view?day='+when))
     }
   }
@@ -187,7 +215,7 @@ export default function PortfolioPage() {
       <div className="pf-inline">
         <h1>投资组合</h1>
         {pid&&<>
-          <select aria-label="组合" disabled={busy} value={pid} onChange={e=>{if(discard())run(()=>open(e.target.value))}}>
+          <select aria-label="组合" disabled={busy} value={pid} onChange={e=>{if(discard())run(()=>open(e.target.value,day,false,page))}}>
             {catalog.portfolios.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <button className="pf-quiet" aria-expanded={creating} disabled={busy} onClick={()=>setCreating(!creating)}><Plus size={15}/>新组合</button>
@@ -203,7 +231,7 @@ export default function PortfolioPage() {
     {catalog&&error&&<div role="alert" className="pf-alert" ref={el=>{el?.scrollIntoView({block:"nearest"})}}>{error}</div>}
     {(checking||busy||message)&&<p role="status" className={busy||checking?'pf-progress':'pf-note'}>{checking||busy?'正在核对，请稍候…':message}</p>}
     <fieldset disabled={busy}>
-    {checking?null:!catalog?<Welcome error={error} unlock={secret=>run(async()=>{await api('/session',{},secret);await open()})}/>:<>
+    {checking?null:!catalog?<Welcome error={error} unlock={secret=>run(async()=>{await api('/session',{},secret);await open(pid,day,false,route())})}/>:<>
       {creating&&<div className={pid?'pf-panel':'pf-welcome'}>
         <section className={pid?'':'pf-access'}>
           {!pid&&<><h2>创建第一个组合</h2><p>先为组合命名，再添加账户。你可以把多个账户放在一起，统一核对持仓和现金。</p></>}
@@ -216,13 +244,12 @@ export default function PortfolioPage() {
         </section>
         {!pid&&<Example/>}
       </div>}
+      <div className={pid?"pf-work":""}>
       {pid&&<nav className="pf-nav pf-business" aria-label="组合业务">
-        {([['overview','资产与风险'],['journal','交易流水'],['performance','收益分析']] as const).map(([key,title])=>
-          <button key={key} aria-pressed={!editing&&page===key} onClick={()=>{
-            if(page===key&&!editing)return
-            if(discard())run(()=>open(pid,day,false,key))
-          }}>{title}</button>)}
+        {Object.entries(routes).map(([key,title])=>
+          <button key={key} aria-pressed={page===key} onClick={()=>visit(key as Page)}>{title}</button>)}
       </nav>}
+      <div style={{minWidth:0}}>
       {pid&&<div className="pf-toolbar">
         <div className="pf-date">
           <button aria-label="前一天" onClick={()=>stepDay(-1)} disabled={day==='0001-01-01'}><ChevronLeft size={15}/></button>
@@ -230,27 +257,30 @@ export default function PortfolioPage() {
           <button aria-label="后一天" onClick={()=>stepDay(1)} disabled={day>=catalog.today}><ChevronRight size={15}/></button>
         </div>
         <button className="pf-quiet" disabled={day===catalog.today} onClick={()=>{if(discard())run(()=>open(pid,'',editing,page))}}>今天</button>
-        <small>{editing?'持仓日期':page==='journal'?'截至所选日的流水':page==='performance'?'收益区间终点':day===catalog.today?'当前持仓 · 人民币':'历史持仓 · 人民币'}</small>
+        <small>{editing?'持仓日期':page==='transactions'?'截至所选日的流水':page==='performance'?'收益区间终点':day===catalog.today?'当前持仓 · 人民币':'历史持仓 · 人民币'}</small>
         {!editing&&page==='overview'&&<button className="pf-quiet pf-refresh" aria-label="刷新持仓" onClick={()=>run(()=>open())}><RefreshCw size={14}/>刷新</button>}
       </div>}
-      {detail&&page==='journal'&&<Journal key={editKey} selected={selectedBook} {...{pid,day,detail,api,run,discard}}
+      {page==='simulator'&&<Simulator key={editKey} {...{day,api,run}}/>}
+      {detail&&page==='transactions'&&<Journal key={editKey} selected={selectedBook} {...{pid,day,detail,api,run,discard}}
         changed={v=>{dirty.current=v}} refresh={async (msg,id)=>{
           dirty.current=false
-          await open(pid,day,false,'journal')
+          await open(pid,day,false,'transactions')
           setSelectedBook(id);setMessage(msg)
         }} overview={()=>open()}/>}
-      {detail&&page==='performance'&&<Performance key={editKey} {...{pid,day,detail,api,run,view}}/>}
+
       {detail&&editing&&<Accounts key={editKey} {...{pid,day,detail,api,run,discard}} changed={()=>{dirty.current=true}} refresh={async(msg,done)=>{
         if(done){dirty.current=false;setMessage(msg)}
         await open(pid,day,!done);setMessage(msg)
       }}/>}
-      {pid&&!editing&&page==='overview'&&<>
-        {view?<Dashboard key={pid+day} {...{view,api,pid,run}} refresh={()=>open()}/>:
+      {pid&&!editing&&page!=='transactions'&&page!=='simulator'&&<>
+        {view||detail?<>{view&&!['performance','holdings'].includes(page)&&<Dashboard key={editKey} {...{view,api,pid,run,page,visit}} refresh={()=>open(pid,day,false,page)}/>}
+          {detail&&<Performance key={editKey} {...{pid,day,detail,api,run,view,page}} ticker={pathname.split('/')[3]}/>}</>:
           !busy&&!checking&&<section className="pf-panel">
             <p>可切换日期、刷新持仓，或进入账户管理核对记录。</p>
             <button onClick={()=>run(()=>open(pid,day,true))}>管理账户</button>
           </section>}
       </>}
+      </div></div>
     </>}
     </fieldset>
   </div>
