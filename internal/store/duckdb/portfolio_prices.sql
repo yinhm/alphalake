@@ -71,8 +71,34 @@ requested AS (
  FROM prices
 ), results AS (
  SELECT *,CASE WHEN list_code<>'benchmark' THEN close*fx_cny END AS close_cny FROM valued
+), calendar_days AS (
+ SELECT exchange_mic,trade_date AS day,
+   max(trade_date) FILTER (is_open) OVER (PARTITION BY exchange_mic ORDER BY trade_date) AS expected
+ FROM market.trading_calendar WHERE source='hkex' AND trade_date<=$1::DATE AND $4::DATE IS NOT NULL
+), daily AS (
+ SELECT f.day,f.value AS fx,f.fixing_date,s.symbol,i.instrument_id,s.price_source,
+        c.expected,i.list_date,i.delist_date
+ FROM market.fx_rates_for_dates($4,$1) f CROSS JOIN securities s
+ JOIN core.instrument i ON s.instrument_id=i.instrument_id
+ LEFT JOIN calendar_days c ON c.exchange_mic=i.exchange_mic AND c.day=f.day
+ WHERE f.base_currency='HKD' AND (s.list_code='benchmark' OR EXISTS (
+   SELECT 1 FROM core.instrument_identifier x WHERE x.instrument_id=s.instrument_id
+   AND x.provider=s.price_source AND x.identifier_type='symbol' AND x.is_primary AND x.identifier_value=s.symbol
+   AND (x.valid_from IS NULL OR x.valid_from<=f.day) AND (x.valid_to IS NULL OR x.valid_to>f.day)))
+), marks AS (
+ SELECT d.day,d.fx,d.fixing_date,d.symbol,any_value(d.instrument_id) AS instrument_id,
+   CASE WHEN count(*)=1 THEN any_value(CASE WHEN b.trade_date=d.expected AND b.close>0 AND
+        b.volume IS DISTINCT FROM 0 AND (d.list_date IS NULL OR d.list_date<=d.day)
+        AND (d.delist_date IS NULL OR d.delist_date>d.day) THEN b.close END) END AS close
+ FROM daily d ASOF LEFT JOIN (SELECT * FROM market.ohlcv_daily WHERE history_synced AND trade_date<=$1::DATE
+       AND instrument_id IN (SELECT instrument_id FROM securities)) b
+ ON b.instrument_id=d.instrument_id AND b.source=d.price_source AND d.day>=b.trade_date
+ GROUP BY d.day,d.fx,d.fixing_date,d.symbol
+), history AS (
+ SELECT day,fx,fixing_date,map_from_entries(list((symbol,{instrument_id:instrument_id,close:close}) ORDER BY symbol)) AS prices
+ FROM marks GROUP BY day,fx,fixing_date
 )
-SELECT to_json({day:$1,prices:(SELECT list(results ORDER BY list_code,symbol) FROM results),
+SELECT to_json({day:$1,history:(SELECT list(history ORDER BY day) FROM history),prices:(SELECT list(results ORDER BY list_code,symbol) FROM results),
  hkd:(SELECT hkd FROM hkd),actions:(SELECT list(actions ORDER BY action_date,symbol,source_record_id) FROM actions),
  calendar:(SELECT checkpoint_value::JSON->'artifacts' FROM meta.checkpoint
  WHERE source='public' AND dataset='portfolio_market' AND checkpoint_key='current')})::VARCHAR

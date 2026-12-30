@@ -207,7 +207,7 @@ func linkIssuer(ctx context.Context, c *sql.Conn, a, h string) error {
 //go:embed portfolio_prices.sql
 var portfolioSQL string
 
-func PortfolioPrices(ctx context.Context, db *sql.DB, date time.Time, symbols []string, since time.Time) (json.RawMessage, error) {
+func PortfolioPrices(ctx context.Context, db *sql.DB, date time.Time, symbols []string, since, first time.Time) (json.RawMessage, error) {
 	var selection any
 	if symbols != nil {
 		if len(symbols) > 2000 || since.After(date) || since.IsZero() {
@@ -221,8 +221,16 @@ func PortfolioPrices(ctx context.Context, db *sql.DB, date time.Time, symbols []
 	} else {
 		since = date
 	}
+	var start any
+	if !first.IsZero() {
+		days := int(date.Sub(first)/(24*time.Hour)) + 1
+		if symbols == nil || first.Before(since) || first.After(date) || days > 3660 || days*(len(symbols)+2) > 120000 {
+			return nil, errors.New("invalid portfolio history range")
+		}
+		start = first.Format(time.DateOnly)
+	}
 	var result string
-	if err := db.QueryRowContext(ctx, portfolioSQL, date.Format(time.DateOnly), selection, since.Format(time.DateOnly)).Scan(&result); err != nil {
+	if err := db.QueryRowContext(ctx, portfolioSQL, date.Format(time.DateOnly), selection, since.Format(time.DateOnly), start).Scan(&result); err != nil {
 		return nil, err
 	}
 	return json.RawMessage(result), nil
