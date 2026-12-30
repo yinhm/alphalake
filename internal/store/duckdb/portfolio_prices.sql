@@ -21,6 +21,11 @@ requested AS (
  FROM core.instrument_identifier
  WHERE (provider,identifier_value) IN (('tdx','sh000300'),('tencent','hkHSI'))
  AND identifier_type='symbol' AND valid_to IS NULL AND is_primary
+ UNION ALL
+ SELECT instrument_id,identifier_value,provider,'benchmark'
+ FROM core.instrument_identifier
+ WHERE $4::DATE IS NOT NULL AND (provider,identifier_value) IN (('csindex','H00300'),('hsi','HSIGTR'))
+ AND identifier_type='symbol' AND valid_to IS NULL AND is_primary
 ), securities AS (
  SELECT *, CASE WHEN list_code='benchmark' THEN symbol
                 WHEN price_source='futu' THEN substr(symbol,4)||'.HK'

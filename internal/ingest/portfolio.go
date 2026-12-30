@@ -65,3 +65,45 @@ func SyncPortfolioMarket(ctx context.Context, db *sql.DB, root string, through t
 	err = duckstore.PublishPortfolio(ctx, db, run, data, &out)
 	return out, err
 }
+
+func SyncReturnLevels(ctx context.Context, db *sql.DB, root string, start, end time.Time) (out map[string]int, err error) {
+	if start.After(end) || end.Sub(start) > 90*24*time.Hour || start.Year() < 2016 || time.Now().UTC().Before(end.Add(9*time.Hour)) {
+		return nil, errors.New("use a completed window of at most 91 days")
+	}
+	runs := map[string]int64{}
+	defer func() {
+		if err != nil {
+			for _, id := range runs {
+				err = errors.Join(err, duckstore.FinishIngestRun(context.WithoutCancel(ctx), db, id, duckstore.IngestRunFailed, nil, err))
+			}
+		}
+	}()
+	for _, s := range []string{"csindex", "hsi"} {
+		id, e := duckstore.StartIngestRun(ctx, db, s, "daily_ohlcv", nil)
+		if e != nil {
+			return nil, e
+		}
+		runs[s] = id
+	}
+	levels, err := portfolio.ReturnLevels(start, end, func(source, dataset, url, media string, stable bool) ([]byte, error) {
+		if stable {
+			versions, _, e := artifact.LoadHealthyVersions(ctx, db, root, source, dataset, url, 1)
+			if e != nil {
+				return nil, e
+			}
+			if len(versions) > 0 {
+				return versions[0].Content, nil
+			}
+		}
+		a, e := fetchReferenceArtifact(ctx, db, root, ReferenceOptions{}, referenceFeed{source, dataset, url, media, "portfolio-return-v1"}, runs[source])
+		if e != nil {
+			return nil, fmt.Errorf("%s: %w", url, e)
+		}
+		_, b, e := artifact.LoadByID(ctx, db, root, a.ArtifactID)
+		return b, e
+	})
+	if err != nil {
+		return nil, err
+	}
+	return duckstore.PublishReturnLevels(ctx, db, runs, levels, start, end)
+}

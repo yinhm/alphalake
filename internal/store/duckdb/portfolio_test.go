@@ -142,4 +142,25 @@ func TestPortfolioMarket(t *testing.T) {
 	if p := query("2024-02-08", "600600.SH"); p["price_status"] != "same_day" {
 		t.Fatal("partial publication", p)
 	}
+
+	runs := map[string]int64{}
+	levels := map[string][]domain.DailyBar{}
+	for k, s := range map[string]string{"H00300": "csindex", "HSIGTR": "hsi"} {
+		run, e := StartIngestRun(ctx, db, s, "daily_ohlcv", nil)
+		if e != nil {
+			t.Fatal(e)
+		}
+		runs[s] = run
+		levels[k] = []domain.DailyBar{{Source: s, TradeDate: bar.TradeDate, Close: 23}}
+	}
+	if _, err = PublishReturnLevels(ctx, db, runs, levels, bar.TradeDate, next.TradeDate); err == nil {
+		t.Fatal("missing HK open session accepted")
+	}
+	if _, err = PublishReturnLevels(ctx, db, runs, levels, bar.TradeDate, bar.TradeDate); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err = db.QueryRow("SELECT count(*) FROM market.ohlcv_daily WHERE source IN ('csindex','hsi') AND open IS NULL AND volume IS NULL AND close=23").Scan(&n); err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
 }

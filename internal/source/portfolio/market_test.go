@@ -77,3 +77,18 @@ func TestBenchmarkAndIssuerPairs(t *testing.T) {
 		}
 	}
 }
+
+func TestPortfolioReturnLevel(t *testing.T) {
+	date := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	row := "20261230\tHang Seng Index (Gross Total Return Index)\tHKD\t83859.29\n"
+	for _, sample := range []string{row, row + row, strings.Replace(row, "HKD", "USD", 1), strings.Replace(row, "30", "29", 1)} {
+		b := []byte{255, 254}
+		for _, ch := range "header\nheader\n" + sample {
+			b = append(b, byte(ch), 0)
+		}
+		v, e := hsiClose(b, date)
+		if (sample == row) != (e == nil && v == 83859.29) {
+			t.Fatal(v, e)
+		}
+	}
+}

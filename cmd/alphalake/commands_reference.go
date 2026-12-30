@@ -254,6 +254,7 @@ func runPortfolioMarket(ctx context.Context, command string, args []string) erro
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	var offline, reusePairs, holdings bool
+	var returns string
 	var date string
 	if command == "portfolio-prices" {
 		fs.StringVar(&date, "date", "", "pricing day")
@@ -261,6 +262,7 @@ func runPortfolioMarket(ctx context.Context, command string, args []string) erro
 	} else {
 		fs.StringVar(&date, "through", "", "last completed day")
 		fs.BoolVar(&offline, "offline", false, "replay approved artifacts")
+		fs.StringVar(&returns, "returns-from", "", "only refresh official total return levels")
 		fs.BoolVar(&reusePairs, "reuse-pairs", false, "keep the last published A/H list for this refresh")
 	}
 	if err := fs.Parse(args[1:]); err != nil {
@@ -318,6 +320,17 @@ func runPortfolioMarket(ctx context.Context, command string, args []string) erro
 	root, err := duckstore.FinancialArchiveRoot(ctx, db)
 	if err != nil {
 		return err
+	}
+	if returns != "" {
+		first, e := parseCLIDate(returns)
+		if e != nil || reusePairs || offline {
+			return usageError("use --returns-from YYYY-MM-DD alone with --through")
+		}
+		result, e := ingest.SyncReturnLevels(ctx, db, root, first, day)
+		if e != nil {
+			return e
+		}
+		return json.NewEncoder(os.Stdout).Encode(result)
 	}
 	result, err := ingest.SyncPortfolioMarket(ctx, db, root, day, offline, reusePairs)
 	if err != nil {

@@ -239,7 +239,7 @@ func PortfolioPrices(ctx context.Context, db *sql.DB, date time.Time, symbols []
 	var start any
 	if !first.IsZero() {
 		days := int(date.Sub(first)/(24*time.Hour)) + 1
-		if symbols == nil || first.Before(since) || first.After(date) || days > 3660 || days*(len(symbols)+2) > 120000 {
+		if symbols == nil || first.Before(since) || first.After(date) || days > 3660 || days*(len(symbols)+4) > 120000 {
 			return nil, errors.New("invalid portfolio history range")
 		}
 		start = first.Format(time.DateOnly)
@@ -263,4 +263,70 @@ func PortfolioPrices(ctx context.Context, db *sql.DB, date time.Time, symbols []
 		}
 	}
 	return json.RawMessage(result), nil
+}
+
+func PublishReturnLevels(ctx context.Context, db *sql.DB, runs map[string]int64, levels map[string][]domain.DailyBar, start, end time.Time) (map[string]int, error) {
+	counts := map[string]int{}
+	err := withDailyWriteTransaction(ctx, db, func(c *sql.Conn) error {
+		for _, symbol := range []string{"H00300", "HSIGTR"} {
+			source, mic, ccy, name := "csindex", "XSHG", "CNY", "沪深300全收益指数"
+			if symbol == "HSIGTR" {
+				source, mic, ccy, name = "hsi", "XHKG", "HKD", "恒生指数总股息累计指数"
+			}
+			id, err := upsertInstrumentTx(ctx, c, domain.InstrumentRef{Type: domain.InstrumentIndex, ExchangeMIC: mic, Currency: ccy, Name: name}, domain.Identifier{Provider: source, Type: "symbol", Value: symbol})
+			if err != nil {
+				return err
+			}
+			days, err := c.QueryContext(ctx, "SELECT trade_date::VARCHAR,is_open FROM market.trading_calendar WHERE source='hkex' AND exchange_mic=? AND trade_date BETWEEN ? AND ?", mic, start, end)
+			if err != nil {
+				return err
+			}
+			calendar := map[string]bool{}
+			for days.Next() {
+				var d string
+				var open bool
+				if err = days.Scan(&d, &open); err != nil {
+					days.Close()
+					return err
+				}
+				calendar[d] = open
+			}
+			if err = days.Err(); err != nil {
+				return err
+			}
+			if len(calendar) != int(end.Sub(start).Hours()/24)+1 {
+				return fmt.Errorf("%s calendar incomplete", symbol)
+			}
+			var bars []domain.DailyBar
+			for _, b := range levels[symbol] {
+				day := b.TradeDate.Format(time.DateOnly)
+				open, ok := calendar[day]
+				if !ok || b.Close <= 0 {
+					return fmt.Errorf("%s duplicate or invalid %s", symbol, day)
+				}
+				delete(calendar, day)
+				if open {
+					b.InstrumentID = id
+					bars = append(bars, b)
+				}
+			}
+			for d, open := range calendar {
+				if open {
+					return fmt.Errorf("%s missing session %s", symbol, d)
+				}
+			}
+			if len(bars) == 0 {
+				return fmt.Errorf("no sessions %s", symbol)
+			}
+			if err = mergeDailyBarsOnConn(ctx, c, bars, runs[source], "daily_ohlcv"); err != nil {
+				return err
+			}
+			counts[symbol] = len(bars)
+			if err = finishIngestRun(ctx, c, runs[source], IngestRunCompleted, nil, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return counts, err
 }
