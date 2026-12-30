@@ -35,8 +35,11 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，缺价版本不�
     const missing=version===2;
     const row={key:'HKEX:00941',name:'持仓样本',amount:missing?null:'31005.85',weight:missing?null:'100.00',
       codes:['HKEX:00941'],issue:missing?'开市缺价':null};
-    return route.fulfill({json:{...history[version-1],accounts:[account],known:null,lines:[],issuers:[row],
-      securities:[row],cash:[],markets:[],issues:missing?1:0,missing:[],fx:{},events:[],research:{},limits:[],benchmarks:[]}});
+    const mainland={...row,key:'SHSE:600941',codes:['SHSE:600941'],amount:'10000.00',weight:'32.25'};
+    const securities=missing?[row]:[mainland,{...row,amount:'21005.85',weight:'67.75'}];
+    const issuers=missing?[row]:[{...row,codes:[row.key,mainland.key]}];
+    return route.fulfill({json:{...history[version-1],accounts:[account],known:null,lines:[],issuers,
+      securities,cash:[],markets:[],issues:missing?1:0,missing:[],fx:{},events:[],research:{},limits:[],benchmarks:[]}});
   });
   await page.setViewportSize({width:390,height:850});
   await page.goto('/portfolio');
@@ -51,9 +54,35 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，缺价版本不�
   expect(requests.filter(path=>path==='/session')).toHaveLength(1);
   await expect(page.getByText('开市缺价')).toBeVisible();
   await expect(page.locator('.pf')).not.toContainText('31,005.85');
+  const pricing=page.getByRole('button',{name:'计价',exact:true});
+  await expect(page.getByLabel('业务日期')).toBeHidden();
+  await pricing.click();
+  await expect(page.getByLabel('业务日期')).toBeVisible();
+  await pricing.click();
   await page.getByLabel('已保存版本').selectOption('1');
   await expect(page.locator('.pf-summary')).toContainText('31,005.85');
   await expect(page.getByText(/当前展示已保存的历史结果/)).toBeVisible();
+  const row=page.locator('.pf-table summary');
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('31,005.85');
+  await page.getByLabel('筛选持仓').fill('没有的证券');
+  await expect(page.getByText(/未找到匹配项/)).toBeVisible();
+  await page.getByLabel('筛选持仓').fill('00941');
+  await expect(row).toContainText('31,005.85');
+  await page.getByRole('button',{name:'证券',exact:true}).click();
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('21,005.85');
+  await page.getByLabel('筛选持仓').fill('0941');
+  await expect(row).toHaveCount(2);
+  await page.getByLabel('筛选持仓').clear();
+  await page.getByRole('button',{name:'账户',exact:true}).click();
+  await expect(row).toContainText('账户一');
+  await page.getByRole('button',{name:'证券',exact:true}).click();
+  for(const width of [1366, 920, 390, 320]){
+    await page.setViewportSize({width,height:850});
+    await expect(row.first()).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
   expect(await page.locator('main').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
   const other=await context.newPage();
   await other.goto('/portfolio');

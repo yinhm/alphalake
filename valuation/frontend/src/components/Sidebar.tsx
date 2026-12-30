@@ -26,7 +26,16 @@ const NAV = [
   { to: '/answers',           label: '15. Answer Keys' },
 ];
 
-export default function Sidebar() {
+const sections = [
+  {to:'/stock', label:'个股财务', Icon:Building2},
+  {to:'/screen', label:'选股', Icon:ListFilter},
+  {to:'/portfolio', label:'投资组合', Icon:Wallet},
+  {to:'/macro', label:'宏观观察', Icon:ChartNoAxesCombined},
+  {to:'/research', label:'研究报告', Icon:FileText},
+  {to:'/knowledge', label:'估值知识库', Icon:BookOpen},
+];
+
+export default function Sidebar({portfolio=false}:{portfolio?:boolean}) {
   const [expanded, setExpanded] = useState(() => typeof window === 'undefined' || window.matchMedia('(min-width: 1024px)').matches);
   // The admin link only renders when the server has configured
   // AD_CC_ADMIN_TOKEN AND the browser has a stored token that matches.
@@ -36,6 +45,27 @@ export default function Sidebar() {
   useEffect(() => {
     adminWhoami().then((w) => setAdminVisible(w.configured)).catch(() => setAdminVisible(false));
   }, []);
+
+  if (portfolio) return (
+    <header className="pf-header" data-knowledge-ignore>
+      <nav aria-label="主要页面">
+        <NavLink className="pf-brand" to="/">
+          <svg width="28" height="26" viewBox="0 0 28 26" aria-hidden="true" fill="currentColor">
+            <path d="M0 23 12 2h5L5 23Z M9 23l7-12 2.5 4.4-4.4 7.6Z" />
+            <path d="m19 6 9 17h-6l-6-11Z" fill="#53d4c9"/>
+          </svg>AlphaLake
+        </NavLink>
+        {sections.map(({to,label,Icon})=><NavLink key={to} to={to}><Icon size={15}/>{label}</NavLink>)}
+        <details onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open=false}}
+          onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus()}}}>
+          <summary><Menu size={16}/>估值工作表</summary>
+          <div>{NAV.map(({to,label})=><NavLink key={to} to={to}>{label}</NavLink>)}
+            {adminVisible&&<NavLink to="/admin">数据源管理</NavLink>}
+          </div>
+        </details>
+      </nav>
+    </header>
+  );
 
   return (
     <aside data-knowledge-ignore className={`${expanded ? 'lg:w-56' : 'lg:w-14'} w-full shrink-0 border-r border-gray-200 bg-gray-50 lg:min-h-screen p-3`}>
@@ -64,30 +94,12 @@ export default function Sidebar() {
             {label}
           </NavLink>
         ))}
-        <NavLink to="/stock" className={({ isActive }) =>
-          `mt-3 px-3 py-2 rounded text-xs flex items-center gap-2 ${isActive ? 'bg-blue-100 text-blue-700 font-medium' : 'text-gray-600 hover:bg-gray-100'}`}>
-          <Building2 size={15} /> 个股财务
-        </NavLink>
-        <NavLink to="/screen" className={({ isActive }) =>
-          `mt-3 px-3 py-2 rounded text-xs flex items-center gap-2 ${isActive ? 'bg-blue-100 text-blue-700 font-medium' : 'text-gray-600 hover:bg-gray-100'}`}>
-          <ListFilter size={15} /> 选股
-        </NavLink>
-        <NavLink to="/portfolio" className={({ isActive }) =>
-          `mt-3 px-3 py-2 rounded text-xs flex items-center gap-2 ${isActive ? 'bg-blue-100 text-blue-700 font-medium' : 'text-gray-600 hover:bg-gray-100'}`}>
-          <Wallet size={15} /> 投资组合
-        </NavLink>
-        <NavLink to="/macro" className={({ isActive }) =>
-          `mt-3 px-3 py-2 rounded text-xs flex items-center gap-2 ${isActive ? 'bg-blue-100 text-blue-700 font-medium' : 'text-gray-600 hover:bg-gray-100'}`}>
-          <ChartNoAxesCombined size={15} /> 宏观观察
-        </NavLink>
-        <NavLink to="/research" className={({ isActive }) =>
-          `mt-3 px-3 py-2 rounded text-xs flex items-center gap-2 ${isActive ? 'bg-blue-100 text-blue-700 font-medium' : 'text-gray-600 hover:bg-gray-100'}`}>
-          <FileText size={15} /> 研究报告
-        </NavLink>
-        <NavLink to="/knowledge" className={({ isActive }) =>
-          `mt-3 px-3 py-2 rounded text-xs flex items-center gap-2 ${isActive ? 'bg-blue-100 text-blue-700 font-medium' : 'text-gray-600 hover:bg-gray-100'}`}>
-          <BookOpen size={15} /> 估值知识库
-        </NavLink>
+        {sections.map(({to,label,Icon})=>(
+          <NavLink key={to} to={to} className={({ isActive }) =>
+            `mt-3 px-3 py-2 rounded text-xs flex items-center gap-2 ${isActive ? 'bg-blue-100 text-blue-700 font-medium' : 'text-gray-600 hover:bg-gray-100'}`}>
+            <Icon size={15} /> {label}
+          </NavLink>
+        ))}
         {adminVisible && (
           <>
             <div className="mt-3 mb-1 px-2 text-[10px] uppercase text-slate-400 tracking-wide">Admin</div>

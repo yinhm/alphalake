@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { ChevronRight, LockKeyhole, LogOut, Plus, RefreshCw, Wallet } from 'lucide-react'
+import { ChevronDown, ChevronRight, LockKeyhole, Lock, Plus, RefreshCw, Settings2, ShieldCheck, History } from 'lucide-react'
 import type { Catalog, Detail, View } from './types'
 import { stamp } from './types'
 import Accounts from './Accounts'
@@ -8,33 +8,51 @@ import './portfolio.css'
 
 const root = '/api/portfolios'
 const canUnlock = location.protocol==='https:' || ['127.0.0.1','localhost','[::1]'].includes(location.hostname)
-const example = [['中国移动 · A + H',47.34],['腾讯控股',23.57],['安克创新',19.59],['两币现金',9.51]] as const
+const example = [
+  ['中国移动',20.81,26.53,0,47.34],['腾讯控股',0,23.57,0,23.57],
+  ['安克创新',19.59,0,0,19.59],['两币现金',0,0,9.51,9.51],
+] as const
 
-function Welcome({unlock}:{unlock:(key:string)=>void}) {
+function Example(){
+  return <section className="pf-example">
+    <div className="pf-row"><h2>合并持仓示例</h2><time>2026-12-28</time></div>
+    <div className="pf-legend"><span>沪深</span><span>香港</span><span>现金</span></div>
+    <div className="pf-demo-chart">
+      {example.map(([name,cn,hk,cash,total])=><div key={name}>
+        <span>{name}</span>
+        <div className="pf-track">
+          <i style={{width:cn*2+'%'}}/><i style={{width:hk*2+'%'}}/><i style={{width:cash*2+'%'}}/>
+        </div>
+        <b>{total}%</b>
+      </div>)}
+      <div aria-hidden="true"><span/><div className="pf-axis"><span>0</span><span>20%</span><span>40%</span></div></div>
+    </div>
+    <p>中国移动 A 股占 20.81%，H 股占 26.53%。合并后超过 40% 的观察线 <b>7.34 个百分点</b>。</p>
+    <small>使用示例持仓和历史收盘价，不计入你的组合。</small>
+  </section>
+}
+
+function Welcome({unlock,error}:{unlock:(key:string)=>void;error:string}) {
   return <div className="pf-welcome">
-    <section className="pf-panel">
-      <LockKeyhole size={27} />
-      <h2>打开我的组合</h2>
-      <p>统一查看沪深、香港账户与现金。按发行人合并两地持股，核对报价、风险和研究进展。</p>
+    <section className="pf-access">
+      <LockKeyhole size={25} />
+      <h1>投资组合</h1>
+      <p>合并沪深和香港账户，按人民币查看持仓、现金与风险。</p>
       {canUnlock ? <form onSubmit={e=>{
         e.preventDefault()
         unlock(String(new FormData(e.currentTarget).get('key')).trim())
         e.currentTarget.reset()
       }}>
-        <label>组合访问密钥<input name="key" type="password" autoComplete="off" placeholder="粘贴组合专用密钥" required /></label>
+        <label>组合访问密钥<input name="key" type="password" autoComplete="off" placeholder="输入组合专用密钥" required /></label>
+        {error&&<div role="alert" className="pf-alert">{error}</div>}
         <button className="pf-primary">解锁组合 <ChevronRight size={16}/></button>
-        <small>首次使用请读取 <code>config/portfolio.token</code>。本浏览器记住登录 30 天，使用共享设备后请点击“锁定”。</small>
-      </form> : <p className="pf-note">远程访问请使用 HTTPS 地址。当前连接无法提交密钥。</p>}
-      <small>使用账户别名、总持有股数和已结算现金。请勿输入真实账号或券商密码。</small>
+        <small><ShieldCheck size={15}/> 本浏览器记住登录 30 天，可随时锁定。</small>
+      </form> : <p className="pf-alert">远程访问请使用 HTTPS 地址。当前连接无法提交密钥。</p>}
+      <details><summary>如何获取密钥？</summary>
+        <p>请向组合所有者获取密钥。所有者可在服务端 <code>config/portfolio.token</code> 查看。持有密钥的人可以查看和修改所有组合。</p>
+      </details>
     </section>
-    <section className="pf-example">
-      <div className="pf-row"><span>示例组合 · 人民币</span><span>2026-12-28</span></div>
-      <strong>¥255,284.62</strong>
-      <div className="pf-stack">{example.map(([name,value])=><i key={name} style={{width:value+'%'}}/>)}</div>
-      {example.map(([name,value])=><div className="pf-row" key={name}><span>{name}</span><b>{value}%</b></div>)}
-      <p>两个账户分别持有中国移动 A 股和港股。按发行人合并后，持仓超过 40% 示例观察线 7.34 个百分点。</p>
-      <small>演示股数及现金，按历史行情计算。不会写入你的账户。</small>
-    </section>
+    <Example/>
   </div>
 }
 
@@ -55,12 +73,13 @@ export default function PortfolioPage() {
   const [error,setError]=useState('')
   const [message,setMessage]=useState('')
   const [mode,setMode]=useState('confirmed')
+  const [pricing,setPricing]=useState(false)
   const [editKey,setEditKey]=useState(0)
   function lock() {
     dirty.current=false
     generation.current++
     setCatalog(undefined);setDetail(undefined);setView(undefined);setPid('');setDay('')
-    setEditing(false);setCreating(false);setMode('confirmed');setMessage('');setError('')
+    setEditing(false);setCreating(false);setMode('confirmed');setPricing(false);setMessage('');setError('')
   }
   const restore = useEffectEvent(async()=>{
     if(!canUnlock) return
@@ -141,44 +160,67 @@ export default function PortfolioPage() {
   const reprice=async (which=mode,date=day)=>{
     const result=await api<View>('/'+pid+'/views',{day:date,mode:which})
     await open(pid,date,false,result)
-    setMessage('已读取保存版本 v'+result.version+' · '+result.pricing_date)
+    setPricing(false)
   }
   return <div className="pf" data-knowledge-ignore>
-    <div className="pf-row pf-heading">
-      <div><h1><Wallet size={23}/> 投资组合</h1><small>沪深与香港 · 收盘持仓 · 人民币计价</small></div>
-      {catalog&&<button disabled={busy} onClick={()=>{if(discard())run(logout)}}><LogOut size={15}/> 锁定</button>}
-    </div>
-    {error&&<div role="alert" className="pf-alert">{error}</div>}
-    {(checking||busy||message)&&<p role="status">{checking||busy?'正在核对，请稍候…':message}</p>}
-    <fieldset disabled={busy}>
-    {checking?null:!catalog?<Welcome unlock={secret=>run(async()=>{await api('/session',{},secret);await open()})}/>:<>
-      <div className="pf-panel pf-toolbar">
+    {catalog&&<header className="pf-row pf-heading">
+      <div className="pf-inline">
+        <h1>投资组合</h1>
         {pid&&<>
-          <label>组合<select value={pid} onChange={e=>{if(discard())run(()=>open(e.target.value))}}>{catalog.portfolios.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-          <label>业务日期<input type="date" max={catalog.today} value={day} onChange={e=>{if(e.target.value&&discard())run(()=>open(pid,e.target.value,editing))}}/></label>
-          <label>计价依据<select value={mode} onChange={e=>setMode(e.target.value)}>
-            <option value="confirmed">仅当日确认</option><option value="estimate">沿用上次余额试算</option></select></label>
-          <button className="pf-primary" disabled={!detail?.accounts.length} onClick={()=>{if(discard())run(()=>reprice())}}><RefreshCw size={15}/> 计价并保存</button>
-          <button onClick={()=>{if(discard()){dirty.current=false;setEditing(!editing)}}}>{editing?'返回总览':'账户与持仓'}</button>
-          <button onClick={()=>setCreating(!creating)}><Plus size={15}/> 新组合</button>
+          <select aria-label="组合" disabled={busy} value={pid} onChange={e=>{if(discard())run(()=>open(e.target.value))}}>
+            {catalog.portfolios.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <button className="pf-quiet" aria-expanded={creating} disabled={busy} onClick={()=>setCreating(!creating)}><Plus size={15}/>新组合</button>
         </>}
-        {creating&&<form className="pf-inline" onSubmit={e=>{e.preventDefault();const name=String(new FormData(e.currentTarget).get('name'))
-          if(discard())run(async()=>{const p=await api<{id:string}>('',{name});await open(p.id)})}}>
-          <label>组合名称<input name="name" maxLength={40} required placeholder="例如 长期投资"/></label><button className="pf-primary">创建组合</button>
-        </form>}
       </div>
-      {mode==='estimate'&&<p className="pf-note">试算假定各账户最近一次确认后的数量和现金不变。跨拆并股等事件须重新确认。</p>}
+      <div className="pf-inline">
+        {pid&&<button disabled={busy} onClick={()=>{if(discard()){dirty.current=false;setEditing(!editing)}}}>
+          <Settings2 size={15}/>{editing?'返回总览':'账户与持仓'}
+        </button>}
+        <button className="pf-quiet" disabled={busy} onClick={()=>{if(discard())run(logout)}}><Lock size={14}/>锁定</button>
+      </div>
+    </header>}
+    {catalog&&error&&<div role="alert" className="pf-alert">{error}</div>}
+    {(checking||busy||message)&&<p role="status" className={busy||checking?'pf-progress':'pf-note'}>{checking||busy?'正在核对，请稍候…':message}</p>}
+    <fieldset disabled={busy}>
+    {checking?null:!catalog?<Welcome error={error} unlock={secret=>run(async()=>{await api('/session',{},secret);await open()})}/>:<>
+      {creating&&<div className={pid?'pf-panel':'pf-welcome'}>
+        <section className={pid?'':'pf-access'}>
+          {!pid&&<><h2>创建第一个组合</h2><p>先为组合命名，再添加账户。你可以把多个账户放在一起，统一核对持仓和现金。</p></>}
+          <form className={pid?'pf-inline':''} onSubmit={e=>{e.preventDefault();const name=String(new FormData(e.currentTarget).get('name'))
+            if(discard())run(async()=>{const p=await api<{id:string}>('',{name});await open(p.id)})}}>
+            <label>组合名称<input name="name" maxLength={40} required placeholder="例如 长期投资"/></label>
+            <button className="pf-primary"><Plus size={15}/>创建组合</button>
+            {pid&&<button type="button" onClick={()=>setCreating(false)}>取消</button>}
+          </form>
+        </section>
+        {!pid&&<Example/>}
+      </div>}
+      {pid&&<div className="pf-toolbar">
+        {!editing&&view&&<button className="pf-toggle" aria-expanded={pricing} aria-controls="pf-pricing" onClick={()=>setPricing(!pricing)}>
+          计价<ChevronDown size={14}/>
+        </button>}
+        <div id="pf-pricing">
+        <label>业务日期<input type="date" max={catalog.today} value={day} onChange={e=>{if(e.target.value&&discard())run(()=>open(pid,e.target.value,editing))}}/></label>
+        <label>计价依据<select value={mode} onChange={e=>setMode(e.target.value)}>
+          <option value="confirmed">仅当日确认</option><option value="estimate">沿用上次余额试算</option></select></label>
+        <button className="pf-primary" disabled={!detail?.accounts.length} onClick={()=>{if(discard())run(()=>reprice())}}><RefreshCw size={15}/>计价并保存</button>
+        {mode==='estimate'&&<p className="pf-note">试算沿用上次确认的股数和现金。发生拆股、并股等变动后，请重新确认。</p>}
+        </div>
+        {!editing&&view&&detail&&<label className="pf-version"><History size={15}/><span>已保存版本</span>
+          <select aria-label="已保存版本" value={view.version} onChange={e=>run(async()=>setView(await api<View>('/'+pid+'/views/'+e.target.value)))}>
+            {detail.history.map(v=><option key={v.version} value={v.version}>{stamp(v)}</option>)}
+          </select>
+        </label>}
+      </div>}
       {detail&&editing&&<Accounts key={editKey} {...{pid,catalog,day,detail,api,run,discard}} changed={()=>{dirty.current=true}} refresh={async(msg)=>{
         await open(pid,day,true);setMessage(msg)
       }}/>}
       {detail&&!editing&&<>
-        {view?<><div className="pf-row pf-versions">
-          <div><b>{view.pricing_date}</b> {view.mode==='estimate'?'按过往余额试算':'同日确认计价'} · v{view.version}</div>
-          <label>已保存版本<select value={view.version} onChange={e=>run(async()=>setView(await api<View>('/'+pid+'/views/'+e.target.value)))}>
-            {detail.history.map(v=><option key={v.version} value={v.version}>{stamp(v)}</option>)}</select></label>
-        </div>
-        {(view.pricing_date!==day || (view.accounts.length!==detail.accounts.length || detail.accounts.some(a=>!view.accounts.some(source=>source.id===a.id&&source.date===(a.snapshot?.as_of??null)&&source.revision===(a.snapshot?.revision??null)))))&&
-          <p className="pf-alert">当前展示已保存的历史结果。日期、账户或持仓已有差异，按所选业务日期重新计价后查看新结果。</p>}
+        {view?<>
+        {(view.pricing_date!==day || view.accounts.length!==detail.accounts.length || detail.accounts.some(a=>!view.accounts.some(source=>
+          source.id===a.id&&source.date===(a.snapshot?.as_of??null)&&source.revision===(a.snapshot?.revision??null))))&&
+          <p className="pf-alert">当前展示已保存的历史结果。日期、账户或持仓已有差异，点击“计价并保存”按业务日期更新。</p>}
         <Dashboard key={pid+view.version} {...{view,api,pid,run}} refresh={()=>reprice(view.mode,view.pricing_date)}/>
         </>:<section className="pf-panel"><h2>尚无计价版本</h2><p>加入账户并确认持仓后，选择业务日期，点击“计价并保存”。</p><button onClick={()=>setEditing(true)}>管理账户</button></section>}
       </>}

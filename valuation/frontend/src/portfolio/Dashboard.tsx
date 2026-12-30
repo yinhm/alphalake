@@ -1,22 +1,27 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, ArrowUpRight, ChevronDown } from 'lucide-react'
-import { channels, fmt, pct, type Api, type Group, type Line, type Run, type View } from './types'
+import { AlertTriangle, ArrowUpRight, ChevronDown, Search } from 'lucide-react'
+import { channels, fmt, pct, type Api, type Line, type Run, type View } from './types'
 
 type Props = {view:View;pid:string;api:Api;run:Run;refresh:()=>Promise<void>}
 const market:Record<string,string>={XHKG:'香港',XSHG:'上海',XSHE:'深圳'}
 const grade:Record<string,string>={A:'已核对',B:'代理比较',C:'待核条件',D:'无主值'}
 const modeNames=['发行人','证券','账户']
 
-function Bar({name,value}:{name:string;value:string|null}){
-  return <div className="pf-bar"><span>{name}</span><div><i style={{width:(value??0)+'%'}}/></div><b>{pct(value)}</b></div>
+function Bar({name,value,code}:{name:string;value:string|null;code:string}){
+  return <div className="pf-bar"><span>{name}</span><div className="pf-track"><i className={venue(code)} style={{width:(value??0)+'%'}}/></div><b>{pct(value)}</b></div>
 }
 
 function Holding({p}:{p:Line}){
   const cost=p.cost
   return <div className="pf-breakdown">
     <div><b>{p.alias} {p.name}</b> {p.symbol??p.currency} {channels[p.channel??'']}
-      <p>{p.issuer?fmt(p.quantity,0)+' 股 × '+(p.close?Number(p.close):'—'):fmt(p.quantity)} {p.currency} × {p.fx_cny?Number(p.fx_cny):'—'} = ¥{fmt(p.amount)}</p>
+      <p>{p.issuer?fmt(p.quantity,0)+' 股':fmt(p.quantity)}
+        {p.issue?'，未计价':<>
+          {p.issuer&&' × '+Number(p.close)} {p.currency}
+          {p.currency==='HKD'&&p.fx_cny?' × '+Number(p.fx_cny):''} = ¥{fmt(p.amount)}
+        </>}
+      </p>
       {p.issue&&<p className="pf-warn">{p.issue}{p.last_close?' · 最近记录 '+Number(p.last_close)+'，未使用':''}</p>}
       {cost&&<p>{cost.basis==='remaining'?'剩余仓位总成本':'券商摊薄总成本'} {fmt(cost.amount)} {cost.currency} · {cost.fees?'含费':'不含费'} · {cost.source}
         {p.cost_delta!=null&&' · 原币未实现差额 '+fmt(p.cost_delta)}</p>}
@@ -26,27 +31,109 @@ function Holding({p}:{p:Line}){
   </div>
 }
 
+function venue(code:string) {
+  return code.startsWith('cash:')?'cash':code==='XHKG'||code.startsWith('HKEX:')?'hk':'cn'
+}
+
+function Exposure({v}:{v:View}){
+  const mix=[...v.markets,...v.cash]
+  return <aside className="pf-rail">
+    <section className="pf-panel">
+      <h2>市场与现金</h2>
+      {v.total!==null&&<div className="pf-track" aria-hidden="true">{mix.map(g=><i key={g.key} className={venue(g.key)} style={{width:(g.weight??0)+'%'}}/>)}</div>}
+      {mix.map(g=><div className="pf-stat" key={g.key}>
+        <span><i className={venue(g.key)}/>{market[g.key]??(g.key==='未核'?'上市地待核':g.name)}</span><b>{g.issue&&g.amount!==null?'已知 ':''}{fmt(g.amount)}</b><span>{pct(g.weight)}</span>
+      </div>)}
+      <small>金额已折算为人民币。报价币种与经营币种可能不同。</small>
+    </section>
+    <section className="pf-panel">
+      <h2>账户确认 <small>{v.accounts.length} 个账户</small></h2>
+      {v.accounts.map(a=><div className="pf-stat" key={a.id}>
+        <span>{a.alias}</span>
+        <time className={a.date!==v.pricing_date?'pf-warn':''}>{a.date??'未确认'}</time>
+        <b>{fmt(a.total)}</b>
+      </div>)}
+    </section>
+  </aside>
+}
+
 function Holdings({v}:{v:View}){
   const [mode,setMode]=useState(0)
+  const [search,setSearch]=useState('')
   const accounts=v.accounts.map(a=>({key:a.id,name:a.alias,amount:a.total,weight:null,issue:a.total==null?'未完整计价':null,unlinked:false,codes:[a.date??'无确认']}))
   const groups=mode===2?accounts:[...(mode===0?v.issuers:v.securities),...v.cash]
-  function belongs(g:Group,p:Line){return mode===2?p.account_id===g.key:mode===0&&p.issuer?p.issuer===g.key:p.ticker===g.key}
-  return <section className="pf-panel">
-    <div className="pf-row"><h2>持仓明细</h2><div className="pf-tabs">
-      {modeNames.map((name,i)=><button key={name} aria-pressed={i===mode} onClick={()=>setMode(i)}>{name}</button>)}
-    </div></div>
-    <div className="pf-line pf-caption"><span>{modeNames[mode]} · 展开查看价格依据</span><span>人民币金额</span><span>{mode===2?'确认日':'占总资产'}</span></div>
-    {groups.map(g=><details key={mode+g.key} open={g.issue?true:undefined}>
-      <summary className="pf-line"><span><ChevronDown size={14}/>{g.name}
-        {mode===0&&g.unlinked&&!g.key.startsWith('cash:')&&<em>关联待核</em>}
-        {g.issue&&<em>{g.issue}</em>}
-        {mode!==2&&!g.key.startsWith('cash:')&&<small>{g.codes.join(' · ')}</small>}</span>
-        <b>{g.issue&&g.amount!==null?'已知 ':''}{fmt(g.amount)}</b><span>{mode===2?g.codes[0]:pct(g.weight)}</span>
-      </summary>
-      {v.lines.filter(p=>belongs(g,p)).map(p=><Holding key={p.account_id+p.ticker} p={p}/>)}
-    </details>)}
-    <p>证券小计 ¥{fmt(v.stock_total)} · 未核实发行人关联的持仓逐只列示。报价币种不代表企业经营币种。</p>
-  </section>
+  const rows=new Map<string,Line[]>()
+  for(const p of v.lines) {
+    const key=mode===2?p.account_id:mode===0&&p.issuer?p.issuer:p.ticker
+    if(!rows.has(key)) rows.set(key,[])
+    rows.get(key)!.push(p)
+  }
+  const query=search.trim().toLowerCase()
+  const matches=groups.filter(g=>{
+    const lines=rows.get(g.key)??[]
+    const codes=mode===2?lines.map(p=>p.ticker):g.codes
+    if(/^\d{5,6}$/.test(query)) return codes.some(code=>code.endsWith(':'+query))
+    return [g.name,...codes,...lines.flatMap(p=>[p.name,p.symbol,p.alias])].join(' ').toLowerCase().includes(query)
+  })
+  return <div className="pf-book">
+    <section className="pf-panel pf-table">
+      <div className="pf-row pf-tools">
+        <div className="pf-tabs" role="group" aria-label="持仓分组">
+          {modeNames.map((name,i)=><button key={name} aria-pressed={i===mode} onClick={()=>setMode(i)}>{name}</button>)}
+        </div>
+        <label className="pf-search"><Search size={14}/><input type="search" aria-label="筛选持仓" placeholder="名称、代码或账户" value={search} onChange={e=>setSearch(e.target.value)}/></label>
+      </div>
+      <div className="pf-line pf-caption">
+        <span>{modeNames[mode]}{query?'（'+matches.length+'）':''}</span>
+        <span className="pf-extra">{mode===2?'证券数':'股数 / 余额'}</span>
+        <span className="pf-extra">{mode===2?'确认日':'收盘价（原币）'}</span>
+        <span>金额（元）</span><span>{mode===2?'确认版本':'占总资产'}</span>
+      </div>
+      {matches.map(g=>{
+        const lines=rows.get(g.key)??[]
+        const first=lines[0]
+        const cash=g.key.startsWith('cash:')
+        const merged=mode===0&&g.codes.length>1
+        const account=mode===2?v.accounts.find(a=>a.id===g.key):null
+        const limit=v.limits.find(l=>l.subject===g.key)
+        const split=merged&&lines.length>0&&lines.every(l=>l.weight!=null)
+        const parts=split?lines.map(p=>({code:p.ticker,value:p.weight})).sort((a,b)=>venue(a.code).localeCompare(venue(b.code))):[{code:g.codes[0],value:g.weight}]
+        const price=lines.find(l=>!l.issue&&l.close)
+        const count=account?new Set(lines.filter(l=>l.issuer).map(l=>l.ticker)).size:null
+        const quantity=lines.reduce((n,l)=>n+Number(l.quantity),0)
+        return <details key={mode+g.key} open={g.issue?true:undefined}>
+          <summary className="pf-line">
+            <span className="pf-identity"><ChevronDown size={14}/><span>
+              <b>{g.name}</b>
+              {mode===0&&g.unlinked&&!cash&&<em>关联待核</em>}
+              {g.issue&&<em>{g.issue}</em>}
+              {limit?.over&&<em>超限</em>}
+              <small>{account?g.codes[0]:cash?first?.currency:g.codes.join(' / ')}</small>
+            </span></span>
+            <span className="pf-extra">{account?(account.total==null?'—':count):merged?g.codes.length+' 只证券':lines.length?fmt(quantity,cash?2:0):'—'}</span>
+            <span className="pf-extra">{account?g.codes[0]:merged?'分股类计价':cash?'—':price?<>{Number(price.close)} {price.currency}
+              {price.price_status==='closed_carried'&&<small>沿用 {price.price_date}</small>}</>:'—'}</span>
+            <b>{g.issue&&g.amount!==null&&<small>已知</small>}{fmt(g.amount)}</b>
+            {account?<span>{account.revision?'v'+account.revision:'—'}</span>:<span className="pf-weight">
+              {g.weight!=null&&<span className="pf-track" aria-hidden="true">
+                {parts.map(({code,value},i)=><i key={i} className={venue(code)} style={{width:value+'%'}}/>)}
+                {limit&&<span style={{left:limit.max_bp/100+'%'}}/>}
+              </span>}
+              {pct(g.weight)}
+            </span>}
+          </summary>
+          {lines.map(p=><Holding key={p.account_id+p.ticker} p={p}/>)}
+          {!lines.length&&<p className="pf-breakdown">此版本暂无可展示的持仓行。</p>}
+        </details>
+      })}
+      {!matches.length&&<p className="pf-empty">{query?'未找到匹配项，请更换名称、代码或账户。':'暂无持仓记录，请核对账户和业务日期。'}</p>}
+      <footer className="pf-row"><span>全部证券小计 <b>¥{fmt(v.stock_total)}</b></span>
+        {mode!==2&&<div className="pf-legend"><span>沪深</span><span>香港</span><span>现金</span>{v.limits.length>0&&<span>观察线</span>}</div>}
+      </footer>
+      <small>展开查看单笔计价依据。发行人关联待核的证券单独列示。</small>
+    </section>
+    <Exposure v={v}/>
+  </div>
 }
 
 function Risk({view:v,pid,api,run,refresh}:Props){
@@ -62,12 +149,12 @@ function Risk({view:v,pid,api,run,refresh}:Props){
   return <>
     <div className="pf-grid">
       <section className="pf-panel">
-        <h2>集中度</h2>
-        {v.issuers.slice(0,5).map(g=><Bar key={g.key} name={g.name} value={g.weight}/>)}
+        <h2>已识别发行人集中度</h2>
+        {v.issuers.filter(g=>!g.unlinked&&!g.issue).slice(0,5).map(g=><Bar key={g.key} name={g.name} value={g.weight} code={g.key}/>)}
         <p>已识别发行人前五合计 {pct(v.top5)} · 关联待核 {pct(v.unlinked)}</p>
         <h3>上市地与现金</h3>
-        {v.markets.map(g=><Bar key={g.key} name={market[g.key]??g.key} value={g.weight}/>)}
-        {v.cash.map(g=><Bar key={g.key} name={g.name} value={g.weight}/>)}
+        {v.markets.map(g=><Bar key={g.key} name={market[g.key]??g.key} value={g.weight} code={g.key}/>)}
+        {v.cash.map(g=><Bar key={g.key} name={g.name} value={g.weight} code={g.key}/>)}
       </section>
       <section className="pf-panel">
         <h2>联合压力试算</h2>
@@ -82,9 +169,9 @@ function Risk({view:v,pid,api,run,refresh}:Props){
           <div className="pf-inline">
             <label>股价变化 (%)<input required type="number" min="-100" max="1000" step="0.01" disabled={!issuer} value={price} onChange={e=>{setPrice(e.target.value);setShock(undefined)}}/></label>
             <label>港元兑人民币 (%)<input required type="number" min="-100" max="1000" step="0.01" value={fx} onChange={e=>{setFx(e.target.value);setShock(undefined)}}/></label>
-            <button>试算影响</button>
+            <button className="pf-primary">试算影响</button>
           </div>
-          {shock&&<output className="pf-note">变动 ¥{fmt(shock.change)} · {pct(shock.impact)} 试算后 ¥{fmt(shock.after)}</output>}
+          {shock&&<output className="pf-note pf-row"><span>金额变动 <b>¥{fmt(shock.change)}</b>（{pct(shock.impact)}）</span><span>试算后 <b>¥{fmt(shock.after)}</b></span></output>}
         </form>}
       </section>
     </div>
@@ -111,7 +198,7 @@ function Risk({view:v,pid,api,run,refresh}:Props){
         <label>依据<input required maxLength={200} name="reason"/></label>
         <label>关联研究<select value={report} onChange={e=>setReport(e.target.value)}><option value="">不关联</option>
           {codes.filter(c=>v.research[c]).map(c=><option key={c} value={v.research[c].report_id}>{c} · {v.research[c].date}</option>)}</select></label>
-        <button>保存观察线</button>
+        <button className="pf-primary">保存观察线</button>
       </form>}
     </section>
   </>
@@ -163,19 +250,21 @@ export default function Dashboard(props:Props){
   const main=v.issuers.find(g=>!g.unlinked&&!g.issue)
   const alert=v.limits.filter(l=>l.over)
   const review=v.securities.find(g=>['C','D'].includes(v.research[g.key]?.grade))
-  const statuses=v.accounts.map(a=>a.alias+' '+(a.date??'未确认')).join('、')
   return <>
     <section className="pf-summary">
       <div><span>{v.total===null?'已定价部分':v.mode==='estimate'?'试算总额':'确认资产'} · CNY</span>
-        <strong>¥{fmt(v.total??v.known)}</strong><small>{v.lines.length-v.issues} / {v.lines.length} 行已计价 · 含现金</small></div>
-      <div><span>最大已识别发行人</span><b>{main?.name??'—'}</b><small>{pct(main?.weight)}</small></div>
+        <strong>¥{fmt(v.total??v.known)}</strong>
+        <small>{v.pricing_date} {v.mode==='estimate'?'余额试算':'同日确认'} v{v.version}</small></div>
+      <div><span>证券市值（元）</span><b>{fmt(v.stock_total)}</b><small>{v.securities.length} 只证券</small></div>
+      <div><span>最大已识别发行人</span><b>{pct(main?.weight)}</b><small>{main?.name??'暂无可核对项'}</small></div>
       <div><span>港元计价占比</span><b>{pct(v.hkd)}</b><small>含港元现金</small></div>
-      <div><span>港元中间价</span><b>{v.fx.value?Number(v.fx.value):'—'}</b><small>{v.fx.fixing_date??'缺汇率'} {v.fx.age_days>0?'· 沿用 '+v.fx.age_days+' 天':''}</small></div>
+      <div><span>港元兑人民币</span><b>{v.fx.value?Number(v.fx.value):'—'}</b><small>{v.fx.fixing_date??'缺汇率'} {v.fx.age_days>0?'沿用 '+v.fx.age_days+' 天':''}</small></div>
     </section>
-    <p>账户确认 · {statuses}</p>
     {v.total===null&&<div className="pf-alert"><AlertTriangle size={16}/> {v.missing.join('、')} {v.issues>0&&v.issues+' 行无法计价。'} 完整资产、权重和压力结果留空。</div>}
-    {review&&<button onClick={()=>setTab(3)}>优先复核 · {review.name} {pct(review.weight)} · {grade[v.research[review.key].grade]}</button>}
-    {alert.map(l=><button key={l.id} className="pf-warn" onClick={()=>setTab(1)}>{l.name} 高于观察线 {l.points} 个百分点</button>)}
+    {(review||alert.length>0)&&<div className="pf-signals">
+      {alert.map(l=><button key={l.id} onClick={()=>setTab(1)}><AlertTriangle size={14}/>{l.name} 高于观察线 {l.points} 个百分点</button>)}
+      {review&&<button onClick={()=>setTab(3)}>复核 {review.name} {pct(review.weight)}，{grade[v.research[review.key].grade]}</button>}
+    </div>}
     <nav className="pf-nav" aria-label="组合分析">{['持仓总览','风险与试算','变化与事件','研究复核'].map((name,i)=>
       <button key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}>{name}</button>)}</nav>
     {tab===0?<Holdings v={v}/>:tab===1?<Risk {...props}/>:tab===2?<Changes v={v}/>:<Review v={v}/>}

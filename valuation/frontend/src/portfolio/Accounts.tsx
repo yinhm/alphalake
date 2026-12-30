@@ -70,11 +70,11 @@ export default function Accounts({pid,day,detail,catalog,api,run,discard,changed
   function member(data:object){
     if(discard())run(async()=>{await api('/'+pid+'/members',{day,...data});await refresh('已更新组合成员')})
   }
-  return <div>
+  return <div className="pf-editor">
     <section className="pf-panel">
-      <h2>账户与持仓 · {day}</h2>
-      <p>账户在组合间共享，同一账户只录一次。日期决定加入和退出时间。只填写别名，勿使用真实账号。</p>
-      <form className="pf-inline" onSubmit={e=>{e.preventDefault();member(account?{account_id:account}:{alias})}}>
+      <div><h2>账户与持仓</h2>
+      <p>账户可跨组合复用。请使用别名，勿填写真实账号。加入和移出从 {day} 生效。</p></div>
+      <form className="pf-inline pf-add" onSubmit={e=>{e.preventDefault();member(account?{account_id:account}:{alias})}}>
         {available.length>0&&<label>选择账户<select value={account} onChange={e=>setAccount(e.target.value)}>
           <option value="">新账户</option>{available.map(a=><option key={a.id} value={a.id}>{a.alias}</option>)}</select></label>}
         {!account&&<label>账户别名<input required maxLength={40} placeholder="例如 港股账户" value={alias} onChange={e=>setAlias(e.target.value)}/></label>}
@@ -82,8 +82,9 @@ export default function Accounts({pid,day,detail,catalog,api,run,discard,changed
       </form>
     </section>
     {!!detail.accounts.length&&<form onSubmit={e=>{e.preventDefault();run(async()=>{setRemove(false);setPreview(await api<Preview>('/'+pid+'/snapshots',request))})}}>
-      <p>已带入各账户最近一次确认。只勾选本次提交的账户，其他账户保持原样。股数按股，现金按已结算余额，零余额显式填 0。未核对项目保留缺口。</p>
+      <p>只勾选本次提交的账户。持仓沿用上次确认值，请核对股数和已结算现金。零余额填 0，未知留空。</p>
       <fieldset disabled={!!preview} onChange={changed}>
+      <div className="pf-accounts">
       {detail.accounts.map((a,i)=><section className="pf-panel" key={a.id}>
         <div className="pf-row"><label className="pf-check"><input type="checkbox" checked={selected.includes(a.id)}
           onChange={e=>setSelected(e.target.checked?[...selected,a.id]:selected.filter(x=>x!==a.id))}/><b>{a.alias}</b></label>
@@ -91,7 +92,8 @@ export default function Accounts({pid,day,detail,catalog,api,run,discard,changed
           {a.start_date<day&&!a.end_date&&<button type="button" onClick={()=>{if(window.confirm('从 '+day+' 起将此账户移出该组合？以前的持仓记录保留。'))member({account_id:a.id,leave:true})}}>移出组合</button>}</div>
         {selected.includes(a.id)&&<Editor value={draft[i]} set={b=>{changed();setDraft(draft.map((d,j)=>j===i?b:d))}}/>}
       </section>)}
-      <div className="pf-inline">
+      </div>
+      <div className="pf-inline pf-submit">
         <label>说明（同日更正必填）<input value={reason} maxLength={200} placeholder="例如 修正上次误填的股数" onChange={e=>setReason(e.target.value)}/></label>
         <button className="pf-primary" disabled={!selected.length}>预览变更</button>
       </div>

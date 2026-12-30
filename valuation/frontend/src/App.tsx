@@ -94,16 +94,17 @@ export default function App() {
   const isResearchRoute = pathname === '/research' || pathname.startsWith('/research/');
   const isMacroRoute = pathname === '/macro' || pathname.startsWith('/macro/');
   const isScreenRoute = pathname === '/screen';
+  const isPortfolio = pathname.replace(/\/$/, '') === '/portfolio';
   const isStockRoute = pathname === '/stock' || pathname.startsWith('/stock/');
 
   return (
     <KnowledgeProvider valuation={data}>
-    <div className="flex flex-col lg:flex-row min-h-screen bg-gray-100">
-      <Sidebar />
-      <main className="min-w-0 flex-1 p-3 md:p-6 overflow-auto" data-knowledge-scope>
-        <KnowledgeToolbar />
+    <div className={isPortfolio ? 'pf-shell' : 'flex flex-col lg:flex-row min-h-screen bg-gray-100'}>
+      <Sidebar portfolio={isPortfolio} />
+      <main className={isPortfolio ? 'min-w-0' : 'min-w-0 flex-1 p-3 md:p-6 overflow-auto'} data-knowledge-scope>
+        {!isPortfolio && <KnowledgeToolbar />}
         <ErrorBoundary resetKey={pathname}><Suspense fallback={<p role="status">正在加载页面…</p>}>
-        {pathname.replace(/\/$/, '') === '/portfolio' ? <PortfolioPage /> : isStockRoute ? (
+        {isPortfolio ? <PortfolioPage /> : isStockRoute ? (
           <ErrorBoundary resetKey={pathname}>
             <Routes>
               <Route path="/stock" element={<StockPage />} />
