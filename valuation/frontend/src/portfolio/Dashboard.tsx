@@ -15,7 +15,7 @@ function Bar({name,value,code}:{name:string;value:string|null;code:string}){
 function Holding({p}:{p:Line}){
   const cost=p.cost
   return <div className="pf-breakdown">
-    <div><b>{p.alias} {p.name}</b> {p.symbol??p.currency} {channels[p.channel??'']}
+    <div><b>{p.alias} {p.name}</b> {p.symbol??p.currency} {p.channel&&(channels[p.channel]??p.channel)}
       <p>{p.issuer?fmt(p.quantity,0)+' 股':fmt(p.quantity)}
         {p.issue?'，未计价':<>
           {p.issuer&&' × '+Number(p.close)} {p.currency}
@@ -23,7 +23,7 @@ function Holding({p}:{p:Line}){
         </>}
       </p>
       {p.issue&&<p className="pf-warn">{p.issue}{p.last_close?' · 最近记录 '+Number(p.last_close)+'，未使用':''}</p>}
-      {cost&&<p>{cost.basis==='remaining'?'剩余仓位总成本':'券商摊薄总成本'} {fmt(cost.amount)} {cost.currency} · {cost.fees?'含费':'不含费'} · {cost.source}
+      {cost&&<p>{cost.basis==='remaining'?'剩余仓位':'券商摊薄'} · 每股 {cost.unit_amount??fmt(Number(cost.amount)/Number(p.quantity),6)} {cost.currency} · 合计 {fmt(cost.amount)} {cost.currency} · {cost.fees?'含费':'不含费'} · {cost.source}
         {p.cost_delta!=null&&' · 原币未实现差额 '+fmt(p.cost_delta)}</p>}
     </div>
     <small>{p.issuer&&<>{p.price_source?.toUpperCase()} {p.price_date??'无价格'} {p.price_status==='closed_carried'?'休市沿用':''} {p.price_version?' #'+p.price_version:''}<br/></>}

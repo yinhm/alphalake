@@ -1,9 +1,10 @@
-export type Cost = { amount:string; basis:'remaining'|'diluted'; fees:boolean; source:string; currency:string }
+export type Region = 'mainland'|'hongkong'
+export type Cost = { unit_amount:string; amount?:string; basis:'remaining'|'diluted'; fees:boolean; source:string; currency:string }
 export type Position = {symbol:string; shares:string; channel:string|null; cost:Cost|null}
-export type Account = {id:string; alias:string}
+export type Account = {id:string; alias:string;region:Region|null}
 export type Balance = {id:string; positions_complete:boolean; cash_complete:boolean; positions:Position[]; cash:Record<string,string>}
 export type Member = Account & { start_date:string; end_date:string|null; snapshot:(Omit<Balance,"id"> & {id:number;as_of:string; revision:number; reason:string; confirmed_at:string}) | null }
-export type Catalog = { portfolios:{id:string;name:string}[]; accounts:Account[]; today:string }
+export type Catalog = { portfolios:{id:string;name:string}[]; today:string }
 export type Stamp = {version:number; pricing_date:string; mode:string; total:string|null; created_at:string}
 export type Detail = { accounts:Member[]; history:Stamp[]; ledger:Journal }
 export type Preview = {digest:string; summary:{alias:string;previous:string|null;correcting:boolean;warnings:string[];
@@ -31,7 +32,15 @@ export function fmt(n?:string|number|null, digits=2) {
   return n == null ? '—' : Number(n).toLocaleString('zh-CN',{minimumFractionDigits:digits,maximumFractionDigits:digits})
 }
 export const pct = (n?:string|number|null)=> n == null ? '—' : fmt(n)+'%'
-export const channels:Record<string,string> = {mainland:'境内',southbound:'港股通',hongkong:'香港本地'}
+export const regions={mainland:'内地',hongkong:'香港'}
+export const channels:Record<string,string> = {mainland:'境内',southbound:'港股通',hongkong:'香港本地',sh_connect:'沪股通',sz_connect:'深股通'}
+export function route(region:Region|null,code:string){
+  const s=symbol(code)
+  if(!region) return '待确认开户地区'
+  if(/^HK\.0\d{4}$/.test(s)) return region==='mainland'?'港股通':'香港本地'
+  if(/^(sh6|sz[03])\d{5}$/.test(s)) return region==='mainland'?'境内':s.startsWith('sh')?'沪股通':'深股通'
+  return '随代码匹配'
+}
 export const stamp = (v:Stamp)=>v.pricing_date+' · '+(v.mode==='ledger'?'流水':v.mode==='estimate'?'试算':'同日')+' · v'+v.version+(v.total===null?' · 缺项':'')
 
 export function symbol(text:string) {
@@ -44,7 +53,7 @@ export function symbol(text:string) {
 export type LedgerBalance = {opening:string; cash:Record<string,string>; positions:Position[]; sha256:string;
   reconciliation?:{day:string;revision:number;complete:boolean;differences:{key:string;actual:string;expected:string}[]}}
 export type Activity = {id:number;day:string;kind:string;source:string;external_id:string;account_id:string;target_id?:string;symbol?:string;name?:string;
-  shares?:number;price?:string;currency?:string;amount?:string;fee:string;received?:string;cash_delta?:string;realized?:string|null;
+  channel?:string;target_channel?:string;tax?:string;shares?:number;price?:string;currency?:string;amount?:string;fee:string;received?:string;cash_delta?:string;realized?:string|null;
   voided_at?:string;void_reason?:string;note?:string;snapshot_id?:number}
 export type Journal = {balances:Record<string,LedgerBalance & {
   results:Record<string,{realized:string|null;dividends:string}>}>; entries:Activity[]}

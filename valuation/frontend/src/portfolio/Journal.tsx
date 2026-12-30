@@ -1,20 +1,20 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, BookOpen, Undo2 } from 'lucide-react'
-import { fmt, symbol, type Activity, type Api, type Catalog, type Detail, type LedgerBalance, type Projection, type Run } from './types'
+import { channels, regions, route, fmt, symbol, type Activity, type Api, type Detail, type LedgerBalance, type Projection, type Run } from './types'
 
 const actions:Record<string,string> = {buy:'买入',sell:'卖出',dividend:'现金分红',deposit:'入金',withdraw:'出金',
   transfer:'证券转仓',cash_transfer:'现金划转',fx:'换汇',adjust:'核定股数',opening:'期初'}
 const currency=(e:Activity)=>e.currency??(e.symbol?.startsWith('HK')?'HKD':'CNY')
 const opposite=(c:string)=>c==='HKD'?'CNY':'HKD'
-type Props = {pid:string;day:string;catalog:Catalog;detail:Detail;api:Api;run:Run;discard:()=>boolean;
+type Props = {pid:string;day:string;detail:Detail;api:Api;run:Run;discard:()=>boolean;
   changed:(value:boolean)=>void;refresh:(msg:string,id?:string)=>Promise<void>;price:()=>Promise<void>;selected?:string}
 
 function Balances({data}:{data:LedgerBalance|null}){
   if (!data) return <span>未启用</span>
   return <div>
     <b>{Object.entries(data.cash).map(([k,v])=>k+' '+fmt(v)).join(' · ')}</b>
-    {data.positions.map(x=><small key={x.symbol}>{x.symbol} · {fmt(x.shares,0)} 股 · {!x.cost?'成本待核':
-      (x.cost.basis==='remaining'?'成本 ':'摊薄成本 ')+fmt(x.cost.amount)+' '+x.cost.currency}</small>)}
+    {data.positions.map(x=><small key={x.symbol}>{x.symbol} · {x.channel?(channels[x.channel]??x.channel):'渠道待核'} · {fmt(x.shares,0)} 股 · {!x.cost?'成本待核':
+      (x.cost.basis==='remaining'?'每股 ':'摊薄每股 ')+x.cost.unit_amount+' '+x.cost.currency+' · 合计 '+fmt(x.cost.amount)}</small>)}
   </div>
 }
 
@@ -27,10 +27,11 @@ function Reconcile({book}:{book:LedgerBalance}){
   </div>
 }
 
-export default function Journal({pid,day,catalog,detail,api,run,changed,discard,refresh,price,selected}:Props){
+export default function Journal({pid,day,detail,api,run,changed,discard,refresh,price,selected}:Props){
   const {accounts,ledger:{balances,entries}}=detail
   const [account,setAccount]=useState(accounts.find(a=>a.id===selected)?.id??accounts.find(a=>!balances[a.id])?.id??accounts[0]?.id)
   const [kind,setKind]=useState('buy')
+  const [code,setCode]=useState('')
   const [ccy,setCcy]=useState('CNY')
   const [query,setQuery]=useState('')
   const [cancel,setCancel]=useState<Activity>()
@@ -38,11 +39,12 @@ export default function Journal({pid,day,catalog,detail,api,run,changed,discard,
   const member=accounts.find(a=>a.id===account)
   if (!member) return <section className="pf-panel">先在“账户与持仓”添加账户。可从零余额开始，也可使用已确认的期初持仓。</section>
   const book=balances[account], snap=member.snapshot
-  const name=(id:string)=>catalog.accounts.find(a=>a.id===id)?.alias??'原账户'
+  const name=(id:string)=>accounts.find(a=>a.id===id)?.alias??'原账户'
   const targets=accounts.filter(a=>a.id!==account&&balances[a.id])
   const trade=['buy','sell'].includes(kind)
   const stock=trade||['transfer','dividend','adjust'].includes(kind)
-  const cash=!stock||kind==='dividend'
+  const dividend=kind==='dividend'
+  const cash=!stock||dividend
   const transfer=['transfer','cash_transfer'].includes(kind)
   const ready=accounts.every(a=>balances[a.id])
   const validOpening=!snap||!!(snap.positions_complete&&snap.cash_complete)
@@ -74,9 +76,9 @@ export default function Journal({pid,day,catalog,detail,api,run,changed,discard,
         <div className="pf-inline">
           <label>记账账户<select aria-label="记账账户" value={account} onChange={e=>{
             e.stopPropagation()
-            if(discard()){setAccount(e.target.value);setPending(undefined);changed(false)}
-          }}>{accounts.map(a=><option key={a.id} value={a.id}>{a.alias}{balances[a.id]?'':' · 未启用'}</option>)}</select></label>
-          {book&&<label>业务类型<select aria-label="业务类型" value={kind} onChange={e=>setKind(e.target.value)}>
+            if(discard()){setAccount(e.target.value);setCode('');setPending(undefined);changed(false)}
+          }}>{accounts.map(a=><option key={a.id} value={a.id}>{a.alias} · {a.region?regions[a.region]:'地区待确认'}{balances[a.id]?'':' · 未启用'}</option>)}</select></label>
+          {book&&<label>业务类型<select aria-label="业务类型" value={kind} onChange={e=>{setKind(e.target.value);setCode('')}}>
             {Object.entries(actions).filter(([k])=>k!=='opening').map(([k,v])=><option key={k} value={k}>{v}</option>)}
           </select></label>}
         </div>
@@ -85,19 +87,22 @@ export default function Journal({pid,day,catalog,detail,api,run,changed,discard,
           '从 '+day+' 零余额开始，当天即可入金。已有持仓请先在“账户与持仓”确认期初快照。'}</div>:<>
         <div className="pf-inline" key={kind}>
           <label>发生日期<input type="date" name="day" defaultValue={day} min={book.opening} max={day} required/></label>
-          {stock&&<label>证券代码<input name="symbol" required autoComplete="off" placeholder="600941 / 00700" list="pf-symbols"/></label>}
+          {stock&&<label>证券代码<input name="symbol" required value={code} onChange={e=>setCode(e.target.value)} autoComplete="off" placeholder="600941 / 00700" list="pf-symbols"/></label>}
           {stock&&kind!=='dividend'&&<label>{kind==='adjust'?'核定后总股数':'股数'}<input inputMode="numeric" name="shares" required pattern="[1-9][0-9]{0,11}"/></label>}
           {trade&&<label>成交单价（原币）<input name="price" required inputMode="decimal" placeholder="每股" /></label>}
           {cash&&<label>{kind==='fx'?'付出币种':'币种'}<select name="currency" value={ccy} onChange={e=>setCcy(e.target.value)}><option>CNY</option><option>HKD</option></select></label>}
           {cash&&<label>{kind==='fx'?'付出本金':kind==='dividend'?'税前总金额':'金额'}<input name="amount" required inputMode="decimal"/></label>}
           {kind==='fx'&&<label>实际收到 {opposite(ccy)}<input name="received" required inputMode="decimal"/></label>}
-          {(trade||kind==='fx'||kind==='dividend')&&<label>{kind==='dividend'?'扣税及费用':kind==='fx'?'费用 '+ccy:'税费（原币）'}<input name="fee" required defaultValue="0" inputMode="decimal"/></label>}
+          {dividend&&<label>实扣税额<input name="tax" required inputMode="decimal" placeholder="未扣税填 0"/></label>}
+          {(trade||kind==='fx'||dividend)&&<label>{dividend?'其他费用':kind==='fx'?'费用 '+ccy:'税费（原币）'}<input name="fee" required defaultValue="0" inputMode="decimal"/></label>}
           {transfer&&<label>转入账户<select name="target_id" defaultValue="" required><option value="" disabled>请选择</option>
             {targets.map(a=><option key={a.id} value={a.id}>{a.alias}</option>)}</select></label>}
           <label>{kind==='adjust'?'核对依据':'备注'}<input name="note" required={kind==='adjust'} maxLength={200}/></label>
         </div>
         <datalist id="pf-symbols">{book.positions.map(x=><option key={x.symbol} value={x.symbol}/>)}</datalist>
         {transfer&&!targets.length&&<p className="pf-alert">请先在本组合启用另一个账户。</p>}
+        {stock&&<div className="pf-note">持有渠道 · <b>{route(member.region,code)}</b>
+          {dividend&&' · 请按该渠道的实收记录填写税费，开户地区不能单独确定税率。'}</div>}
         <p>{kind==='adjust'?'仅用于拆并股、送转或核实股数，保持总成本不变。':trade?'沪深以人民币、港股以港元记账。按实际成交股数填写。':kind==='dividend'?'按实收日登记，公告分派不会自动入账。':'同日按录入顺序记账。'}</p>
         </>}
         </>}
@@ -107,7 +112,7 @@ export default function Journal({pid,day,catalog,detail,api,run,changed,discard,
         </div>
       </form>
       {pending&&<div className="pf-projection" aria-live="polite">
-        {pending.result.entries.map(e=><p key={e.id}><b>{e.day} · {actions[e.kind]} {e.name}</b> {e.cash_delta&&currency(e)+' '+fmt(e.cash_delta)}
+        {pending.result.entries.map(e=><p key={e.id}><b>{e.day} · {actions[e.kind]} {e.name}</b> {e.channel&&channels[e.channel]} {e.target_channel&&' → '+channels[e.target_channel]} {e.tax&&' · 税前 '+e.amount+' · 实扣税 '+e.tax+' · 费用 '+e.fee+' · 净额 '}{e.cash_delta&&currency(e)+' '+fmt(e.cash_delta)}
           {e.received&&' → '+opposite(currency(e))+' '+fmt(e.received)}
           {e.kind==='sell'&&' · 已实现盈亏 '+fmt(e.realized)}</p>)}
         <small>全部已录流水重算后的余额，含后续已登记交易</small>
@@ -128,7 +133,7 @@ export default function Journal({pid,day,catalog,detail,api,run,changed,discard,
           <div key={unit}><small>{unit} · 期初以来</small>已实现 {result.realized==null?'待核':fmt(result.realized)} · 净分红 {fmt(result.dividends)}</div>)}</div>
         <Reconcile book={book}/>
         <small>按剩余成本移动加权，未实现盈亏见计价后的证券明细。独立对账请在“账户与持仓”确认实际余额。</small>
-      </>:<p>请核对期初。账簿与其他组合共享同一账户，后续对账快照不会覆盖流水。</p>}
+      </>:<p>请核对期初。本账户属于当前组合，后续对账快照不会覆盖流水。</p>}
       {!ready&&<p>还有 {accounts.filter(a=>!balances[a.id]).length} 个账户待启用。</p>}
     </section>
     </div>
@@ -138,8 +143,8 @@ export default function Journal({pid,day,catalog,detail,api,run,changed,discard,
         <thead><tr>{['日期','账户','类别','证券 / 对方','股数','单价','税费','现金变动','已实现盈亏','来源 / 备注','操作'].map(x=><th key={x}>{x}</th>)}</tr></thead>
         <tbody>{filtered.map(e=><tr key={e.id} className={e.voided_at?'pf-void':''}>
           <td>{e.day}</td><td>{name(e.account_id)}</td><td>{actions[e.kind]}</td>
-          <td>{e.name||e.symbol}{e.target_id&&' → '+name(e.target_id)}{e.snapshot_id&&'快照 #'+e.snapshot_id}<small>{e.name&&e.symbol}</small></td>
-          <td>{fmt(e.shares,0)}</td><td>{e.price??'—'}</td><td>{Number(e.fee)?fmt(e.fee):'—'}</td>
+          <td>{e.name||e.symbol}{e.target_id&&' → '+name(e.target_id)}{e.snapshot_id&&'快照 #'+e.snapshot_id}<small>{e.name&&e.symbol} {e.channel&&channels[e.channel]}{e.target_channel&&' → '+channels[e.target_channel]}</small></td>
+          <td>{fmt(e.shares,0)}</td><td>{e.price??'—'}</td><td>{e.tax!=null?<>{'税 '+fmt(e.tax)}<small>费 {fmt(e.fee)}</small></>:Number(e.fee)?fmt(e.fee):'—'}</td>
           <td>{e.voided_at?(e.amount??'—'):e.cash_delta?currency(e)+' '+fmt(e.cash_delta):'—'}
             {e.received&&<small>+ {opposite(currency(e))} {fmt(e.received)}</small>}</td>
           <td>{fmt(e.realized)}</td>

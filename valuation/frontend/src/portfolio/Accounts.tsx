@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { channels, symbol, type Api, type Balance, type Catalog, type Detail, type Member, type Position, type Preview, type Run } from './types'
+import { channels, regions, route, symbol, type Api, type Balance, type Region, type Detail, type Member, type Position, type Preview, type Run } from './types'
 
 function blank(a:Member):Balance{
   const s=a.snapshot
@@ -8,10 +8,10 @@ function blank(a:Member):Balance{
     cash:s?.cash??{},positions_complete:!!s?.positions_complete,cash_complete:!!s?.cash_complete}
 }
 function change(value:unknown){
-  return Array.isArray(value)?value[0]+' 股'+(value[2]?' · '+channels[value[2]]:'')+(value[1]?' · 成本 '+value[1].amount+' '+value[1].currency:''): String(value??'无')
+  return Array.isArray(value)?value[0]+' 股'+(value[2]?' · '+(channels[value[2]]??value[2]):'')+(value[1]?' · 每股 '+value[1].unit_amount+' '+value[1].currency+' · 合计 '+value[1].amount:''): String(value??'无')
 }
 
-function Editor({value,set}:{value:Balance;set:(b:Balance)=>void}){
+function Editor({value,region,set}:{value:Balance;region:Region|null;set:(b:Balance)=>void}){
   const {positions}=value
   function update(i:number,patch:Partial<Position>) {
     set({...value,positions:positions.map((p,k)=>i===k?{...p,...patch}:p)})
@@ -22,16 +22,15 @@ function Editor({value,set}:{value:Balance;set:(b:Balance)=>void}){
         <label>证券代码<input required aria-label={'证券代码 '+(i+1)} placeholder="600941 / 00941" value={p.symbol}
           onBlur={()=>update(i,{symbol:symbol(p.symbol)})} onChange={e=>update(i,{symbol:e.target.value})}/></label>
         <label>总股数<input required aria-label={'总股数 '+(i+1)} inputMode="numeric" pattern="[1-9][0-9]{0,11}" value={p.shares} onChange={e=>update(i,{shares:e.target.value})}/></label>
-        <label>持有渠道<select value={p.channel??''} onChange={e=>update(i,{channel:e.target.value||null})}><option value="">未填写</option>
-          {Object.entries(channels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-        <button type="button" onClick={()=>update(i,{cost:p.cost?null:{currency:symbol(p.symbol).startsWith('HK')?'HKD':'CNY',amount:'',source:'',basis:'remaining',fees:true}})}>{p.cost?'移除成本':'记录成本'}</button>
+        <div className="pf-route"><small>持有渠道</small><b>{route(region,p.symbol)}</b></div>
+        <button type="button" onClick={()=>update(i,{cost:p.cost?null:{currency:symbol(p.symbol).startsWith('HK')?'HKD':'CNY',unit_amount:'',source:'手工录入',basis:'remaining',fees:true}})}>{p.cost?'移除成本':'记录成本'}</button>
         <button type="button" aria-label={'移除持仓 '+(i+1)} onClick={()=>set({...value,positions:positions.filter((_,k)=>k!==i)})}><Trash2 size={16}/></button>
       </div>
       {p.cost&&<div className="pf-inline">
-        <label>总成本<input required inputMode="decimal" value={p.cost.amount} onChange={e=>update(i,{cost:{...p.cost!,amount:e.target.value}})}/></label>
+        <label>单位成本（每股）<input required inputMode="decimal" placeholder="如 78.125" value={p.cost.unit_amount} onChange={e=>update(i,{cost:{...p.cost!,unit_amount:e.target.value}})}/></label>
         <label>币种<select value={p.cost.currency} onChange={e=>update(i,{cost:{...p.cost!,currency:e.target.value}})}><option>CNY</option><option>HKD</option></select></label>
         <label>口径<select value={p.cost.basis} onChange={e=>update(i,{cost:{...p.cost!,basis:e.target.value==='remaining'?'remaining':'diluted'}})}>
-          <option value="remaining">剩余仓位总成本</option><option value="diluted">券商摊薄总成本</option></select></label>
+          <option value="remaining">剩余仓位</option><option value="diluted">券商摊薄</option></select></label>
         <label>成本来源<input required maxLength={40} value={p.cost.source} onChange={e=>update(i,{cost:{...p.cost!,source:e.target.value}})}/></label>
         <label className="pf-check"><input type="checkbox" checked={p.cost.fees} onChange={e=>update(i,{cost:{...p.cost!,fees:e.target.checked}})}/>包含费用</label>
       </div>}
@@ -48,31 +47,41 @@ function Editor({value,set}:{value:Balance;set:(b:Balance)=>void}){
   </>
 }
 
-type Props={pid:string;day:string;detail:Detail;catalog:Catalog;api:Api;run:Run;discard:()=>boolean;changed:()=>void;refresh:(message:string)=>Promise<void>}
-export default function Accounts({pid,day,detail,catalog,api,run,discard,changed,refresh}:Props){
+type Props={pid:string;day:string;detail:Detail;api:Api;run:Run;discard:()=>boolean;changed:()=>void;refresh:(message:string)=>Promise<void>}
+export default function Accounts({pid,day,detail,api,run,discard,changed,refresh}:Props){
   const [selected,setSelected]=useState<string[]>(detail.accounts.map(a=>a.id))
   const [draft,setDraft]=useState(detail.accounts.map(blank))
   const [reason,setReason]=useState('')
   const [preview,setPreview]=useState<Preview>()
   const [remove,setRemove]=useState(false)
-  const [account,setAccount]=useState('')
-  const [alias,setAlias]=useState('')
-  const available=catalog.accounts.filter(a=>!detail.accounts.some(m=>m.id===a.id))
-  const accounts=draft.filter(b=>selected.includes(b.id)).map(a=>({...a,positions:a.positions.map(p=>({...p,symbol:symbol(p.symbol)}))}))
+  const [editing,setEditing]=useState<Member>()
+  const [region,setRegion]=useState<Region|''>('')
+  const accounts=draft.filter(b=>selected.includes(b.id)).map(a=>({...a,positions:a.positions.map(p=>({
+    symbol:symbol(p.symbol),shares:p.shares,cost:p.cost&&{unit_amount:p.cost.unit_amount,currency:p.cost.currency,
+      fees:p.cost.fees,basis:p.cost.basis,source:p.cost.source}
+  }))}))
   const request={day,accounts,reason}
   const removal=preview?.summary.some(s=>s.changes.some(c=>c.after===null))
-  function member(data:object){
-    if(discard())run(async()=>{await api('/'+pid+'/members',{day,...data});await refresh('已更新组合成员')})
+  function saveAccount(path:string,data:object,msg:string){
+    if(discard())run(async()=>{await api('/'+pid+'/accounts'+path,data);await refresh(msg)})
   }
   return <div className="pf-editor">
     <section className="pf-panel">
-      <div><h2>账户与持仓</h2>
-      <p>账户可跨组合复用。请使用别名，勿填写真实账号。加入和移出从 {day} 生效。</p></div>
-      <form className="pf-inline pf-add" onSubmit={e=>{e.preventDefault();member(account?{account_id:account}:{alias})}}>
-        {available.length>0&&<label>选择账户<select value={account} onChange={e=>setAccount(e.target.value)}>
-          <option value="">新账户</option>{available.map(a=><option key={a.id} value={a.id}>{a.alias}</option>)}</select></label>}
-        {!account&&<label>账户别名<input required maxLength={40} placeholder="例如 港股账户" value={alias} onChange={e=>setAlias(e.target.value)}/></label>}
-        <button><Plus size={14}/>加入组合</button>
+      <div><h2>{editing?'修改账户':'账户与持仓'}</h2>
+      <p>{editing?'修改名称和开户地区。已保存的历史计价和流水保留原记录。':'账户仅属于当前组合。请使用别名，勿填写真实账号。'}</p></div>
+      <form key={editing?.id??'new'} className="pf-inline pf-add" onSubmit={e=>{
+        e.preventDefault()
+        const alias=String(new FormData(e.currentTarget).get('alias')).trim()
+        if(editing)saveAccount('/'+editing.id,{alias,region,previous_alias:editing.alias,previous_region:editing.region},'账户信息已更新')
+        else saveAccount('',{day,alias,region},'账户已创建')
+      }}>
+        <label>账户名称<input name="alias" required maxLength={40} pattern=".*\S.*" placeholder="例如 长期账户" defaultValue={editing?.alias}/></label>
+        <label>开户地区<select aria-label="开户地区" value={region} required onChange={e=>setRegion(e.target.value as Region)}>
+          <option value="" disabled>请选择</option>
+          {Object.entries(regions).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+        </select></label>
+        <button className="pf-primary" disabled={!!preview}>{!editing&&<Plus size={14}/>}{editing?'保存账户':'新增账户'}</button>
+        {editing&&<button type="button" onClick={()=>{setEditing(undefined);setRegion('')}}>取消</button>}
       </form>
     </section>
     {!!detail.accounts.length&&<form onSubmit={e=>{e.preventDefault();run(async()=>{setRemove(false);setPreview(await api<Preview>('/'+pid+'/snapshots',request))})}}>
@@ -82,9 +91,13 @@ export default function Accounts({pid,day,detail,catalog,api,run,discard,changed
       {detail.accounts.map((a,i)=><section className="pf-panel" key={a.id}>
         <div className="pf-row"><label className="pf-check"><input type="checkbox" checked={selected.includes(a.id)}
           onChange={e=>setSelected(e.target.checked?[...selected,a.id]:selected.filter(x=>x!==a.id))}/><b>{a.alias}</b></label>
-          <small>{a.start_date} 加入 · {a.snapshot?a.snapshot.as_of+' 已确认 v'+a.snapshot.revision:'还未确认'}</small>
-          {a.start_date<day&&!a.end_date&&<button type="button" onClick={()=>{if(window.confirm('从 '+day+' 起将此账户移出该组合？以前的持仓记录保留。'))member({account_id:a.id,leave:true})}}>移出组合</button>}</div>
-        {selected.includes(a.id)&&<Editor value={draft[i]} set={b=>{changed();setDraft(draft.map((d,j)=>j===i?b:d))}}/>}
+          <small>{a.region?regions[a.region]+'账户':'开户地区待确认'} · {a.start_date} 起 · {a.snapshot?a.snapshot.as_of+' 已确认 v'+a.snapshot.revision:'还未确认'}</small>
+          <button type="button" onClick={()=>{setEditing(a);setRegion(a.region??'');window.scrollTo(0,0)}}>修改账户</button>
+          {a.start_date<day&&!a.end_date&&<button type="button" className="pf-quiet" onClick={()=>{
+            if(window.confirm('从 '+day+' 起停用该账户？此账户将不再计入组合，历史持仓和流水保留。'))saveAccount('/'+a.id+'/close',{day},'账户已停用')
+          }}>停用账户</button>}</div>
+        {!a.region&&<p className="pf-alert">请先修改账户并选择开户地区，系统将按证券市场匹配持有渠道。</p>}
+        {selected.includes(a.id)&&<Editor value={draft[i]} region={a.region} set={b=>{changed();setDraft(draft.map((d,j)=>j===i?b:d))}}/>}
       </section>)}
       </div>
       <div className="pf-inline pf-submit">

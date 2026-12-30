@@ -227,20 +227,20 @@ export default function PortfolioPage() {
           </select>
         </label>}
       </div>}
-      {detail&&page==='journal'&&<Journal key={editKey} selected={selectedBook} {...{pid,catalog,day,detail,api,run,discard}}
+      {detail&&page==='journal'&&<Journal key={editKey} selected={selectedBook} {...{pid,day,detail,api,run,discard}}
         changed={v=>{dirty.current=v}} refresh={async (msg,id)=>{
           dirty.current=false
           await open(pid,day,false,undefined,'journal')
           setSelectedBook(id);setMessage(msg)
         }} price={()=>reprice('ledger')}/>}
       {detail&&page==='performance'&&<Performance key={editKey} {...{pid,day,detail,api,run}}/>}
-      {detail&&editing&&<Accounts key={editKey} {...{pid,catalog,day,detail,api,run,discard}} changed={()=>{dirty.current=true}} refresh={async(msg)=>{
+      {detail&&editing&&<Accounts key={editKey} {...{pid,day,detail,api,run,discard}} changed={()=>{dirty.current=true}} refresh={async(msg)=>{
         await open(pid,day,true);setMessage(msg)
       }}/>}
       {detail&&!editing&&page==='overview'&&<>
         {view?<>
         {((mode==='ledger'&&view.mode!=='ledger') || view.pricing_date!==day || view.accounts.length!==detail.accounts.length || detail.accounts.some(a=>!view.accounts.some(source=>
-          source.id===a.id&&(view.mode==='ledger'?source.sha256===detail.ledger.balances[a.id]?.sha256:
+          source.id===a.id&&source.alias===a.alias&&source.region===a.region&&(view.mode==='ledger'?source.sha256===detail.ledger.balances[a.id]?.sha256:
             source.date===(a.snapshot?.as_of??null)&&source.revision===(a.snapshot?.revision??null)))))&&
           <p className="pf-alert">当前展示已保存的历史结果。日期、账户或持仓已有差异，点击“计价并保存”按业务日期更新。</p>}
         <Dashboard key={pid+view.version} {...{view,api,pid,run}} refresh={()=>reprice(view.mode,view.pricing_date)}/>

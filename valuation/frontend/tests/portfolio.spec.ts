@@ -2,8 +2,8 @@ import { test, expect } from '@playwright/test';
 
 test('首次解锁后刷新恢复组合，锁定撤销会话，缺价版本不泄露历史金额', async ({page}) => {
   const secret = 'browser-test-only';
-  const catalog = {accounts: [{id:'a',alias:'账户一'}], portfolios:[{id:'p',name:'私有样本'}],today:'2026-12-29'};
-  const account = {id:'a',alias:'账户一',date:'2026-12-28',revision:1};
+  const catalog = {portfolios:[{id:'p',name:'私有样本'}],today:'2026-12-29'};
+  const account = {id:'a',alias:'账户一',region:'hongkong',date:'2026-12-28',revision:1};
   const history = [1,2].map(version => ({version,pricing_date:'2026-12-'+(27+version),
     mode:version===1?'confirmed':'estimate',total:version===1?'31005.85':null}));
   const requests:string[]=[];
@@ -98,7 +98,7 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，缺价版本不�
 });
 
 test('无计价版本也能预览和确认流水，收益按指定日期单独请求', async ({page})=>{
-  const account={id:'a',alias:'现金账',start_date:'2026-12-01',snapshot:null}
+  const account={id:'a',alias:'现金账',region:'mainland',start_date:'2026-12-01',snapshot:null}
   const balances={a:{opening:account.start_date,cash:{CNY:'100.00'},positions:[],results:{}}}
   const entries:Record<string,unknown>[]=[]
   const day='2026-12-28'
@@ -108,7 +108,7 @@ test('无计价版本也能预览和确认流水，收益按指定日期单独�
   await page.route('**/api/portfolios**',async route=>{
     const req=route.request()
     const path=new URL(req.url()).pathname.slice('/api/portfolios'.length)
-    if(!path) return route.fulfill({json:{accounts:[account],portfolios:[{id:'main',name:'组合'}],today:day}})
+    if(!path) return route.fulfill({json:{portfolios:[{id:'main',name:'组合'}],today:day}})
     if(path==='/main')return route.fulfill({json:{accounts:[account],history:[],ledger:{balances,entries}}})
     if(path==='/main/entries'){
       const data=req.postDataJSON()
@@ -147,4 +147,49 @@ test('无计价版本也能预览和确认流水，收益按指定日期单独�
   await expect(page.getByText('净值 1.0000')).toBeVisible()
   await page.setViewportSize({width:320,height:750})
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})
+
+test('旧账户确认地区并改名，按每股成本提交，渠道由服务端认定',async({page})=>{
+  const day='2026-12-28'
+  const account={id:'a',alias:'原名称',region:null as string|null,start_date:day,snapshot:null}
+  await page.route('**/api/admin/whoami',r=>r.fulfill({json:{admin:false}}))
+  await page.route('**/api/knowledge/index',r=>r.fulfill({json:{status:'ready',release_id:'test',schema_version:1,terms:[]}}))
+  await page.route('**/api/portfolios**',r=>{
+    const req=r.request()
+    const path=new URL(req.url()).pathname.slice('/api/portfolios'.length)
+    if(!path)return r.fulfill({json:{today:day,portfolios:[{id:'p',name:'组合'}]}})
+    if(path==='/p')return r.fulfill({json:{accounts:[account],history:[],ledger:{balances:{},entries:[]}}})
+    if(path==='/p/accounts/a'){
+      const edit=req.postDataJSON()
+      expect(edit).toEqual({alias:'长期',region:'mainland',previous_alias:'原名称',previous_region:null})
+      account.alias=edit.alias
+      account.region=edit.region
+      return r.fulfill({json:{id:'a'}})
+    }
+    if(path==='/p/snapshots'){
+      const [balance]=req.postDataJSON().accounts
+      const cost={unit_amount:'78.125',currency:'HKD',basis:'remaining',fees:true,source:'手工录入'}
+      expect(balance.positions).toEqual([{symbol:'HK.00941',shares:'3',cost}])
+      return r.fulfill({json:{names:{},summary:[{alias:account.alias,warnings:[],changes:[
+        {key:'HK.00941',before:null,after:['3',{...cost,amount:'234.38'},'southbound',1]}]}]}})
+    }
+    throw Error('unexpected private path '+path)
+  })
+  await page.goto('/portfolio')
+  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click()
+  await click('修改账户')
+  await page.getByLabel('账户名称').fill('长期')
+  await page.getByLabel('开户地区').selectOption('mainland')
+  await click('保存账户')
+  await expect(page.locator('.pf-accounts')).toContainText('长期')
+  await click('添加持仓')
+  await page.getByLabel('证券代码 1').fill('00941')
+  await page.getByLabel('总股数 1').fill('3')
+  await expect(page.locator('.pf-route')).toContainText('港股通')
+  await click('记录成本')
+  await page.getByLabel('单位成本（每股）').fill('78.125')
+  await click('预览变更')
+  await expect(page.locator('.pf-preview')).toContainText('每股 78.125 HKD · 合计 234.38')
+  await page.setViewportSize({width:360,height:760})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
 })
