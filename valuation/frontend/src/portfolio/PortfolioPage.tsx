@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ChevronRight, LockKeyhole, LogOut, Plus, RefreshCw, Wallet } from 'lucide-react'
-import type { Api, Catalog, Detail, View } from './types'
+import type { Catalog, Detail, View } from './types'
 import { stamp } from './types'
 import Accounts from './Accounts'
 import Dashboard from './Dashboard'
 import './portfolio.css'
 
 const root = '/api/portfolios'
-const local = ['127.0.0.1','localhost','[::1]'].includes(location.hostname)
+const canUnlock = location.protocol==='https:' || ['127.0.0.1','localhost','[::1]'].includes(location.hostname)
 const example = [['中国移动 · A + H',47.34],['腾讯控股',23.57],['安克创新',19.59],['两币现金',9.51]] as const
 
 function Welcome({unlock}:{unlock:(key:string)=>void}) {
@@ -16,11 +16,15 @@ function Welcome({unlock}:{unlock:(key:string)=>void}) {
       <LockKeyhole size={27} />
       <h2>打开我的组合</h2>
       <p>统一查看沪深、香港账户与现金。按发行人合并两地持股，核对报价、风险和研究进展。</p>
-      {local ? <form onSubmit={e=>{e.preventDefault(); unlock(String(new FormData(e.currentTarget).get('key')).trim())}}>
-        <label>本机访问密钥<input name="key" type="password" autoComplete="off" placeholder="粘贴组合专用密钥" required /></label>
+      {canUnlock ? <form onSubmit={e=>{
+        e.preventDefault()
+        unlock(String(new FormData(e.currentTarget).get('key')).trim())
+        e.currentTarget.reset()
+      }}>
+        <label>组合访问密钥<input name="key" type="password" autoComplete="off" placeholder="粘贴组合专用密钥" required /></label>
         <button className="pf-primary">解锁组合 <ChevronRight size={16}/></button>
-        <small>从服务所在项目的 <code>config/portfolio.token</code> 读取。密钥仅保存在当前页面内存中。</small>
-      </form> : <p className="pf-note">仅可在本机打开。请直接访问服务端的 localhost，或使用 SSH 本地端口转发，再通过 localhost 访问。</p>}
+        <small>首次使用请读取 <code>config/portfolio.token</code>。本浏览器记住登录 30 天，使用共享设备后请点击“锁定”。</small>
+      </form> : <p className="pf-note">远程访问请使用 HTTPS 地址。当前连接无法提交密钥。</p>}
       <small>使用账户别名、总持有股数和已结算现金。请勿输入真实账号或券商密码。</small>
     </section>
     <section className="pf-example">
@@ -35,7 +39,9 @@ function Welcome({unlock}:{unlock:(key:string)=>void}) {
 }
 
 export default function PortfolioPage() {
-  const key = useRef('')
+  const generation = useRef(0)
+  const channel = useRef<BroadcastChannel|null>(null)
+  const [checking,setChecking]=useState(canUnlock)
   const dirty = useRef(false)
   const discard=()=>!dirty.current||window.confirm('持仓有未确认的更改。放弃这些更改并继续？')
   const [catalog,setCatalog]=useState<Catalog>()
@@ -52,12 +58,28 @@ export default function PortfolioPage() {
   const [editKey,setEditKey]=useState(0)
   function lock() {
     dirty.current=false
-    key.current=''
+    generation.current++
     setCatalog(undefined);setDetail(undefined);setView(undefined);setPid('');setDay('')
     setEditing(false);setCreating(false);setMode('confirmed');setMessage('');setError('')
   }
+  const restore = useEffectEvent(async()=>{
+    if(!canUnlock) return
+    const current=generation.current
+    try {await open('','')}
+    catch(e) {
+      if(current===generation.current) setError(e instanceof Error?e.message:'无法恢复登录')
+    } finally {
+      if(current===generation.current) setChecking(false)
+    }
+  })
   useEffect(()=>{
-    const hide=()=>lock()
+    const invalidate=()=>{generation.current++}
+    const events = 'BroadcastChannel' in window ? new BroadcastChannel('portfolio') : null
+    channel.current=events
+    if(events) events.onmessage=()=>{lock();setChecking(false)}
+    const hide=()=>{lock();setChecking(canUnlock)}
+    const show=(e:PageTransitionEvent)=>{if(e.persisted) void restore()}
+    void restore()
     const leave=(e:BeforeUnloadEvent)=>{if(dirty.current){e.preventDefault();e.returnValue=true}}
     const navigate=(e:MouseEvent)=>{
       if(e.target instanceof Element && e.target.closest('a[href]') && !discard()) {
@@ -67,24 +89,37 @@ export default function PortfolioPage() {
     window.addEventListener('beforeunload',leave)
     document.addEventListener('click',navigate,true)
     window.addEventListener('pagehide',hide)
+    window.addEventListener('pageshow',show)
     return ()=>{
-      key.current=''
+      invalidate()
+      events?.close()
       window.removeEventListener('pagehide',hide)
+      window.removeEventListener('pageshow',show)
       window.removeEventListener('beforeunload',leave)
       document.removeEventListener('click',navigate,true)
     }
   },[])
-  const api:Api = async (path,body)=>{
-    const token=key.current
-    const r=await fetch(root+path,{method:body===undefined?'GET':'POST',cache:'no-store',credentials:'omit',
-      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)})
-    if(!token || key.current!==token) throw Error('已锁定')
+  async function api<T>(path:string,body?:unknown,secret?:string):Promise<T>{
+    const current=generation.current
+    const headers=new Headers({'Content-Type':'application/json'})
+    if(secret) headers.set('Authorization','Bearer '+secret)
+    const r=await fetch(root+path,{method:body===undefined?'GET':'POST',cache:'no-store',credentials:'same-origin',
+      redirect:'error',headers,body:JSON.stringify(body)})
     const value=await r.json()
+    if(current!==generation.current) throw Error('已锁定')
     if(!r.ok) {
-      if(r.status===401||r.status===403) lock()
+      if(r.status===401||r.status===403) {
+        lock();setChecking(false)
+        if(r.status===403 && checking) setError(value.detail)
+      }
       throw Error(typeof value.detail==='string'?value.detail:'请核对代码、股数、金额及所有必填项')
     }
     return value
+  }
+  async function logout(){
+    lock()
+    try{await api('/logout',{});channel.current?.postMessage('locked')}
+    catch{throw Error('已隐藏组合，未确认会话已撤销。请清除此站点的 Cookie 后离开。')}
   }
   async function run(task:()=>Promise<void>){
     if(busy) return
@@ -111,12 +146,12 @@ export default function PortfolioPage() {
   return <div className="pf" data-knowledge-ignore>
     <div className="pf-row pf-heading">
       <div><h1><Wallet size={23}/> 投资组合</h1><small>沪深与香港 · 收盘持仓 · 人民币计价</small></div>
-      {catalog&&<button disabled={busy} onClick={()=>{if(discard())lock()}}><LogOut size={15}/> 锁定</button>}
+      {catalog&&<button disabled={busy} onClick={()=>{if(discard())run(logout)}}><LogOut size={15}/> 锁定</button>}
     </div>
     {error&&<div role="alert" className="pf-alert">{error}</div>}
-    {(busy||message)&&<p role="status">{busy?'正在核对，请稍候…':message}</p>}
+    {(checking||busy||message)&&<p role="status">{checking||busy?'正在核对，请稍候…':message}</p>}
     <fieldset disabled={busy}>
-    {!catalog?<Welcome unlock={secret=>run(async()=>{key.current=secret;await open()})}/>:<>
+    {checking?null:!catalog?<Welcome unlock={secret=>run(async()=>{await api('/session',{},secret);await open()})}/>:<>
       <div className="pf-panel pf-toolbar">
         {pid&&<>
           <label>组合<select value={pid} onChange={e=>{if(discard())run(()=>open(e.target.value))}}>{catalog.portfolios.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>

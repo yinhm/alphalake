@@ -4,7 +4,7 @@
 
 **数据接入与计算链已接通，经济假设仍是主要缺口。** 模型可计算、研究条件已交付、公司依据充分和预测准确分别判断。官方参考、公式复算或贴近股价都不能认证估值准确。
 
-网页统一使用[三份 SQLite](decisions/027-application-storage.md)。估值、Stock 两份快照独立发布，研究登记和文本、Screen、KB、宏观期次及显式估值运行共用 `workspace/alphalake.sqlite`。二进制附件只登记元数据。[私有组合页](portfolio-design.md)在本机用独立密钥访问，账户确认、观察线与历史计价版本存入同一用户库。
+网页统一使用[三份 SQLite](decisions/027-application-storage.md)。估值、Stock 两份快照独立发布，研究登记和文本、Screen、KB、宏观期次及显式估值运行共用 `workspace/alphalake.sqlite`。二进制附件只登记元数据。[私有组合页](portfolio-design.md)支持 HTTPS 远程和本机访问，独立密钥首次解锁，同一浏览器可保持登录 30 天。会话摘要、账户确认、观察线与历史计价版本存入同一用户库。
 
 五个 Skill 各自携带方法和模板，安装见[项目入口](../README.md)。取证、核算、批次检查及交付通过 `./alphalake` 的具名命令调用既有程序，保留参数、输出和退出码。`research doctor` 只检查环境与文件存在性，`base_ready` 表示 Python 版本、Pydantic 和命令文件齐备。仍须按任务检查可选包、快照与实际运行收据。
 
