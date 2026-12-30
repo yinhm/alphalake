@@ -1,32 +1,42 @@
-"""仅供本机的私有组合。共享管理凭据不授予任何持仓权限。"""
+"""私有组合。访问密钥仅用于签发当前浏览器的独立会话。"""
+import hmac
 import os
 import re
 import secrets
 import sqlite3
 import stat
+import time
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from starlette.datastructures import Headers, MutableHeaders
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import MutableHeaders
 
 from application import portfolio as p
 from application.store import connect, database_path
 
 KEY = p.ROOT / 'config' / 'portfolio.token'
 PREFIX = '/api/portfolios'
+COOKIE = 'portfolio_session'
+SESSION_SECONDS = 30 * 86400
 router = APIRouter(prefix=PREFIX, include_in_schema=False)
 
 
-def authorize(scope):
-    headers = Headers(scope=scope)
+def authorize(request: Request):
+    scope, headers = request.scope, request.headers
     host = headers.get('host', '')
-    origin = headers.get('origin')
-    if (scope['method'] not in ('GET', 'POST') or not scope.get('client') or scope['client'][0] not in ('127.0.0.1', '::1')
-            or not re.fullmatch(r'(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?', host)
+    origin = scope['scheme'] + '://' + host
+    local = re.fullmatch(r'(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?', host)
+    if local:
+        if (not request.client or request.client.host not in ('127.0.0.1', '::1')
+                or any(k == 'forwarded' or k.startswith('x-forwarded-') for k in headers)):
+            return 403
+    elif scope['scheme'] != 'https' or not re.fullmatch(r'([a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(:[0-9]{1,5})?', host):
+        return 403
+    if (request.method not in ('GET', 'POST')
             or len(headers.getlist('host')) != 1 or len(headers.getlist('origin')) > 1
-            or any(k == 'forwarded' or k.startswith('x-forwarded-') for k in headers)
             or headers.get('sec-fetch-site', 'same-origin') != 'same-origin'
-            or origin != scope['scheme'] + '://' + host and (origin is not None or scope['method'] != 'GET')):
+            or ((request.method == 'POST' or 'origin' in headers) and headers.get('origin') != origin)):
         return 403
     try:
         for path in (KEY, database_path()):
@@ -38,8 +48,25 @@ def authorize(scope):
             return 503
     except OSError:
         return 503
-    if not secrets.compare_digest(headers.get('authorization', '').encode(), b'Bearer ' + key):
+
+    def digest(token):
+        return hmac.digest(key, (origin + '\0' + token).encode(), 'sha256').hex()
+
+    token = request.cookies.get(COOKIE, '')
+    scope['session_digest'] = digest(token)
+    if request.method == 'POST' and scope['path'] == PREFIX + '/session':
+        if len(headers.getlist('authorization')) != 1 or not secrets.compare_digest(
+                headers['authorization'].encode(), b'Bearer ' + key):
+            return 401
+        scope['new_session'] = secrets.token_urlsafe(32)
+        scope['new_digest'] = digest(scope['new_session'])
+        return
+    if not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):
         return 401
+    with connect() as db:
+        if not db.execute('SELECT 1 FROM portfolio_session WHERE digest=? AND expires_at>?',
+                          (scope['session_digest'], int(time.time()))).fetchone():
+            return 401
     scope['portfolio_owner'] = 'local'
 
 
@@ -71,12 +98,12 @@ class PrivatePortfolio:
                         del headers[name]
             await send(message)
 
-        status = authorize(scope)
-        if status:
-            message = {403: '组合仅限本机同源访问', 401: '请使用独立的组合访问密钥',
-                       503: '用户库或组合密钥未就绪，请检查本机初始化与文件权限'}[status]
-            return await JSONResponse({'detail': message}, status)(scope, receive, private)
         try:
+            status = await run_in_threadpool(authorize, Request(scope))
+            if status:
+                message = {403: '请通过 HTTPS 或本机地址同源访问组合', 401: '请重新验证组合访问密钥',
+                           503: '用户库或组合密钥未就绪，请检查初始化与文件权限'}[status]
+                return await JSONResponse({'detail': message}, status)(scope, receive, private)
             await self.app(scope, receive, private)
         except sqlite3.IntegrityError:
             await JSONResponse({'detail': '名称已占用或记录冲突，请检查后重试'}, 409)(scope, receive, private)
@@ -86,6 +113,30 @@ class PrivatePortfolio:
 
 class Create(p.Input):
     name: p.Label
+
+
+@router.post('/session')
+def login(request: Request):
+    now = int(time.time())
+    with connect(write=True) as db:
+        db.execute('DELETE FROM portfolio_session WHERE expires_at<=? OR digest=?',
+                   (now, request.scope['session_digest']))
+        db.execute('INSERT INTO portfolio_session VALUES(?,?)',
+                   (request.scope['new_digest'], now + SESSION_SECONDS))
+    response = JSONResponse({'ok': True})
+    response.set_cookie(COOKIE, request.scope['new_session'], max_age=SESSION_SECONDS, path=PREFIX,
+                        secure=request.scope['scheme'] == 'https', httponly=True, samesite='strict')
+    return response
+
+
+@router.post('/logout')
+def logout(request: Request):
+    with connect(write=True) as db:
+        db.execute('DELETE FROM portfolio_session WHERE digest=?', (request.scope['session_digest'],))
+    response = JSONResponse({'ok': True})
+    response.delete_cookie(COOKIE, path=PREFIX, secure=request.scope['scheme'] == 'https',
+                           httponly=True, samesite='strict')
+    return response
 
 
 @router.get('')

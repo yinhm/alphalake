@@ -8,7 +8,12 @@ from data_sources.paths import workspace_path
 from knowledge.schema import DDL as KB_DDL
 
 APP_ID = 0x414C414B
-VERSION = 2
+VERSION = 3
+SESSION_DDL = """
+CREATE TABLE portfolio_session (
+    digest TEXT PRIMARY KEY NOT NULL, expires_at INTEGER NOT NULL
+);
+"""
 PORTFOLIO_DDL = """
 ALTER TABLE account_snapshot ADD COLUMN reason TEXT NOT NULL DEFAULT '';
 ALTER TABLE position ADD COLUMN instrument_id INTEGER;
@@ -111,6 +116,7 @@ CREATE TABLE cash_balance (
     PRIMARY KEY(snapshot_id,currency)
 );
 {PORTFOLIO_DDL}
+{SESSION_DDL}
 """
 
 

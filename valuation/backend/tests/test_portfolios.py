@@ -6,6 +6,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from api import portfolios
 from api.main import app
@@ -195,13 +196,16 @@ def test_api_private_access(local):
                          ({'headers': dict(headers, Origin='http://localhost:8081')}, 403),
                          ({'headers': dict(headers, Host='elsewhere')}, 403),
                          ({'headers': dict(headers, Forwarded='for=test')}, 403),
-                         ({'headers': headers}, 200)]:
+                         ({'headers': headers}, 401)]:
         response = client.get(url, **kwargs)
         assert response.status_code == code
         assert response.headers['cache-control'] == 'private, no-store'
         assert 'access-control-allow-origin' not in response.headers
     assert TestClient(app, base_url=origin, client=('192.0.2.1', 8)).get(url, headers=headers).status_code == 403
     assert client.options(url, headers=headers).status_code == 403
+    assert client.post(url + '/session', headers=headers).status_code == 200
+    headers = {'Origin': origin}
+    assert client.get(url).status_code == 200
     assert client.post(url, headers=headers, json={'name': '测试', 'owner_id': 'foreign'}).status_code == 422
     create = client.post(url, headers=headers, json={'name': '测试'})
     assert create.status_code == 200
@@ -212,16 +216,72 @@ def test_api_private_access(local):
     assert client.get(url, headers=headers).status_code == 503
 
 
-def test_upgrade_v1_preserves_owners(tmp_path, monkeypatch):
+def test_only_trusted_proxy_can_supply_https_scheme(local):
+    service = ProxyHeadersMiddleware(app, trusted_hosts=['127.0.0.1'])
+    headers = {'Origin': 'https://portfolio.example', 'X-Forwarded-Proto': 'https',
+               'X-Forwarded-For': '192.0.2.1', 'Authorization': 'Bearer ' + local.read_text().strip()}
+    for peer, status in [('192.0.2.1', 403), ('127.0.0.1', 200)]:
+        client = TestClient(service, base_url='http://portfolio.example', client=(peer, 1234))
+        response = client.post('/api/portfolios/session', headers=headers)
+        assert response.status_code == status
+        assert ('Secure' in response.headers.get('set-cookie', '')) == (status == 200)
+
+
+def test_remote_session_is_private_and_revocable(local):
+    url = '/api/portfolios'
+    origin = 'https://portfolio.example'
+    key = local.read_text().strip()
+    auth = {'Authorization': 'Bearer ' + key, 'Origin': origin}
+    first, second = [TestClient(app, base_url=origin, client=('192.0.2.1', 443)) for _ in range(2)]
+    http = TestClient(app, base_url='http://portfolio.example')
+    assert http.post(url + '/session', headers={**auth, 'X-Forwarded-Proto': 'https'}).status_code == 403
+    assert first.post(url + '/session', headers={'Authorization': auth['Authorization']}).status_code == 403
+    assert first.post(url + '/session', headers=dict(auth, Authorization='Bearer wrong')).status_code == 401
+    assert first.get(url).status_code == 401
+    response = first.post(url + '/session', headers=auth)
+    assert response.status_code == 200 and response.json() == {'ok': True}
+    cookie = response.headers['set-cookie'].lower()
+    assert all(flag in cookie for flag in ('httponly', 'secure', 'samesite=strict', 'path=' + url, 'max-age=2592000'))
+    assert 'domain=' not in cookie and key.lower() not in cookie
+    assert response.headers['cache-control'] == 'private, no-store'
+    token = first.cookies[portfolios.COOKIE]
+    with store.connect() as db:
+        digest = db.execute('SELECT digest FROM portfolio_session').fetchone()[0]
+        assert digest != token and digest != key
+    assert first.get(url).status_code == 200
+    assert second.get(url).status_code == 401
+    assert first.get(url, headers={'Sec-Fetch-Site': 'cross-site'}).status_code == 403
+    assert first.post(url, headers={'Origin': 'https://other.example'}, json={'name': '拒绝'}).status_code == 403
+    replay = {'Cookie': f'{portfolios.COOKIE}={token}'}
+    assert TestClient(app, base_url='https://other.example').get(url, headers=replay).status_code == 401
+    assert second.post(url + '/session', headers=auth).status_code == 200
+    assert first.post(url + '/logout', headers={'Origin': origin}).status_code == 200
+    assert portfolios.COOKIE not in first.cookies
+    assert first.get(url, headers=replay).status_code == 401
+    assert second.get(url).status_code == 200
+    with store.connect(write=True) as db:
+        db.execute('UPDATE portfolio_session SET expires_at=0')
+    assert second.get(url).status_code == 401
+    assert second.post(url + '/session', headers=auth).status_code == 200
+    local.write_text('k' * 43)
+    assert second.get(url).status_code == 401
+
+
+@pytest.mark.parametrize('version', [1, 2])
+def test_upgrade_preserves_owners(tmp_path, monkeypatch, version):
     monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
     monkeypatch.setattr(portfolio_setup, 'KEY', tmp_path / 'key')
     with sqlite3.connect(store.database_path()) as db:
-        db.executescript(store.SCHEMA.replace(store.PORTFOLIO_DDL, '') + 'PRAGMA user_version=1;')
+        schema = store.SCHEMA.replace(store.SESSION_DDL, '')
+        if version == 1:
+            schema = schema.replace(store.PORTFOLIO_DDL, '')
+        db.executescript(schema + f'PRAGMA user_version={version};')
         db.execute("INSERT INTO portfolio VALUES('prior','main','原组合')")
     portfolio_setup.setup()
     portfolio_setup.setup()
     with store.connect() as db:
         assert p.require(db, 'prior', 'main') == '原组合'
+        assert db.execute('SELECT count(*) FROM portfolio_session').fetchone()[0] == 0
         assert not db.execute('PRAGMA foreign_key_check').fetchall()
 
 
