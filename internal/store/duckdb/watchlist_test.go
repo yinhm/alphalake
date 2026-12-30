@@ -45,11 +45,11 @@ func TestImportCoverageWatchlist(t *testing.T) {
 		if i > 400 {
 			tier = "expansion"
 		}
-		members = append(members, map[string]any{"ticker": fmt.Sprintf("SZSE:%06d", i), "instrument_id": i, "pool": tier})
+		members = append(members, map[string]any{"ticker": fmt.Sprintf("%06d.SZ", i), "instrument_id": i, "pool": tier})
 	}
 	save := func() {
 		write("derived/coverage-universe/current.json", map[string]any{"frozen_at": frozen, "coverage_file": "coverage.json", "scope_file": "scope.json",
-			"coverage_sha256": write("coverage.json", map[string]any{"frozen_at": frozen, "formal": members, "reserve": []string{"SZSE:999999"}}),
+			"coverage_sha256": write("coverage.json", map[string]any{"frozen_at": frozen, "formal": members, "reserve": []string{"999999.SZ"}}),
 			"scope_sha256":    write("scope.json", members)})
 	}
 	save()
@@ -137,7 +137,7 @@ func TestPortfolioFunds(t *testing.T) {
 		}
 	}
 	day, _ := time.Parse(time.DateOnly, "2026-12-30")
-	for _, symbols := range [][]string{nil, {"sz161130", "sh511880"}} {
+	for _, symbols := range [][]string{nil, {"161130.SZ", "511880.SH"}} {
 		raw, e := PortfolioPrices(ctx, db, day, symbols, day, time.Time{}, false)
 		var result struct {
 			Prices []struct {
@@ -145,7 +145,7 @@ func TestPortfolioFunds(t *testing.T) {
 				Close  float64
 			}
 		}
-		if e != nil || json.Unmarshal(raw, &result) != nil || len(result.Prices) != 2 || result.Prices[0].Close != 100.045 || result.Prices[1].Close != 4.528 {
+		if e != nil || json.Unmarshal(raw, &result) != nil || len(result.Prices) != 2 || result.Prices[0].Symbol != "161130.SZ" || result.Prices[0].Close != 4.528 || result.Prices[1].Symbol != "511880.SH" || result.Prices[1].Close != 100.045 {
 			t.Fatal(e, string(raw))
 		}
 	}

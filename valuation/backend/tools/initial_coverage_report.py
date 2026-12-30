@@ -638,11 +638,11 @@ def build(protocol_file, tickers=None, revision=None):
                 mechanism=dict(**rule, role='research_questions_not_forecast_or_company_cycle_classification'),
                 mechanism_source_sha256=questions_hash, guidance=by_guidance.get(ticker, []),
                 guidance_query_status='queried' if ticker in guidance_queried else 'not_queried',
-                official_filing_directory=filings_by_code.get(ticker[5:], []),
+                official_filing_directory=filings_by_code.get(ticker[:6], []),
                 company_context=protocol.get('company_context', {}).get(ticker)))
             manifest = build_charts(folder, row, model, facts, business, source) if ready else {'files': []}
             text = (company_report(row, protocol, model, facts, business, profile, rule, peers,
-                        by_guidance.get(ticker, []), filings_by_code.get(ticker[5:], []), guidance_queried=ticker in guidance_queried) if ready
+                        by_guidance.get(ticker, []), filings_by_code.get(ticker[:6], []), guidance_queried=ticker in guidance_queried) if ready
                     else partial_company_report(row, protocol, model, facts, business, profile, rule, by_guidance.get(ticker, []),
                         guidance_queried=ticker in guidance_queried))
             source_limitation = ready and (source is None or not profile.get('source_file'))

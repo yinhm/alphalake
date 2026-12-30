@@ -13,7 +13,7 @@ def inputs(tmp_path, monkeypatch):
     (tmp_path/'notes.md').write_bytes(b'cash')
     source = dict(id='notes', kind='research_judgment', file='notes.md', locator='一',
                   explanation='设备支出条件', sha256=hashlib.sha256(b'cash').hexdigest())
-    plan = dict(ticker='SHSE:600011', request_sha256='a'*64, unit='million_CNY', sources=[source],
+    plan = dict(ticker='600011.SH', request_sha256='a'*64, unit='million_CNY', sources=[source],
                 wc_scope='存货', wc_kind='assets_only', opening_wc=8,
                 years=[dict(end=f'{year}-09-30', expansion=1, renewal=2, depreciation=4,
                 closing_wc=wc, wc_non_cash=0, other_net=0, evidence=['notes'], basis='更新付款', revisit='看转固和回款')

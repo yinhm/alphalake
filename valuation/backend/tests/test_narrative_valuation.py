@@ -23,7 +23,7 @@ def prepared(tmp_path, monkeypatch):
         source_database_sha256='a'*64, report_period='2025-12-31', information_as_of='2026-10-07T00:00:00+00:00')
     with sqlite3.connect(database) as conn:
         conn.executescript('CREATE TABLE companies(ticker TEXT); CREATE TABLE metadata(key TEXT,value TEXT);')
-        conn.executemany('INSERT INTO companies VALUES(?)', [('SHSE:600519',), ('SZSE:000001',)])
+        conn.executemany('INSERT INTO companies VALUES(?)', [('600519.SH',), ('000001.SZ',)])
         conn.executemany('INSERT INTO metadata VALUES(?,?)', metadata.items())
     coverage = tmp_path/'coverage.json'
     nv.save(coverage, dict(contract_version='alphalake-native-coverage-v1',
@@ -31,8 +31,8 @@ def prepared(tmp_path, monkeypatch):
         source_database_sha256=metadata['source_database_sha256'], report_period=metadata['report_period'],
         information_as_of=metadata['information_as_of'], snapshot_candidates=2,
         scope_counts={'nonfinancial_by_reference':1, 'outside_financial_scope':1}, companies=[
-            dict(ticker='SHSE:600519', scope='nonfinancial_by_reference'),
-            dict(ticker='SZSE:000001', scope='outside_financial_scope')]))
+            dict(ticker='600519.SH', scope='nonfinancial_by_reference'),
+            dict(ticker='000001.SZ', scope='outside_financial_scope')]))
     def calculate(inputs):
         inputs = CompanyValuationInput.model_validate(inputs)
         report = run_full_valuation(inputs)
@@ -48,13 +48,13 @@ def prepared(tmp_path, monkeypatch):
         def delete(self, path): return SimpleNamespace(status_code=204)
         def post(self, path, json):
             if path.endswith('/from-database'):
-                if json['ticker'] == 'SZSE:000001':
+                if json['ticker'] == '000001.SZ':
                     return SimpleNamespace(status_code=422, json=lambda:{'detail':'financial scope'})
                 return calculate(sample()['inputs'])
             return calculate(json['inputs'])
     monkeypatch.setattr('fastapi.testclient.TestClient', Client)
     directory = tmp_path/'derived'/'prepared'
-    nv.prepare(database, coverage, ['SHSE:600519', 'SZSE:000001'], directory)
+    nv.prepare(database, coverage, ['600519.SH', '000001.SZ'], directory)
     return database, directory
 
 
@@ -84,7 +84,7 @@ def test_story_to_native_value_and_explicit_revision(prepared, tmp_path):
     assert nv.verify(output)['calculated'] == 2
     body = nv.read_json(output/(document['stories'][0]['id']+'-result.json'))
     assert body['dcf']['fcff_projections'] == pytest.approx([19.,27.975])
-    baseline = nv.read_json(directory/'shse-600519-baseline.json')
+    baseline = nv.read_json(directory/'600519-sh-baseline.json')
     for field in ('raw_financials', 'prepared_ttm', 'option_inputs', 'equity_bridge'):
         assert body['inputs'][field] == baseline['body']['inputs'][field]
     assert '竞争压价条件' in (output/'report.md').read_text()
@@ -106,7 +106,7 @@ def test_story_accepts_equivalent_utc_representation_without_exempting_financial
     _, directory = prepared
     document = conditional(nv.read_json(directory/'stories.json'))
     story = nv.Story.model_validate(document['stories'][0])
-    baseline = nv.read_json(directory/'shse-600519-baseline.json')
+    baseline = nv.read_json(directory/'600519-sh-baseline.json')
     baseline['body']['inputs']['prepared_ttm'] = dict(financials=baseline['body']['ltm_financials'],
         period_start='2025-01-01', period_end='2025-12-31', information_as_of='2026-10-07T00:00:00+00:00',
         currency='CNY', money_unit='million_reporting_currency', shares_unit='million_shares', provenance={'source': 'synthetic'})
@@ -127,7 +127,7 @@ def test_draft_missing_bindings_and_protected_facts(prepared, tmp_path):
     assert summary['statuses'] == {'draft':1, 'outside_scope':1}
     document = conditional(nv.read_json(directory/'stories.json'))
     story = document['stories'][0]
-    base = nv.read_json(directory/'shse-600519-baseline.json')
+    base = nv.read_json(directory/'600519-sh-baseline.json')
     invalid = deepcopy(story)
     invalid['claims'][0]['parameters'].remove('margin')
     with pytest.raises(ValueError, match='bindings'):
@@ -158,7 +158,7 @@ def test_hash_guard_and_semantic_tamper_rejection(prepared, tmp_path):
     nv.save(directory/'stories.json', conditional(nv.read_json(directory/'stories.json')))
     output = tmp_path/'derived'/'verified'
     nv.run(database, directory/'stories.json', output)
-    path = output/'shse-600519-source-condition-result.json'
+    path = output/'600519-sh-source-condition-result.json'
     body = nv.read_json(path)
     body['dcf']['fcff_projections'][0] += 1
     nv.save(path, body)
@@ -170,7 +170,7 @@ def test_hash_guard_and_semantic_tamper_rejection(prepared, tmp_path):
     nv.save(output/'manifest.json', manifest)
     with pytest.raises(ValueError, match='does not replay'):
         nv.verify(output)
-    original = directory/'shse-600519-baseline.json'
+    original = directory/'600519-sh-baseline.json'
     original.write_text('{}')
     with pytest.raises(ValueError, match='path/hash mismatch'):
         nv.run(database, directory/'stories.json', tmp_path/'derived'/'corrupt-source')
@@ -179,7 +179,7 @@ def test_hash_guard_and_semantic_tamper_rejection(prepared, tmp_path):
 def test_evidence_hash_does_not_authorize_replacement_financial_facts(prepared, tmp_path):
     database, directory = prepared
     document = conditional(nv.read_json(directory/'stories.json'))
-    original = directory/'shse-600519-baseline.json'
+    original = directory/'600519-sh-baseline.json'
     baseline = nv.read_json(original)
     baseline['body']['inputs']['raw_financials'][0]['revenues'] += 1
     nv.save(original, baseline)

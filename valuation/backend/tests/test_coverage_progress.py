@@ -16,7 +16,7 @@ def batch(tmp_path, monkeypatch):
     monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
     root = tmp_path / 'derived' / 'trial'
     root.mkdir(parents=True)
-    names = ['SHSE:600001', 'SZSE:000002']
+    names = ['600001.SH', '000002.SZ']
     companies = [dict(ticker=t) for t in names]
     digest = write(tmp_path / 'names.json', companies)
     write(root / 'scope.json', dict(batch='trial', at='2026-01-01T00:00:00Z', companies=companies,
@@ -32,25 +32,25 @@ def test_replenish_and_check_denominator(batch):
     from data_sources.operating_events import frozen_basis
     decision = dict(role='story', basis='依据', summary='判断')
     write(folder / 'decision.json', decision)
-    assert '冻结事实' in cp.inspect('trial')['errors']['SHSE:600001']
-    for ticker in ['SZSE:000002', 'SHSE:600001']:
+    assert '冻结事实' in cp.inspect('trial')['errors']['600001.SH']
+    for ticker in ['000002.SZ', '600001.SH']:
         _, decision['packet_sha256'] = frozen_basis({'operating': {'ticker': ticker}}, create=True)
         write(folder / 'decision.json', decision)
-        if ticker == 'SZSE:000002':
-            assert '证券不符' in cp.inspect('trial')['errors']['SHSE:600001']
+        if ticker == '000002.SZ':
+            assert '证券不符' in cp.inspect('trial')['errors']['600001.SH']
     result = cp.inspect('trial')
     assert not result['complete'] and result['next_actions'] == ['计算', '研究']
-    write(folder / 'replay.json', dict(ticker='SHSE:600001', run='r', local_and_web=True, rows={'main': {}}))
+    write(folder / 'replay.json', dict(ticker='600001.SH', run='r', local_and_web=True, rows={'main': {}}))
     assert cp.inspect('trial')['next_actions'] == ['作者复核', '研究']
     (folder / 'model-review.md').write_text('复核')
     assert cp.inspect('trial')['next_actions'] == ['审稿登记', '研究']
-    write(batch / 'progress.json', {'SHSE:600001': '未交付'})
+    write(batch / 'progress.json', {'600001.SH': '未交付'})
     with pytest.raises(ValueError, match='分母'):
         cp.inspect('trial')
 
 
 def test_batch_requires_matching_report_screen_and_receipts(batch, monkeypatch):
-    ticker, other = 'SHSE:600001', 'SZSE:000002'
+    ticker, other = '600001.SH', '000002.SZ'
     folder = batch / '600001'
     folder.mkdir()
     decision = dict(role='pending', basis='缺历史研发', summary='列示缺口')

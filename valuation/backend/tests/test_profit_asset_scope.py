@@ -9,7 +9,7 @@ from tools import review_profit_asset_scope as scope
 
 
 END = date(2026, 6, 30)
-CONTEXT = dict(ticker='SZSE:300866', instrument_id=7, model_scope=dict(status='nonfinancial_by_reference'))
+CONTEXT = dict(ticker='300866.SZ', instrument_id=7, model_scope=dict(status='nonfinancial_by_reference'))
 
 
 def source_rows(end=END):
@@ -148,7 +148,7 @@ def test_cash_component_mismatch_and_source_zero_are_distinct():
 def test_scope_denominator_is_preserved_and_no_valuation_is_run(monkeypatch):
     conn=sqlite3.connect(':memory:');conn.row_factory=sqlite3.Row
     conn.executescript('CREATE TABLE companies(ticker TEXT); CREATE TABLE financials_ttm(ticker TEXT, ebit REAL);')
-    tickers=['SZSE:300866','SHSE:600000','SHSE:601919']
+    tickers=['300866.SZ','600000.SH','601919.SH']
     conn.executemany('INSERT INTO companies VALUES(?)',[(t,) for t in tickers])
     conn.execute('INSERT INTO financials_ttm VALUES(?,11)',(tickers[0],))
     contexts=[CONTEXT]+[dict(ticker=t,model_scope=dict(status=s)) for t,s in
@@ -166,5 +166,5 @@ def test_scope_denominator_is_preserved_and_no_valuation_is_run(monkeypatch):
     assert scope.projection(END)['cash_and_cash_equivalents']==['2026-06-30']
     assert len(scope.projection(END)['investment_income'])==3
     with pytest.raises(ValueError,match='Unpublished'):
-        scope.audit(conn,[source_rows()[0] | {'ticker':'SZSE:999999'}])
+        scope.audit(conn,[source_rows()[0] | {'ticker':'999999.SZ'}])
     conn.close()

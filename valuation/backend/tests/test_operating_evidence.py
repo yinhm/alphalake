@@ -12,7 +12,7 @@ def sample():
     values = {field:100 for field in FIELDS}
     values.update(revenue_cumulative=1000,reported_ebit=100,research_and_development_expense=120,
         capital_expenditure_cash=50,depreciation_depletion=80,inventory_decrease_cashflow=-40)
-    facts = [dict(ticker='SZSE:300866',field=field,period=p,value=str(value),unit='CNY',
+    facts = [dict(ticker='300866.SZ',field=field,period=p,value=str(value),unit='CNY',
         period_type='FY' if p.endswith('12-31') else 'H1',statement_scope='provider_default',
         instrument_id=7,source_record_id=i,artifact_sha256='a'*64,available_at=None,
         announcement_source='unknown',source_observed_at='2026-10-17')
@@ -21,10 +21,10 @@ def sample():
     conn.executescript('CREATE TABLE companies(ticker,company_name,period_date_annual);'
         'CREATE TABLE financials_annual(ticker,fy_offset,revenues,ebit,capex,r_and_d_expense,d_a);'
         'CREATE TABLE financials_ttm(ticker,revenues,ebit,capex,r_and_d_expense,d_a);')
-    conn.execute("INSERT INTO companies VALUES('SZSE:300866','Synthetic','2025-12-31')")
+    conn.execute("INSERT INTO companies VALUES('300866.SZ','Synthetic','2025-12-31')")
     conn.executemany('INSERT INTO financials_annual VALUES(?,?,?,?,?,?,?)',
-        [('SZSE:300866',i,.001,.0001,.00005,.00012,None) for i in range(5)])
-    conn.execute("INSERT INTO financials_ttm VALUES('SZSE:300866',.001,.0001,.00005,.00012,NULL)")
+        [('300866.SZ',i,.001,.0001,.00005,.00012,None) for i in range(5)])
+    conn.execute("INSERT INTO financials_ttm VALUES('300866.SZ',.001,.0001,.00005,.00012,NULL)")
     return conn,facts,end
 
 
@@ -32,7 +32,7 @@ def test_operating_evidence_keeps_periods_source_components_and_cashflow_scope()
     conn,facts,end=sample()
     before=deepcopy(facts)
     with conn:
-        report=audit(conn,facts,['SZSE:300866'],end)
+        report=audit(conn,facts,['300866.SZ'],end)
     row=report['companies'][0]
     assert report['comparisons']['matched']==24
     assert not report['comparisons']['differences']
@@ -50,11 +50,11 @@ def test_operating_evidence_exposes_source_missing_and_consumer_differences():
     facts=[f for f in facts if not (f['field']=='right_of_use_depreciation' and f['period']=='2025-06-30')]
     conn.execute('UPDATE financials_ttm SET capex=123')
     with conn:
-        report=audit(conn,facts,['SZSE:300866'],end)
+        report=audit(conn,facts,['300866.SZ'],end)
     row=report['companies'][0]
     assert row['current_ttm']['values_cny']['right_of_use_depreciation'] is None
     assert row['depreciation']['standard_components_missing']==['right_of_use_depreciation']
-    assert report['comparisons']['differences']==[dict(ticker='SZSE:300866',period='TTM',
+    assert report['comparisons']['differences']==[dict(ticker='300866.SZ',period='TTM',
         field='capital_expenditure_cash',source_million_cny=.00005,sqlite_million_cny=123,status='different')]
 
 
@@ -66,4 +66,4 @@ def test_operating_evidence_rejects_incompatible_or_conflicting_facts(change):
     elif change=='duplicate':facts.append(deepcopy(facts[0]))
     else:facts[0]['source_record_id']=999
     with conn,pytest.raises(ValueError,match='operating|source record'):
-        audit(conn,facts,['SZSE:300866'],end)
+        audit(conn,facts,['300866.SZ'],end)

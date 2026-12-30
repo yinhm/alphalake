@@ -8,7 +8,7 @@ from data_sources.paths import workspace_path
 from knowledge.schema import DDL as KB_DDL
 
 APP_ID = 0x414C414B
-VERSION = 9
+VERSION = 10
 ACCOUNT_DDL = """
 CREATE TABLE account (
     owner_id TEXT NOT NULL, id TEXT NOT NULL, portfolio_id TEXT NOT NULL, alias TEXT NOT NULL,

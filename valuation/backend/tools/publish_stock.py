@@ -156,7 +156,7 @@ def build(directory, output, scope, financial, information_as_of, upper_period, 
             records, rejected = {}, {}
             for r in group:
                 p = date.fromisoformat(r['period'])
-                if p != quarter(p) or p > upper_period or r['code'] != identity['ticker'].split(':')[1]:
+                if p != quarter(p) or p > upper_period or r['code'] != identity['ticker'][:6]:
                     raise ValueError('源记录证券或报告期不匹配')
                 if any(r.get(f) is not None and not isinstance(r[f],str) for f in BASE_FIELDS):
                     raise ValueError('标准金额必须为十进制字符串')

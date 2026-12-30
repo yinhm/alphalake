@@ -16,7 +16,7 @@ POLICY = json.loads((ROOT/'valuation/examples/native-assumption-selection.json')
 def sample():
     # Shared native model contract, deliberately synthetic company facts.
     from engine.data_dictionary import RawFinancials, IndustryData, MacroInputs
-    inputs = CompanyValuationInput(ticker='SHSE:600519', reporting_currency='CNY', stock_price_currency='CNY',
+    inputs = CompanyValuationInput(ticker='600519.SH', reporting_currency='CNY', stock_price_currency='CNY',
         period_date_10k='2025-12-31', raw_financials=[RawFinancials(fiscal_year=2025-i,
             revenues=1000/(1.1**i), ebit=100, r_and_d_expense=0, bv_equity=500, consolidated_book_equity=500, bv_debt=100,
             cash_and_marketable_securities=50, cross_holdings=0,minority_interests=0,shares_outstanding=10) for i in range(6)],
@@ -152,7 +152,7 @@ def test_independent_history_retains_research_when_ebit_missing():
     assert annual_capital_evidence(rows,5)[0]['research_adjusted_margin'] is None
     assert annual_capital_evidence(rows,None)[0]['research_adjusted_margin']==.1
     from tools.review_native_policy import review_report
-    rows[0].update(ticker='SZSE:300866',fy_offset=0)
+    rows[0].update(ticker='300866.SZ',fy_offset=0)
     with pytest.raises(ValueError,match='identity/period'):
         review_report(sample(),dict(rows=[rows[0]],cells=[]))
 
@@ -699,7 +699,7 @@ def delivery_database(tmp_path, monkeypatch):
     database=tmp_path/'input.sqlite'
     with sqlite3.connect(database) as connection:
         connection.executescript("CREATE TABLE companies(ticker TEXT); CREATE TABLE metadata(key TEXT,value TEXT);")
-        connection.execute("INSERT INTO companies VALUES('SHSE:600519')")
+        connection.execute("INSERT INTO companies VALUES('600519.SH')")
         connection.executemany('INSERT INTO metadata VALUES(?,?)', [('contract','alphalake-sqlite-v13'),('reference_snapshot_id','test')])
     monkeypatch.setenv('US_CN_HK_DB_PATH',str(database))
     return database
@@ -740,7 +740,7 @@ def test_condition_delivery_preserves_user_and_no_winner(tmp_path, monkeypatch, 
     result=deliver_conditions(database,[request],tmp_path/'derived'/'run')
     assert result['contract'] == 'native-conditional-delivery-v2'
     assert result['selected_scenario'] is None and not result['automatic_adoption']
-    row=result['results'][0]; original=json.loads((tmp_path/'derived/run/SHSE-600519-user_explicit-request.json').read_text())
+    row=result['results'][0]; original=json.loads((tmp_path/'derived/run/600519.SH-user_explicit-request.json').read_text())
     assert original['inputs']==inputs
     assert row['scenarios']['user_explicit']['forecast'][0]['growth']==pytest.approx(.17)
     assert row['scenarios']['user_explicit']['projection_years']==projection
@@ -800,7 +800,7 @@ def test_condition_delivery_adds_opt_in_research_tax_without_replacing_baseline(
         condition['value_per_share']-row['scenarios']['user_explicit']['value_per_share'])
     assert condition['value_per_share'] != row['scenarios']['user_explicit']['value_per_share']
     assert result['selected_scenario'] is None and not result['automatic_adoption']
-    original = json.loads((tmp_path/'derived/tax/SHSE-600519-user_explicit-request.json').read_text())
+    original = json.loads((tmp_path/'derived/tax/600519.SH-user_explicit-request.json').read_text())
     assert original['inputs'] == inputs and original['inputs']['valuation_assumptions']['research_tax'] is None
 
 
@@ -846,7 +846,7 @@ def test_sqlite_input_preparation_preserves_overrides_and_blocked_denominator(tm
     class PreparingClient(original_client):
         def post(self, path, json):
             if path.endswith('/from-database'):
-                if json['ticker']!='SHSE:600519':
+                if json['ticker']!='600519.SH':
                     return SimpleNamespace(status_code=422,text='missing historical research')
                 self.inputs=deepcopy(supplied)
                 self.inputs['macro_inputs']['risk_free_rate']=json.get('risk_free_rate',.0425)
@@ -864,12 +864,12 @@ def test_sqlite_input_preparation_preserves_overrides_and_blocked_denominator(tm
             return SimpleNamespace(status_code=204)
     monkeypatch.setattr(fastapi.testclient,'TestClient',PreparingClient)
     database=delivery_database(tmp_path,monkeypatch)
-    overrides=tmp_path/'overrides.json'; overrides.write_text(json.dumps({'SHSE:600519':{
+    overrides=tmp_path/'overrides.json'; overrides.write_text(json.dumps({'600519.SH':{
         'macro_inputs.risk_free_rate':.03,'valuation_assumptions.revenue_growth_next_year':.17}}))
-    result=deliver_conditions(database,None,tmp_path/'derived/run',tickers=['SHSE:600519','SZSE:000001'],overrides_file=overrides)
+    result=deliver_conditions(database,None,tmp_path/'derived/run',tickers=['600519.SH','000001.SZ'],overrides_file=overrides)
     assert result['companies']==2 and result['results'][1]['status']=='blocked_preparation'
     assert result['results'][0]['scenarios']['user_explicit']['forecast'][0]['growth']==pytest.approx(.17)
-    prepared=json.loads((tmp_path/'derived/run/input-preparation/SHSE-600519-request.json').read_text())
+    prepared=json.loads((tmp_path/'derived/run/input-preparation/600519.SH-request.json').read_text())
     assert prepared['inputs']['raw_financials']==supplied['raw_financials']
     assert prepared['inputs']['macro_inputs']['risk_free_rate']==.03
     assert result['protocol']['input_preparation'][0]['source_metadata']
@@ -879,9 +879,9 @@ def test_sqlite_input_preparation_preserves_overrides_and_blocked_denominator(tm
     assert result['selected_scenario'] is None
     assert released == ['/api/valuation/prepared']
     for path, message in [('raw_financials','only existing'),('valuation_assumptions.typo','unknown native')]:
-        overrides.write_text(json.dumps({'SHSE:600519':{path:1}}))
+        overrides.write_text(json.dumps({'600519.SH':{path:1}}))
         with pytest.raises(ValueError,match=message):
-            deliver_conditions(database,None,tmp_path/'derived'/message.split()[0],tickers=['SHSE:600519'],overrides_file=overrides)
+            deliver_conditions(database,None,tmp_path/'derived'/message.split()[0],tickers=['600519.SH'],overrides_file=overrides)
     assert released == ['/api/valuation/prepared']*2  # 未知PATCH字段拒绝时也释放会话。
 
 
@@ -889,10 +889,10 @@ def test_reported_credit_conditions_preserve_baseline_and_scope():
     from tools.reported_native_credit import compare, POLICY_VERSION
     baseline=sample(); baseline['inputs']=reference_inputs(baseline); baseline['inputs']['country']='China'
     policy=dict(version=POLICY_VERSION,sovereign_spread_policy='add_cn_default_spread',max_credit_age_days=370,reason='合成测试报表信用代理')
-    fact=dict(ticker='SHSE:600519',period='2025-12-31',unit='CNY',period_type='FY',statement_scope='provider_default')
+    fact=dict(ticker='600519.SH',period='2025-12-31',unit='CNY',period_type='FY',statement_scope='provider_default')
     evidence=dict(terms=[('2025-12-31',1)],cutoff='2026-10-02T00:00:00+00:00',sovereign={'value':'0.005'},
         bands=[dict(coverage_lower='8.50',coverage_upper='100000',rating='Aaa/AAA',value='0.004',observation_date='2026-01-01')],
-        rows={'SHSE:600519':[dict(fact,field='reported_ebit',value='100000000'),dict(fact,field='interest_expense',value='1000000')]})
+        rows={'600519.SH':[dict(fact,field='reported_ebit',value='100000000'),dict(fact,field='interest_expense',value='1000000')]})
     original=deepcopy(baseline)
     result=compare(baseline,evidence,policy)
     assert result['status']=='conditional_proxy' and result['coverage_ratio']=='100'
@@ -904,16 +904,16 @@ def test_reported_credit_conditions_preserve_baseline_and_scope():
     assert candidate['methodology_choices']['reference_capital_inputs']['debt_cost_pretax']==pytest.approx(
         baseline['inputs']['methodology_choices']['reference_capital_inputs']['risk_free_rate']+.009)
     for value in ('0','-1'):
-        changed=deepcopy(evidence);changed['rows']['SHSE:600519'][1]['value']=value
+        changed=deepcopy(evidence);changed['rows']['600519.SH'][1]['value']=value
         assert compare(baseline,changed,policy)['reason']=='nonpositive_gross_interest'
-    changed=deepcopy(evidence);changed['rows']['SHSE:600519'].append(dict(fact,field='financial_business_interest_income',value='1'))
+    changed=deepcopy(evidence);changed['rows']['600519.SH'].append(dict(fact,field='financial_business_interest_income',value='1'))
     assert compare(baseline,changed,policy)['reason']=='financial_business_interest_components_observed'
-    changed=deepcopy(evidence);changed['rows']['SHSE:600519'].pop()
+    changed=deepcopy(evidence);changed['rows']['600519.SH'].pop()
     assert compare(baseline,changed,policy)['reason']=='missing_standard_credit_components'
     changed=deepcopy(evidence);changed['bands'][0]['coverage_lower']='100'
     assert compare(baseline,changed,policy)['reason']=='official_credit_interval_gap_or_conflict'
     assert compare(baseline,evidence,dict(policy,max_credit_age_days=1))['reason']=='credit_reference_outside_explicit_age_limit'
-    changed=deepcopy(evidence);changed['rows']['SHSE:600519'][0]['unit']='USD'
+    changed=deepcopy(evidence);changed['rows']['600519.SH'][0]['unit']='USD'
     assert compare(baseline,changed,policy)['reason']=='incompatible_standard_credit_fact'
     changed=deepcopy(baseline);changed['ltm_financials']['ebit']+=1
     assert compare(changed,evidence,policy)['reason']=='model_reported_ebit_differs_from_standard_basis'

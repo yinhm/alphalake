@@ -408,19 +408,19 @@ func acquireCNINFOGuidance(ctx context.Context, db *sql.DB, root string, source 
 		ticker := ""
 		switch filing.ExchangeMIC {
 		case "XSHG":
-			ticker = "SHSE:" + filing.ProviderCode
+			ticker = filing.ProviderCode + ".SH"
 		case "XSHE":
-			ticker = "SZSE:" + filing.ProviderCode
+			ticker = filing.ProviderCode + ".SZ"
 		}
 		if filing.ExchangeMIC == "" && filing.InstrumentID > 0 {
 			if err = db.QueryRowContext(ctx, `SELECT exchange_mic FROM core.instrument WHERE instrument_id=?`, filing.InstrumentID).Scan(&filing.ExchangeMIC); err != nil {
 				return nil, nil, err
 			}
 			if filing.ExchangeMIC == "XSHG" {
-				ticker = "SHSE:" + filing.ProviderCode
+				ticker = filing.ProviderCode + ".SH"
 			}
 			if filing.ExchangeMIC == "XSHE" {
-				ticker = "SZSE:" + filing.ProviderCode
+				ticker = filing.ProviderCode + ".SZ"
 			}
 		}
 		filing.IngestRunID = receipt.RunID

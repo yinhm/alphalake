@@ -92,9 +92,9 @@ def attribute(history, daily, prices, names, profit, twr):
     for (aid, s, k), (amount, points) in totals.items():
         q = quotes.get(s) or {}
         cash = s.startswith('cash:')
-        code = s if cash else p.ticker(s)
+        code = s
         issuer = 'company:' + str(q['company_id']) if q.get('company_id') else code
-        market = '现金' if cash else '港股' if s.startswith('HK.') else 'A股'
+        market = '现金' if cash else '港股' if s.endswith('.HK') else 'A股'
         rows.append(
             dict(
                 account=names[aid],
@@ -316,7 +316,7 @@ def daily_result(db, owner, pid, day, prior, body):
     contributions = defaultdict(D)
     if pieces is not None and sum(pieces.values(), D(0)) == profit:
         for (_, s, _), x in pieces.items():
-            contributions[s if s.startswith('cash:') else p.ticker(s)] += x
+            contributions[s] += x
     return dict(
         profit=p.money(profit),
         change=p.weight(profit, start + inc),
@@ -562,7 +562,7 @@ def fundamentals(v, body):
             result['dividend'] = field('dividend', div, price)
         history = records.get(code)
         fx = D(1)
-        if code.startswith('HKEX:'):
+        if code.endswith('.HK'):
             data = hk[line['symbol'], line['instrument_id']]
             history = hk_history(data, result)
             if data:

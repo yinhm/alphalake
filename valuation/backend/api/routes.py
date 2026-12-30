@@ -290,7 +290,7 @@ def search_companies(q: str, max_results: int = 20):
                 rows = db.search_companies(conn, q, limit=max(1, min(max_results, 100)))
                 results = [dict(exchange_ticker=r['ticker'], company_name=r['company_name'],
                     country='China', industry='需显式审核经营范围', exchange=r['exchange_code'],
-                    symbol=r['ticker'].split(':')[-1], region='CN') for r in rows]
+                    symbol=r['ticker'], region='CN') for r in rows]
                 return dict(query=q, count=len(results), results=results)
     except Exception as error:
         raise HTTPException(status_code=503, detail=f'Database unavailable: {error}') from error

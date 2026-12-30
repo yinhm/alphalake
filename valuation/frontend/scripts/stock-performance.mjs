@@ -7,7 +7,7 @@ import path from 'node:path';
 const workspace=process.env.ALPHALAKE_WORKSPACE ?? fileURLToPath(new URL('../../../workspace/', import.meta.url));
 const root=path.join(workspace,'derived','stock');
 const base=(process.env.ALPHALAKE_WEB_URL ?? 'http://127.0.0.1:8080').replace(/\/$/, '');
-const ticker=process.env.ALPHALAKE_STOCK_TICKER ?? 'SZSE:300866';
+const ticker=process.env.ALPHALAKE_STOCK_TICKER ?? '300866.SZ';
 await fs.mkdir(root,{recursive:true});
 const browser=await chromium.launch({headless:true});
 const samples=[];const issues=[];

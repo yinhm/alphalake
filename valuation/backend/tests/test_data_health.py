@@ -14,10 +14,10 @@ def test_failed_domain_cannot_hide_other_errors(monkeypatch):
 
 def test_guidance_changes_use_each_tickers_latest_notice(monkeypatch):
     data = dict(period='2026-09-30', is_reported_actual=False, companies=[{},{}], scope_companies=2,
-                observations=[dict(ticker='SZSE:000001',announcement_date=d,verification='linked')
+                observations=[dict(ticker='000001.SZ',announcement_date=d,verification='linked')
                               for d in ('2026-10-08','2026-10-01',None)])
     monkeypatch.setattr(health,'query',lambda *args:data)
-    assert health.guidance(data['period'])['notices']=={'SZSE:000001':'2026-10-08'}
+    assert health.guidance(data['period'])['notices']=={'000001.SZ':'2026-10-08'}
     data['is_reported_actual']=True
     with pytest.raises(ValueError):
         health.guidance(data['period'])
@@ -52,7 +52,7 @@ def test_same_day_guidance_revision_and_link_changes(tmp_path, monkeypatch):
     (run/'completion.json').write_text(json.dumps(dict(finished_at='v1')))
     period = '2026-09-30'
     meta = dict(report_period=period, progress=dict(guidance=period, maintenance='v1'))
-    row = dict(ticker='SHSE:600019', announcement_date='2026-10-03', event_key='one',
+    row = dict(ticker='600019.SH', announcement_date='2026-10-03', event_key='one',
                content_hash='a', verification='unlinked')
     saved = dict(period=period, observations=[row], contract_version='earnings-guidance-context-v1',
                  is_reported_actual=False)

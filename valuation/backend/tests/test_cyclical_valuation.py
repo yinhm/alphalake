@@ -117,31 +117,31 @@ def test_industry_screen_is_disjoint_and_not_cycle_certification():
 
 def test_profit_scope_queries_data_side_and_keeps_missing_or_invalid(monkeypatch):
     values = [('2025-12-31','FY','10000000'),('2026-06-30','H1','5000000'),('2025-06-30','H1','2000000')]
-    facts = [dict(ticker='SHSE:600019',period=p,field='investment_income',value=v,unit='CNY',period_type=k,
+    facts = [dict(ticker='600019.SH',period=p,field='investment_income',value=v,unit='CNY',period_type=k,
         statement_scope='provider_default',fact_id=i,source_record_id=i) for i,(p,k,v) in enumerate(values)]
     def query(connection,projection):
         assert set(projection)=={'investment_income','fair_value_change_income'}
         assert all(set(periods)=={p for p,_,_ in values} for periods in projection.values())
         return facts
     monkeypatch.setattr('tools.export_alphalake_sqlite.query_standard_inputs',query)
-    result = profit_components(None,'2026-06-30')['SHSE:600019']['components']
+    result = profit_components(None,'2026-06-30')['600019.SH']['components']
     assert result['investment_income']['amount_million_cny']==13
     assert len(result['fair_value_change_income']['missing_periods'])==3
     facts[1]['period_type']='Q2'
-    result = profit_components(None,'2026-06-30')['SHSE:600019']['components']['investment_income']
+    result = profit_components(None,'2026-06-30')['600019.SH']['components']['investment_income']
     assert result['amount_million_cny'] is None and result['invalid_periods']==['2026-06-30']
 
 
 def test_scope_requires_current_hash_cutoff_unique_universe_and_canonical_conflicts(tmp_path):
     metadata = dict(source_database_sha256='source', report_period='2026-06-30', information_as_of='2026-10-05T13:23:28+00:00')
-    companies = [dict(ticker='SHSE:600517', scope='unresolved_industry_scope'),
-        dict(ticker='SHSE:600019', scope='nonfinancial_by_reference')]
+    companies = [dict(ticker='600517.SH', scope='unresolved_industry_scope'),
+        dict(ticker='600019.SH', scope='nonfinancial_by_reference')]
     coverage = dict(contract_version='alphalake-native-coverage-v1', scope_policy='nonfinancial-tdx-damodaran-2026-v1',
         sqlite_sha256='snapshot', **metadata, companies=companies, snapshot_candidates=2,
         scope_counts={'unresolved_industry_scope':1, 'nonfinancial_by_reference':1})
     path = tmp_path/'scope.json'; tickers = [r['ticker'] for r in companies]
     path.write_text(json.dumps(coverage))
-    assert load_scope(path, 'snapshot', metadata, tickers)['SHSE:600517'] == 'unresolved_industry_scope'
+    assert load_scope(path, 'snapshot', metadata, tickers)['600517.SH'] == 'unresolved_industry_scope'
     assert industry_scope('Electrical Equipment')['profile'] == 'capital_spending'
     for key, value in [('sqlite_sha256','old'), ('source_database_sha256','old'), ('report_period','2025-12-31'),
         ('information_as_of','2026-10-04T13:23:28+00:00'), ('companies',[companies[0]]*2),

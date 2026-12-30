@@ -187,7 +187,7 @@ def build(prepared_file, assignment_file, output):
             anchor = dict(ticker=original.ticker, profile=record['profile'], assigned_before_results=True)
             if raw is not None:
                 recipe = Recipe.model_validate(raw)
-                story.update(id=original.ticker.lower().replace(':', '-')+'-'+recipe.id,
+                story.update(id=original.ticker.lower().replace('.', '-')+'-'+recipe.id,
                     title=record['title']+'：'+recipe.title, narrative=record['narrative']+' '+recipe.narrative)
                 try:
                     plan, overrides, values = operating_condition(baseline['body'], recipe) if baseline['http_status'] == 200 else ([], {}, {})
@@ -239,7 +239,7 @@ def report(run_dir, database, output):
         raise ValueError('report retains exact assigned company denominator')
     with sqlite3.connect(database.resolve().as_uri()+'?mode=ro', uri=True) as conn:
         from data_sources.us_cn_hk_db import input_contexts
-        quotes = {r['ticker'].split(':')[-1]:r['market'].get('quote') or {} for r in input_contexts(conn)}
+        quotes = {r['ticker'][:6]:r['market'].get('quote') or {} for r in input_contexts(conn)}
         prices = dict(conn.execute('SELECT ticker,stock_price_listing FROM companies'))
     results = read_json(run_dir/'summary.json')['results']
     stories = {s.id:s for s in document.stories}

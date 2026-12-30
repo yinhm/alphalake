@@ -94,7 +94,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.evaluate_native_policy \
   --database workspace/valuation.sqlite \
   --recipe valuation/examples/native-cny-candidates.json \
   --selection-policy valuation/examples/native-assumption-selection.json \
-  --ticker SZSE:300866 --ticker SHSE:600519 \
+  --ticker 300866.SZ --ticker 600519.SH \
   --output workspace/derived/automatic-assumptions/new-run
 ```
 

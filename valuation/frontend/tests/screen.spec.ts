@@ -10,7 +10,7 @@ const dataset: ScreenDataset = {
   build_version:'test', built_at:'2026-10-21T01:00:00Z',limitations:[],content_hash:'b'.repeat(64),
 };
 const rows: ScreenRow[] = Array.from({length:65},(_,index)=>({
-  ticker:`SHSE:${600001+index}`,name:`合成公司${index+1}`,reference_industry:'Synthetic',admission:index===2?'blocked_required_inputs':'ready',
+  ticker:`${600001+index}.SH`,name:`合成公司${index+1}`,reference_industry:'Synthetic',admission:index===2?'blocked_required_inputs':'ready',
   financial_admission:'ready',missing_fields:index===2?['revenues']:[],reason:'synthetic',report_id:'test-company',url:'/research/test-company',mode:'native_conditions_with_company_story',
   condition_value_cny_per_share:index===2?null:index===0?0:100,close_cny:10,close_date:'2026-10-20',
   descriptive_difference_pct:index===1||index===2?null:index===0?-100:900,price_comparison_status:index===1?'unreconciled_post_period_capital_change':'capital_date_proxy',
@@ -52,7 +52,7 @@ async function mock(page:Page,empty=false) {
       return route.fulfill({json:body});
     }
     if(url.pathname==='/api/research/test-company')return route.fulfill({json:{
-      report:{contract:'alphalake-research-v1',id:'test-company',title:'合成公司报告',summary:'合成说明',kind:'initial_coverage',status:'complete',tickers:['SHSE:600001'],published_at:'2026-10-21T00:00:00Z',research_date:'2026-10-21',financial_period:'2026-06-30',information_as_of:dataset.information_as_of,share_date:'2026-06-30',run_ids:[],limitations:[],previous_id:null,report_file:'report'},
+      report:{contract:'alphalake-research-v1',id:'test-company',title:'合成公司报告',summary:'合成说明',kind:'initial_coverage',status:'complete',tickers:['600001.SH'],published_at:'2026-10-21T00:00:00Z',research_date:'2026-10-21',financial_period:'2026-06-30',information_as_of:dataset.information_as_of,share_date:'2026-06-30',run_ids:[],limitations:[],previous_id:null,report_file:'report'},
       files:[],document:{id:'report',label:'研究正文',path:'research/test-company/report.md',body_md:'## 合成研究正文'},
     }});
     unexpected.push(url.pathname);return route.fulfill({status:500,json:{detail:'unexpected'}});
@@ -78,7 +78,7 @@ test('screen loads without a company; search, URL restore, pagination and report
   expect(queries.at(-1)?.get('q')).toBe('600001');
   await page.reload();
   await expect(page.getByRole('link',{name:'合成公司1',exact:true})).toBeVisible();
-  await expect(page.getByRole('link',{name:'合成公司1',exact:true})).toHaveAttribute('href','/stock/SHSE:600001');
+  await expect(page.getByRole('link',{name:'合成公司1',exact:true})).toHaveAttribute('href','/stock/600001.SH');
   await page.getByRole('link',{name:'合成公司1研究',exact:true}).click();
   await expect(page.getByRole('heading',{name:'合成公司报告'})).toBeVisible();
   await page.getByRole('link',{name:'返回选股列表'}).click();
@@ -151,7 +151,7 @@ test('single-line rows show signed gaps, distinct bands and full hover informati
   expect(await row('合成公司5').locator('.screen-industry span').evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
   await zero.getByRole('button',{name:'详情 ＋'}).click();
   await expect(page.locator('.screen-row-detail')).toContainText('报价交易日');
-  await expect(page.locator('.screen-row-detail')).toContainText('SHSE:600001');
+  await expect(page.locator('.screen-row-detail')).toContainText('600001.SH');
 });
 
 test('mobile details expose hidden columns, keyboard works, empty/error states are explicit',async({page})=>{

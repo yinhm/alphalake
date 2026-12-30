@@ -90,6 +90,10 @@ def get_stock_price_currency(ticker: str) -> str | None:
     Ticker formats: 'SASE:2280', 'NasdaqGS:AAPL', etc.
     Returns None if exchange not recognized.
     """
+    if ticker.endswith(('.SH', '.SZ')):
+        return 'CNY'
+    if ticker.endswith('.HK'):
+        return 'HKD'
     if ":" not in ticker:
         return None
     exchange_prefix = ticker.split(":")[0]

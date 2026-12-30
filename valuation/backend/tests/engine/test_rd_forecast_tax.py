@@ -121,7 +121,7 @@ def test_explicit_tax_bridge_api_review_and_failed_patch_preserve_session(monkey
     monkeypatch.setattr(routes, '_get_damodaran_store', lambda: DamodaranStore())
     monkeypatch.setattr(routes, '_build_industry_lookup', lambda _: None)
     monkeypatch.setattr(session_store, '_sessions', {})
-    inputs = CompanyValuationInput(ticker='SHSE:600519', reporting_currency='CNY', stock_price_currency='CNY',
+    inputs = CompanyValuationInput(ticker='600519.SH', reporting_currency='CNY', stock_price_currency='CNY',
         period_date_10k='2025-12-31', raw_financials=[RawFinancials(fiscal_year=2025, revenues=1000,
             ebit=200, r_and_d_expense=100, shares_outstanding=10, bv_debt=0,
             cash_and_marketable_securities=0, minority_interests=0, cross_holdings=0)],

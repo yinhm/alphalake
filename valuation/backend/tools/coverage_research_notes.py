@@ -103,7 +103,7 @@ def prepare_batch(index_file, baseline_report_id, output, database):
         if (root/item['note']).resolve(strict=True) != note_file.with_suffix('.md').resolve(strict=True):
             raise ValueError('研究正文与结构化笔记必须同名配对')
         relative_path(root/item['note'])
-        key = ticker.lower().replace(':', '-')
+        key = ticker.lower().replace('.', '-')
         identifier, baseline_id = key+'-company-condition', key+'-baseline'
         native = read_report(baseline_rows[ticker]['report_id'])
         baseline_entry, baseline_file = verified_file(native, 'valuation')

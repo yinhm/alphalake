@@ -35,23 +35,22 @@ export const channels:Record<string,string> = {mainland:'境内',southbound:'港
 export function route(region:Region|null,code:string){
   const s=symbol(code)
   if(!region) return '待确认开户地区'
-  if(/^HK\.0\d{4}$/.test(s)) return region==='mainland'?'港股通':'香港本地'
-  if(validSymbol(s)) return region==='mainland'?'境内':s.startsWith('sh')?'沪股通':'深股通'
+  if(/^0\d{4}\.HK$/.test(s)) return region==='mainland'?'港股通':'香港本地'
+  if(validSymbol(s)) return region==='mainland'?'境内':s.endsWith('.SH')?'沪股通':'深股通'
   return '随代码匹配'
 }
 export function symbol(text:string) {
-  const s=text.normalize('NFKC').trim().toUpperCase().replace(/^SHSE:/,'SH').replace(/^SZSE:/,'SZ').replace(/^HKEX:/,'HK.')
-    .replace(/^(\d{6})\.(SH|SZ)$/,'$2$1').replace(/^(\d{5})\.HK$/,'HK.$1')
-  if(/^\d{5}$/.test(s)) return 'HK.'+s
-  if(/^[01536]\d{5}$/.test(s)) return ('56'.includes(s[0])?'sh':'sz')+s
-  return s.replace(/^(SH|SZ)/,m=>m.toLowerCase())
+  const s=text.normalize('NFKC').trim().toUpperCase()
+  if(/^\d{5}$/.test(s)) return s+'.HK'
+  if(/^[01536]\d{5}$/.test(s)) return s+('56'.includes(s[0])?'.SH':'.SZ')
+  return s
 }
 
 export function isFund(code:string) {
-  return /^(?:sh(?:5[012368]\d{4}|551\d{3})|sz1[56]\d{4})$/.test(symbol(code))
+  return /^(?:(?:5[012368]\d{4}|551\d{3})\.SH|1[56]\d{4}\.SZ)$/.test(symbol(code))
 }
 export function validSymbol(code:string) {
-  return /^(?:(?:sh6|sz[03])\d{5}|HK\.0\d{4})$/.test(symbol(code))||isFund(code)
+  return /^(?:6\d{5}\.SH|[03]\d{5}\.SZ|0\d{4}\.HK)$/.test(symbol(code))||isFund(code)
 }
 export const unit=(code:string)=>isFund(code)?'份':'股'
 

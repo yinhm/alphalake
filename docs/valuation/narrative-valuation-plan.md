@@ -188,7 +188,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.narrative_conditions \
 PYTHONPATH=valuation/backend .venv/bin/python -m tools.narrative_valuation prepare \
   --database workspace/valuation.sqlite \
   --coverage workspace/derived/cyclical-income-history/published-coverage.json \
-  --ticker SZSE:300866 --ticker SHSE:600519 \
+  --ticker 300866.SZ --ticker 600519.SH \
   --output workspace/derived/narrative-valuation/new-prepared
 
 # 人工审核并编辑new-prepared/stories.json后，使用新运行目录。

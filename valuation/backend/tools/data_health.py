@@ -8,6 +8,7 @@ import subprocess
 
 from data_sources import macro_pages, valuation_results
 from data_sources.paths import workspace_path
+from data_sources.research_reports import archive_symbols
 from data_sources.stock.pages import snapshot
 from data_sources.stock.metrics import quarter
 from tools.valuation_results import digest_value
@@ -124,7 +125,7 @@ def changed_guidance(meta, signatures, scope):
             or previous['period'] != meta['report_period'] or previous['period'] != meta['progress'].get('guidance')
             or previous['contract_version'] != 'earnings-guidance-context-v1' or previous['is_reported_actual']):
         return None
-    saved = notice_signatures(previous['observations'])
+    saved = {archive_symbols(k): v for k, v in notice_signatures(previous['observations']).items()}
     return sorted(t for t in scope if saved.get(t) != signatures.get(t))
 
 

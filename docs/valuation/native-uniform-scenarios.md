@@ -41,7 +41,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.evaluate_native_policy \
   --database workspace/valuation.sqlite \
   --recipe valuation/examples/native-cny-candidates.json \
   --selection-policy valuation/examples/native-assumption-selection.json \
-  --ticker SHSE:600519 --ticker SZSE:002032 \
+  --ticker 600519.SH --ticker 002032.SZ \
   --output workspace/derived/uniform-scenarios-new \
   --web http://127.0.0.1:8080
 

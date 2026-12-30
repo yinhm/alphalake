@@ -10,7 +10,7 @@
 
 ## 原文与前版
 
-`TICKER` 取完整证券 ID，如 `SHSE:688018`。正式研究写作前冻结事实。干净首覆不查旧值，更新则先锁定前版。
+`TICKER` 取完整证券 ID，如 `688018.SH`。正式研究写作前冻结事实。干净首覆不查旧值，更新则先锁定前版。
 
 ```bash
 ./alphalake research report freeze "$TICKER"
@@ -41,7 +41,7 @@ pdftotext -layout -f "$N" -l "$N" "$PDF" -
 | 从SQLite准备原生条件、完整显式请求交付 | `./alphalake valuation run --prepare-inputs --ticker …`，可加已确认`--overrides`；已有请求用互斥的`--explicit-input`。 |
 | 主张／证据到年度故事 | `./alphalake valuation story prepare/run/verify/compare`；prepare需同版`alphalake-native-coverage-v1`收据。 |
 | 既有专项／行业政策 | `./alphalake valuation policy`，消费BatchPolicy；检查`alphalake-company-valuation-v1`及selection，不从候选自行选价。 |
-| 最新业绩同比拆解 | `./alphalake research evidence SZSE:300866`，用实际证券替换示例。可用重复的 `--peer 证券ID` 做[同业检验](operating-analysis.md#同业检验)。用 `--report-id` 检查利润率靠什么兑现、现金最紧在哪一年，见[原模型利润率与投入](forecast-checks.md#检验利润率需要什么经营变化)。先看[单季与累计底稿](operating-analysis.md#单季与累计底稿)，再核对改变判断的差额。 |
+| 最新业绩同比拆解 | `./alphalake research evidence 300866.SZ`，用实际证券替换示例。可用重复的 `--peer 证券ID` 做[同业检验](operating-analysis.md#同业检验)。用 `--report-id` 检查利润率靠什么兑现、现金最紧在哪一年，见[原模型利润率与投入](forecast-checks.md#检验利润率需要什么经营变化)。先看[单季与累计底稿](operating-analysis.md#单季与累计底稿)，再核对改变判断的差额。 |
 | 标准经营依据与经济审阅 | `./alphalake research facts`、`./alphalake valuation review`；来源金额元与估值百万元分开。 |
 | 研究图表 | `./alphalake research charts --input … --output …`，仅绘制已核对数据和现有引擎输出，写新研究目录；不改事实、参数或页面。[图表输入与交付](charts.md) |
 | 经营证据与预测约束 | `./alphalake research constraints`；保留公司分母，核对单位／期间、分部增长贡献及显式条件；区分历史归因、条件关系和未建立，半年结构不套入TTM。 |

@@ -124,7 +124,7 @@ def test_api_tax_rejection_preserves_session_and_review_uses_valued_tail(monkeyp
     monkeypatch.setattr(routes,'_get_damodaran_store',lambda: DamodaranStore())
     monkeypatch.setattr(routes,'_build_industry_lookup',lambda _: None)
     monkeypatch.setattr(session_store,'_sessions',{})
-    inputs=dict(ticker='SHSE:600519',reporting_currency='CNY',stock_price_currency='CNY',
+    inputs=dict(ticker='600519.SH',reporting_currency='CNY',stock_price_currency='CNY',
         period_date_10k='2025-12-31',raw_financials=[dict(fiscal_year=2025,revenues=1000,ebit=200,
             shares_outstanding=10,bv_debt=0,cash_and_marketable_securities=0,minority_interests=0,cross_holdings=0)],
         macro_inputs=dict(risk_free_rate=.04,equity_risk_premium=.04,tax_rate_marginal=.25),

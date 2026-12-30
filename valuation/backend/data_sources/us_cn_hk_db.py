@@ -331,7 +331,7 @@ def publication_scope(connection):
     result = []
     for ticker, name in connection.execute('SELECT ticker,company_name FROM companies ORDER BY ticker'):
         context = contexts.get(ticker)
-        if (not ticker.startswith(('SHSE:','SZSE:')) or context is None
+        if (not ticker.endswith(('.SH', '.SZ')) or context is None
                 or type(context.get('instrument_id')) is not int or context['instrument_id']<=0):
             raise ValueError('published canonical security identity missing/invalid: '+ticker)
         result.append(dict(instrument_id=context['instrument_id'],ticker=ticker,name=name))

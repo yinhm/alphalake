@@ -98,7 +98,7 @@ def rebuild(db, owner, pid):
         for v in b['positions'].values():
             cost = v['cost'] or {}
             db.execute('INSERT INTO position VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-                       (owner,aid,p.ticker(v['symbol']),v['instrument_id'],v['shares'],v['verified_day'],v['channel'],
+                       (owner,aid,v['symbol'],v['instrument_id'],v['shares'],v['verified_day'],v['channel'],
                         *p.cost_fields(v),cost.get('basis'),cost.get('source')))
         db.executemany('INSERT INTO cash_balance VALUES(?,?,?,?)',
                        [(owner,aid,k,p.cents(v)) for k,v in b['cash'].items()])
@@ -132,7 +132,7 @@ def entries(db, owner, pid, end=None):
 
 
 def native(symbol):
-    return 'HKD' if symbol.startswith('HK.') else 'CNY'
+    return 'HKD' if symbol.endswith('.HK') else 'CNY'
 
 
 def basis(pos):
@@ -285,7 +285,7 @@ def rolled(db, owner, pid, day):
             confirmed = db.execute("SELECT * FROM reconciliation WHERE id=? AND owner_id=? AND account_id=?",
                                    (b['snapshot_id'],owner,a['id'])).fetchone()
         a['source'] = 'ledger' if b['traded'] else ('confirmed' if b['day']==day else 'carried')
-        a['snapshot'] = dict(positions=sorted(b['positions'].values(),key=lambda x:p.ticker(x['symbol'])),
+        a['snapshot'] = dict(positions=sorted(b['positions'].values(),key=lambda x:x['symbol']),
             cash=b['cash'], as_of=day if b['traded'] else b['day'], opening=b['opening'],
             confirmed_at=b['updated'],
             reason='交易流水' if b['traded'] else confirmed['reason'])

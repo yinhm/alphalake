@@ -4,7 +4,7 @@ import { unit, channels, regions, route, fmt, symbol, type Activity, type Api, t
 
 const actions:Record<string,string> = {buy:'买入',sell:'卖出',dividend:'现金分红',deposit:'入金',withdraw:'出金',
   transfer:'证券转仓',cash_transfer:'现金划转',fx:'换汇',adjust:'核定股数',opening:'期初',balance:'收盘余额'}
-const currency=(e:Activity)=>e.currency??(e.symbol?.startsWith('HK')?'HKD':'CNY')
+const currency=(e:Activity)=>e.currency??(e.symbol?.endsWith('.HK')?'HKD':'CNY')
 const opposite=(c:string)=>c==='HKD'?'CNY':'HKD'
 type Props = {pid:string;day:string;detail:Detail;api:Api;run:Run;discard:()=>boolean;
   changed:(value:boolean)=>void;refresh:(msg:string,id?:string)=>Promise<void>;overview:()=>Promise<void>;selected?:string}

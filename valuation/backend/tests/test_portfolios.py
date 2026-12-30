@@ -22,14 +22,14 @@ def prices(day, symbols, since, history=None, *, fundamentals=False):
     fx = dict(value='0.85507', fixing_date=day, release_id=1, age_days=0)
     rows = []
     for i, (symbol, price, company) in enumerate([
-        ('sh600941', '106.25', 13), ('sz300866', '125', None),
-        ('HK.00941', '79.20', 13), ('HK.00700', '351.8', None)], 1):
+        ('600941.SH', '106.25', 13), ('300866.SZ', '125', None),
+        ('00941.HK', '79.20', 13), ('00700.HK', '351.8', None)], 1):
         if symbol not in symbols:
             continue
-        hk = symbol.startswith('HK')
+        hk = symbol.endswith('.HK')
         rows.append(dict(symbol=symbol, price_status='same_day', name=symbol, instrument_id=i,
                          price_date=day, list_code='test', close=D(price), company_id=company,
-                         exchange_mic='XHKG' if hk else 'XSHG' if symbol.startswith('sh') else 'XSHE',
+                         exchange_mic='XHKG' if hk else 'XSHG' if symbol.endswith('.SH') else 'XSHE',
                          currency='HKD' if hk else 'CNY', fx_cny=D(fx['value']) if hk else D(1)))
     body = dict(day=day, hkd=fx, prices=rows, actions=[])
     if history:
@@ -58,8 +58,8 @@ def demo(local):
         return p.Balance(id=ids[i], previous_id=None, cash=cash,
                          positions=[p.Holding(symbol=s, shares=n) for s, n in positions])
     return pid, p.Batch(day=DAY, accounts=[
-        balance(0, {'CNY': '20000'}, [('sh600941', '500'), ('sz300866', '400')]),
-        balance(1, {'HKD': '5000'}, [('HK.00941', '1000'), ('HK.00700', '200')])])
+        balance(0, {'CNY': '20000'}, [('600941.SH', '500'), ('300866.SZ', '400')]),
+        balance(1, {'HKD': '5000'}, [('00941.HK', '1000'), ('00700.HK', '200')])])
 
 
 def confirm(pid, r):
@@ -83,11 +83,11 @@ def test_portfolio_daily_view_and_revisions(demo, monkeypatch):
     assert sorted(a['total'] for a in v['accounts']) == ['123125.00', '132159.62']
     markets = {m['key']: m for m in v['markets']}
     assert set(markets) == {'CN_A', 'XHKG'}
-    assert markets['CN_A']['codes'] == ['SHSE:600941', 'SZSE:300866']
+    assert markets['CN_A']['codes'] == ['300866.SZ', '600941.SH']
     assert (markets['CN_A']['amount'], markets['CN_A']['weight']) == ('103125.00', '40.40')
     assert v['top5'] == '90.49' and v['fund_weight'] == '0.00'
     assert {g['key'] for g in v['issuers'] if not g['fund']} == {
-        'company:13', 'single:SZSE:300866', 'single:HKEX:00700'}
+        'company:13', 'single:300866.SZ', 'single:00700.HK'}
     assert len(v['issuers']) == 3 and v['issuers'][0]['weight'] == '47.34'
     for price, fx, result in [(-1000, 0, '-12084.65'), (0, -500, '-6607.98'), (-1000, -500, '-18354.03')]:
         assert p.view(OWNER, pid, DAY, p.Shock(day=DAY, digest=v['digest'], issuer='company:13', price_bp=price, hkd_bp=fx))['change'] == result
@@ -136,9 +136,9 @@ def test_edit_conflict_and_explicit_removal(demo):
     with pytest.raises(HTTPException, match='重复证券'):
         confirm(pid, r)
     with pytest.raises(ValidationError):
-        p.Holding(symbol='HK.00941', shares='1手')
+        p.Holding(symbol='00941.HK', shares='1手')
     with pytest.raises(ValidationError):
-        p.Holding(symbol='HK.80941', shares='200')
+        p.Holding(symbol='80941.HK', shares='200')
     with pytest.raises(ValidationError):
         p.Batch.model_validate(dict(day=DAY, accounts=[dict(r.accounts[0].model_dump(), cash={'CNY': '-1'})]))
     with store.connect() as db:
@@ -160,7 +160,7 @@ def test_cash_only_zero_and_unverified(demo):
     assert confirm(pid, r) == 2
     zero = value(pid)
     assert zero['total'] == '0.00' and zero['hkd'] is None
-    r.accounts[0].positions = [p.Holding(symbol='sh600123', shares='100')]
+    r.accounts[0].positions = [p.Holding(symbol='600123.SH', shares='100')]
     assert confirm(pid, r) == 1
     assert value(pid)['issues'] == 1
 
@@ -168,7 +168,7 @@ def test_cash_only_zero_and_unverified(demo):
 def test_events_and_ownership(demo, monkeypatch):
     pid, r = demo
     confirm(pid, r)
-    event = dict(symbol='HK.00941', action_date=NEXT, action_type='scale')
+    event = dict(symbol='00941.HK', action_date=NEXT, action_type='scale')
     def events(*args):
         return dict(prices(*args), actions=[event])
     monkeypatch.setattr(p, 'market', events)
@@ -356,22 +356,22 @@ def test_review_uses_matching_batch_security_and_date_only(demo, monkeypatch):
         db.execute("INSERT INTO screen_selection VALUES(1,'frozen',NULL)")
         db.execute("""INSERT INTO research_report VALUES('sample','initial_coverage',?,
                     '2026-12-27T10:30:00+08:00',NULL,'','{}','sha')""", (DAY,))
-        db.execute("INSERT INTO research_security VALUES('sample','SHSE:600941')")
-    row = dict(ticker='SHSE:600941', grade='B', report_id='sample', admission='ready',
+        db.execute("INSERT INTO research_security VALUES('sample','600941.SH')")
+    row = dict(ticker='600941.SH', grade='B', report_id='sample', admission='ready',
                comparison_display_status='capital_date_proxy', close_cny=106.25,
                close_date=DAY, share_date='2026-09-30', financial_period='2026-09-30', descriptive_difference_pct=9.5)
     monkeypatch.setattr(p, 'file_digest', lambda path: 'snapshot')
     meta = dict(sqlite_sha256='snapshot', built_at='2026-12-28T12:00:00+08:00', information_as_of='2026-12-26T03:00:00+08:00')
     def dataset(*args):
-        return dict(dataset=meta, rows=[row, dict(row, ticker='HKEX:00941')]), None, 'hash'
+        return dict(dataset=meta, rows=[row, dict(row, ticker='00941.HK')]), None, 'hash'
     monkeypatch.setattr(p, 'read_dataset', dataset)
     v = value(pid)
-    assert set(v['research']) == {'SHSE:600941'}
-    assert v['research']['SHSE:600941']['difference'] == 9.5
+    assert set(v['research']) == {'600941.SH'}
+    assert v['research']['600941.SH']['difference'] == 9.5
     assert v['comparable'] == v['linked'] == '23.00'
     meta.update(sqlite_sha256='different')
     stale = value(pid)
-    assert stale['comparable'] == '0.00' and stale['research']['SHSE:600941']['historical']
+    assert stale['comparable'] == '0.00' and stale['research']['600941.SH']['historical']
     meta.update(sqlite_sha256='snapshot')
     for level in ('C', 'D'):
         row.update(grade=level)
@@ -384,12 +384,12 @@ def test_review_uses_matching_batch_security_and_date_only(demo, monkeypatch):
 
 def test_repeated_security_aggregates_cash_once_and_rejects_race(demo, monkeypatch):
     pid, r = demo
-    r.accounts[1].positions.append(p.Holding(symbol='sz300866', shares='75'))
+    r.accounts[1].positions.append(p.Holding(symbol='300866.SZ', shares='75'))
     r.accounts[1].cash['CNY'] = '3.05'
     confirm(pid, r)
     v = value(pid)
     assert v['total'] == '264662.67'
-    assert next(a['amount'] for a in v['securities'] if a['key'] == 'SZSE:300866') == '59375.00'
+    assert next(a['amount'] for a in v['securities'] if a['key'] == '300866.SZ') == '59375.00'
     def change(*args):
         with store.connect(write=True) as db:
             p.add_account(db, OWNER, pid, p.NewAccount(day=DAY, alias='新成员',region='hongkong'))
@@ -422,7 +422,7 @@ def get_book(pid, day=NEXT):
 def test_ledger_book_costs_actions_void_and_replay(demo):
     pid, batch = demo
     a, b = [r.id for r in batch.accounts]
-    s = 'sh600941'
+    s = '600941.SH'
     changes = [entry(a, 'opening', 'o'), entry(b, 'opening', 'o'),
                entry(a, 'deposit', 'cash', currency='CNY', amount='5000'),
                entry(a, 'buy', 'b1', symbol=s, shares=10, price='95', fee='2'),
@@ -480,7 +480,7 @@ def test_opening_and_independent_reconciliation(demo):
     post(pid, *openings)
     assert value(pid, DAY)['total'] == '255284.62'
     assert all(a['source']=='ledger' for a in value(pid, DAY)['accounts'])
-    sale = entry(a, 'sell', 's', symbol='sh600941', shares=100, price='101')
+    sale = entry(a, 'sell', 's', symbol='600941.SH', shares=100, price='101')
     with pytest.raises(HTTPException, match='次日'):
         post(pid, sale)
     req = l.Post(entries=[dict(sale,day=NEXT)])
@@ -493,7 +493,7 @@ def test_opening_and_independent_reconciliation(demo):
     batch.day = NEXT
     confirm(pid, batch)
     gap = get_book(pid)['balances'][a]['reconciliation']
-    assert {x['key'] for x in gap['differences']} == {'sh600941','CNY'}
+    assert {x['key'] for x in gap['differences']} == {'600941.SH','CNY'}
     assert get_book(pid)['balances'][a]['cash']['CNY'] == '30101.00'
     with pytest.raises(HTTPException):
         l.post('stranger', pid, req)
@@ -523,7 +523,7 @@ def test_ledger_http_contract(local, demo):
 def test_performance_flows_benchmarks_and_partial(demo, monkeypatch):
     pid, batch = demo
     a, b = [r.id for r in batch.accounts]
-    s = 'sh600941'
+    s = '600941.SH'
     post(pid, entry(a,'opening','begin'), entry(b,'opening','begin'),
         entry(a,'deposit','c',currency='CNY',amount='1000'),
         entry(a,'buy','b',symbol=s,shares=10,price='100'),
@@ -566,7 +566,7 @@ def test_performance_flows_benchmarks_and_partial(demo, monkeypatch):
 def test_share_verification_and_unmatched_cash_flow(demo, monkeypatch):
     pid, batch = demo
     a, b = [r.id for r in batch.accounts]
-    s = 'HK.00941'
+    s = '00941.HK'
     opening = entry(a,'opening','start')
     post(pid,opening,entry(b,'opening','start'),
          entry(a,'deposit','amount',currency='HKD',amount='2000'),
@@ -657,7 +657,7 @@ def test_cost_per_share_and_account_routes(demo):
         p.edit_account(db, OWNER, pid, batch.accounts[0].id, p.AccountEdit(
             alias='新名称', region='hongkong', previous_alias='内地', previous_region='mainland'))
     lines = {i['symbol']: i['channel'] for i in value(pid)['lines'] if i.get('symbol')}
-    assert lines == {'sh600941':'sh_connect', 'sz300866':'sz_connect', 'HK.00941':'hongkong', 'HK.00700':'hongkong'}
+    assert lines == {'600941.SH':'sh_connect', '300866.SZ':'sz_connect', '00941.HK':'hongkong', '00700.HK':'hongkong'}
     assert value(pid)['total'] == old['total']
     pos.cost.unit_amount = '99999999999999'
     with pytest.raises(HTTPException, match='总成本'):
@@ -667,7 +667,7 @@ def test_cost_per_share_and_account_routes(demo):
 def test_transfer_and_dividend_use_account_channel(demo):
     pid, batch = demo
     a, b = [r.id for r in batch.accounts]
-    symbol = 'HK.00941'
+    symbol = '00941.HK'
     dividend = entry(a, 'dividend', 'div', symbol=symbol, currency='HKD', amount='100', fee='2')
     with pytest.raises(ValidationError):
         l.Entry(**dividend)
@@ -714,7 +714,7 @@ def test_date_view_mixes_sources_without_lookahead_or_double_counting(demo):
     with store.connect() as db:
         sid = p.snapshot(db, OWNER, a.id, DAY)['id']
     post(pid, entry(a.id,'opening','o',snapshot_id=sid),
-         entry(a.id,'sell','s',NEXT,symbol='sh600941',shares=100,price='101'))
+         entry(a.id,'sell','s',NEXT,symbol='600941.SH',shares=100,price='101'))
     assert value(pid, DAY)['total'] == '255284.62'
     next_view = value(pid, NEXT)
     assert next_view['total'] == '254759.62'
@@ -811,16 +811,16 @@ def test_upgrade_keeps_cash_and_trades(tmp_path,monkeypatch,version):
 def test_fund_positions_and_untracked_warnings(demo, monkeypatch):
     pid, batch = demo
     account = batch.accounts[0]
-    account.positions = [p.Holding(symbol=s, shares='1000') for s in ('sz161130', 'sh511880')]
+    account.positions = [p.Holding(symbol=s, shares='1000') for s in ('161130.SZ', '511880.SH')]
     account.cash = {'CNY': '0'}
     batch.accounts = [account]
     with pytest.raises(ValidationError):
-        p.Holding(symbol='sz511880', shares='1')
+        p.Holding(symbol='511880.SZ', shares='1')
     with pytest.raises(ValidationError):
-        p.Holding(symbol='sh161130', shares='1')
+        p.Holding(symbol='161130.SH', shares='1')
     def funds(day, symbols, since, history=None):
         body = prices(day, symbols, since, history)
-        for i, (code, close) in enumerate([('sz161130','4.528'),('sh511880','100.045')], 10):
+        for i, (code, close) in enumerate([('161130.SZ','4.528'),('511880.SH','100.045')], 10):
             body['prices'].append(dict(symbol=code, instrument_id=i, instrument_type='etf', name=code,
                 list_code='portfolio_funds', price_status='same_day', currency='CNY', fx_cny=D(1), close=D(close)))
         return body
@@ -833,12 +833,12 @@ def test_fund_positions_and_untracked_warnings(demo, monkeypatch):
     with store.connect() as db:
         sid = p.snapshot(db,OWNER,account.id,DAY)['id']
     post(pid,entry(account.id,'opening','fund-open',snapshot_id=sid),
-         entry(account.id,'sell','fund-sale',NEXT,symbol='sz161130',shares=100,price='4.5'))
+         entry(account.id,'sell','fund-sale',NEXT,symbol='161130.SZ',shares=100,price='4.5'))
     assert value(pid,NEXT)['known']=='104570.20'
-    account.positions.append(p.Holding(symbol='sz160000',shares='1'))
+    account.positions.append(p.Holding(symbol='160000.SZ',shares='1'))
     account.previous_id = sid
     warnings = p.confirm(OWNER,pid,batch)['warnings']
-    assert len(warnings)==1 and 'sz160000' in warnings[0] and '暂不计价' in warnings[0]
+    assert len(warnings)==1 and '160000.SZ' in warnings[0] and '暂不计价' in warnings[0]
 
 
 def test_latest_price_and_later_identity_are_view_only(demo, monkeypatch):
@@ -863,11 +863,11 @@ def test_latest_price_and_later_identity_are_view_only(demo, monkeypatch):
     first = DAY
     v = value(pid)
     assert v['total'] == '255284.62'
-    assert next(line for line in v['lines'] if line['symbol'] == 'HK.00700')['price_date'] == '2026-12-24'
+    assert next(line for line in v['lines'] if line['symbol'] == '00700.HK')['price_date'] == '2026-12-24'
     first = NEXT
     assert value(pid)['total'] is None
     with store.connect() as db:
-        assert db.execute("SELECT instrument_id FROM position WHERE ticker='HKEX:00700'").fetchone()[0] is None
+        assert db.execute("SELECT instrument_id FROM position WHERE ticker='00700.HK'").fetchone()[0] is None
 
 
 def test_initial_diluted_cost_sale_and_void(demo):
@@ -875,7 +875,7 @@ def test_initial_diluted_cost_sale_and_void(demo):
     a = batch.accounts[0]
     a.positions[0].cost = p.Cost(unit_amount='10', currency='CNY')
     confirm(pid, batch)
-    post(pid, entry(a.id, 'sell', 'partial', NEXT, symbol='sh600941', shares=100, price='101', fee='5'))
+    post(pid, entry(a.id, 'sell', 'partial', NEXT, symbol='600941.SH', shares=100, price='101', fee='5'))
     book = get_book(pid)
     sale = next(e for e in book['entries'] if e['kind'] == 'sell')
     assert sale['realized'] is None
@@ -887,7 +887,7 @@ def test_initial_diluted_cost_sale_and_void(demo):
     post(pid, void_id=sale['id'], reason='重复')
     restored = get_book(pid)['balances'][a.id]
     assert not restored['traded']
-    assert next(x for x in restored['positions'] if x['symbol']=='sh600941')['cost']['amount']=='5000.00'
+    assert next(x for x in restored['positions'] if x['symbol']=='600941.SH')['cost']['amount']=='5000.00'
 
 
 def test_top_five_includes_standalone_stocks_and_skips_larger_fund(demo, monkeypatch):
@@ -895,14 +895,14 @@ def test_top_five_includes_standalone_stocks_and_skips_larger_fund(demo, monkeyp
     a, b = batch.accounts
     a.cash = {'CNY':'100'}
     b.cash = {}
-    a.positions = [p.Holding(symbol='sh511880', shares='100')]
-    a.positions.extend(p.Holding(symbol=f'sh60000{i}', shares=str(i)) for i in range(1,7))
-    b.positions = [p.Holding(symbol='sh600006', shares='1')]
+    a.positions = [p.Holding(symbol='511880.SH', shares='100')]
+    a.positions.extend(p.Holding(symbol=f'60000{i}.SH', shares=str(i)) for i in range(1,7))
+    b.positions = [p.Holding(symbol='600006.SH', shares='1')]
 
     def market(day, symbols, since, history=None):
         body = prices(day, [], since, history)
         body['prices'] = [dict(symbol=s, instrument_id=i, name=s, price_status='same_day',
-            instrument_type='etf' if s=='sh511880' else 'equity', exchange_mic='XSHG',
+            instrument_type='etf' if s=='511880.SH' else 'equity', exchange_mic='XSHG',
             list_code='test', currency='CNY', fx_cny=D(1), close=D(10))
             for i,s in enumerate(sorted(symbols),1)]
         return body
@@ -914,7 +914,7 @@ def test_top_five_includes_standalone_stocks_and_skips_larger_fund(demo, monkeyp
     assert v['fund_weight'] == '75.76'
     assert v['top5'] == '15.91'  # (7 + 5 + 4 + 3 + 2) × 10 / 1320
     first = next(g for g in v['issuers'] if not g['fund'])
-    assert first['key'] == 'single:SHSE:600006' and first['amount'] == '70.00'
+    assert first['key'] == 'single:600006.SH' and first['amount'] == '70.00'
 
 
 def test_decision_targets_and_history(demo):
@@ -955,7 +955,7 @@ def test_v8_upgrade(local, demo):
 def test_contributions_cash_fx_sale_fees_and_linking(demo, monkeypatch):
     pid, batch = demo
     a, b = [r.id for r in batch.accounts]
-    s = 'HK.00941'
+    s = '00941.HK'
     end = '2026-12-30'
     post(
         pid,
@@ -1004,7 +1004,7 @@ def test_risk_drops_closed_days_and_distributions(demo):
             prices={
                 x['symbol']: dict(
                     close=100 + (i % 5),
-                    tradeday=i != 3 or x['symbol'] != 'sh600941',
+                    tradeday=i != 3 or x['symbol'] != '600941.SH',
                     instrument_id=x['instrument_id'],
                 )
                 for x in v['lines']
@@ -1017,7 +1017,7 @@ def test_risk_drops_closed_days_and_distributions(demo):
         v,
         dict(
             history=history,
-            actions=[dict(symbol='sh600941', action_type='distribution', action_date='2026-01-10')],
+            actions=[dict(symbol='600941.SH', action_type='distribution', action_date='2026-01-10')],
         ),
         60,
         'issuer',
@@ -1054,13 +1054,13 @@ def test_fundamentals_period_and_basis(demo, monkeypatch):
         db = sqlite3.connect(':memory:')
         db.executescript("""
           CREATE TABLE stock_company(ticker,instrument_id,financial);
-          INSERT INTO stock_company VALUES('SZSE:300866',2,0);
+          INSERT INTO stock_company VALUES('300866.SZ',2,0);
           CREATE TABLE stock_financials(ticker,report_period,available_at,total_shares,net_income_parent_ttm,
             equity_parent,revenue_ttm,operating_profit_ttm,operating_cash_flow_ttm,capital_expenditure_cash_ttm);
           INSERT INTO stock_financials VALUES
-            ('SZSE:300866','2026-09-30','2026-12-28 16:00:00+00',10,300,800,60,20,50,5),
-            ('SZSE:300866','2026-06-30','2026-08-30 16:00:00+00',10,50,500,120,20,40,5),
-            ('SZSE:300866','2025-06-30','2025-08-30 16:00:00+00',10,40,300,100,10,30,6);
+            ('300866.SZ','2026-09-30','2026-12-28 16:00:00+00',10,300,800,60,20,50,5),
+            ('300866.SZ','2026-06-30','2026-08-30 16:00:00+00',10,50,500,120,20,40,5),
+            ('300866.SZ','2025-06-30','2025-08-30 16:00:00+00',10,40,300,100,10,30,6);
         """)
         yield db, {}
         db.close()
@@ -1073,12 +1073,12 @@ def test_fundamentals_period_and_basis(demo, monkeypatch):
         line['instrument_type'] = 'equity'
     result = analysis.fundamentals(v, {})
     assert result['summary']['pe']['value'] == 25
-    pair = next(x for x in result['rows'] if x['code']=='SZSE:300866')['comparison']['cash']
+    pair = next(x for x in result['rows'] if x['code']=='300866.SZ')['comparison']['cash']
     assert pair == [30/10**8,40/10**8]
     assert result['summary']['growth']['value'] == 20
     assert result['summary']['roe']['value'] == 12.5
     assert result['summary']['pe']['coverage'] < 100
-    assert not any('pe' in x for x in result['rows'] if x['code'].startswith('HKEX:'))
+    assert not any('pe' in x for x in result['rows'] if x['code'].endswith('.HK'))
 
 
 def test_daily_profit_excludes_deposit_and_opening(demo):
@@ -1100,19 +1100,19 @@ def test_trade_decision_exit_and_private_review(demo):
         entry(a, 'opening', 'start'),
         entry(b, 'opening', 'start'),
         entry(a, 'deposit', 'money', currency='CNY', amount='1000'),
-        entry(a, 'buy', 'buy', symbol='sz300866', shares=1, price='99'),
-        entry(a, 'sell', 'sell', NEXT, symbol='sz300866', shares=1, price='100'),
+        entry(a, 'buy', 'buy', symbol='300866.SZ', shares=1, price='99'),
+        entry(a, 'sell', 'sell', NEXT, symbol='300866.SZ', shares=1, price='100'),
     )
     with store.connect() as db:
         ids = [r['id'] for r in l.entries(db, OWNER, pid) if r['kind'] in ('buy', 'sell')]
     v = value(pid, NEXT)
-    assert v['exited'][0]['symbol'] == 'sz300866'
+    assert v['exited'][0]['symbol'] == '300866.SZ'
     p.view(
         OWNER,
         pid,
         NEXT,
         p.Decision(
-            day=NEXT, digest=v['digest'], subject='SZSE:300866', action='清仓', entries=ids, reason='论点被推翻'
+            day=NEXT, digest=v['digest'], subject='300866.SZ', action='清仓', entries=ids, reason='论点被推翻'
         ),
     )
     result = review(pid, NEXT, DAY)
@@ -1140,7 +1140,7 @@ def test_hk_fiscal_ttm_currency_and_incomplete_reports(demo):
     pid, batch = demo
     confirm(pid, batch)
     v = value(pid)
-    hk = next(x for x in v['lines'] if x['symbol'] == 'HK.00700')
+    hk = next(x for x in v['lines'] if x['symbol'] == '00700.HK')
     data = []
     for year, period, end, income in [
         (2027, 'H1', '2026-09-30', 40), (2026, 'FY', '2026-03-31', 100),
@@ -1154,7 +1154,7 @@ def test_hk_fiscal_ttm_currency_and_incomplete_reports(demo):
         data.append(dict(row, statement_type='balance', equity=income*10))
     def result():
         r = analysis.fundamentals(v, dict(reports=data))
-        return next(x for x in r['rows'] if x['code']=='HKEX:00700'), r['summary']
+        return next(x for x in r['rows'] if x['code']=='00700.HK'), r['summary']
 
     x, summary = result()
     assert x['pe'] == pytest.approx(351.8 * 0.85507 * 1000 / (120 * 7))
@@ -1181,7 +1181,7 @@ def test_hk_capital_periods_loss_and_units(demo):
     rows = []
     for year, period, end in [(2026, 'H1', '2026-06-30'), (2025, 'FY', '2025-12-31'),
                               (2025, 'H1', '2025-06-30'), (2024, 'FY', '2024-12-31')]:
-        common = dict(symbol='HK.00700', instrument_id=4, fiscal_year=year, fiscal_period=period,
+        common = dict(symbol='00700.HK', instrument_id=4, fiscal_year=year, fiscal_period=period,
                       report_period=end, currency='USD', fx='7', total_shares=1000,
                       effective_date=DAY, source_layout='NORMAL_HK', accounting_standards='UAS')
         rows.extend([
@@ -1192,7 +1192,7 @@ def test_hk_capital_periods_loss_and_units(demo):
         ])
     def read():
         result = analysis.fundamentals(v, dict(reports=rows))
-        return next(r for r in result['rows'] if r['code']=='HKEX:00700'), result['summary']
+        return next(r for r in result['rows'] if r['code']=='00700.HK'), result['summary']
 
     r, summary = read()
     size = 1000 * 351.8 * 0.85507 / 7
@@ -1208,3 +1208,20 @@ def test_hk_capital_periods_loss_and_units(demo):
     for row in rows:
         row['disclosed_debt'] = None
     assert read()[0]['netDebt'] is None
+
+
+def test_v9_symbol_upgrade(local, demo):
+    pid, batch = demo
+    confirm(pid, batch)
+    before = value(pid)
+    with store.connect(write=True) as db:
+        for table in ('position', 'reconciliation_position'):
+            db.execute(f"""UPDATE {table} SET ticker=CASE substr(ticker,-2)
+                       WHEN 'HK' THEN 'HKEX:' WHEN 'SZ' THEN 'SZSE:' ELSE 'SHSE:' END
+                       ||substr(ticker,1,instr(ticker,'.')-1)""")
+        db.execute('PRAGMA user_version=9')
+    portfolio_setup.setup()
+    portfolio_setup.setup()
+    assert value(pid) == before
+    with pytest.raises(ValidationError):
+        p.Holding(symbol='HKEX:00700', shares='1')

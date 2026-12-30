@@ -122,9 +122,9 @@ func Normalize(rows []Row, expectedPeriod string) ([]domain.EarningsGuidance, []
 		if len(parts) == 2 && regexp.MustCompile(`^[0-9]{6}$`).MatchString(parts[0]) && parts[0] == row.Code {
 			switch parts[1] {
 			case "SH":
-				mic, ticker = "XSHG", "SHSE:"+row.Code
+				mic, ticker = "XSHG", row.Code+".SH"
 			case "SZ":
-				mic, ticker = "XSHE", "SZSE:"+row.Code
+				mic, ticker = "XSHE", row.Code+".SZ"
 			case "BJ":
 				mic, ticker = "XBSE", "BSE:"+row.Code
 			}

@@ -290,7 +290,7 @@ def run(database, output, scope_file, tickers=None):
             row = dict(ticker=ticker, industry=industry, canonical_scope=canonical, scope=scope, variants={}, selected_scenario=None,
                 profit_scope=profits.get(ticker, dict(status='not_exported_in_current_standard_scope')))
             rows.append(row)
-            if not re.fullmatch(r'(?:SHSE|SZSE):[0-9]{6}', ticker):
+            if not re.fullmatch(r'[0-9]{6}\.(?:SH|SZ)', ticker):
                 row['status'] = 'outside_market_scope'
             elif scope['profile'] is None:
                 row['status'] = scope['status']

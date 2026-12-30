@@ -12,7 +12,7 @@ from tools.quarterly_review import aggregate, growth, industry_root, METRICS
 def source(tmp_path):
     def save(name, rows):
         (tmp_path / (name + '.jsonl')).write_text(''.join(json.dumps(r) + '\n' for r in rows))
-    scope = [dict(instrument_id=i, ticker=f'SZSE:30000{i}', name=f'合成{i}') for i in range(1, 5)]
+    scope = [dict(instrument_id=i, ticker=f'30000{i}.SZ', name=f'合成{i}') for i in range(1, 5)]
     save('companies', scope)
     fields = {m.source: ('instant' if m.kind == 'balance' else 'ytd') for m in METRICS}
     fields.update({m.direct: 'quarter' for m in METRICS if m.direct})

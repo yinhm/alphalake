@@ -6,6 +6,7 @@ import secrets
 import sqlite3
 
 from application import store
+from tools.migrate_symbols import migrate, position_code
 
 KEY = Path(__file__).resolve().parents[3] / 'config' / 'portfolio.token'
 
@@ -46,6 +47,8 @@ def upgrade_ledger(db):
             db.execute(sql)
     for r in db.execute('SELECT * FROM old_account_entry ORDER BY id'):
         e = json.loads(r['payload'])
+        if e.get('symbol'):
+            e['symbol'] = position_code(e['symbol'])
         for k in ('account_id','target_id','day','kind','snapshot_id','external_id'):
             if e.get(k) != r[k]:
                 raise ValueError('旧流水索引和明细冲突')
@@ -60,8 +63,9 @@ def upgrade_ledger(db):
             if cost:
                 cost = dict(amount=cost['amount'],currency=cost['currency'],
                             unit_amount=cost.get('unit_amount') or p.unit_amount(cost['amount'],item['shares']))
-            data['positions'].append(dict(symbol=p.as_symbol(item['ticker']),shares=str(item['shares']),
+            data['positions'].append(dict(symbol=position_code(item['ticker']),shares=str(item['shares']),
                     instrument_id=item['instrument_id'],channel=item['channel'],cost=cost))
+        data['positions'].sort(key=lambda v: v['symbol'])
         missing = {v['symbol'] for v in data['positions'] if not v['instrument_id']}
         if missing and p.workspace_path('alphalake.duckdb').is_file():
             quotes = p.quotes(p.market(day,missing,day))
@@ -92,7 +96,13 @@ def setup():
             db.row_factory = sqlite3.Row
             db.execute('PRAGMA foreign_keys=ON')
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2, 3, 4, 5, 6, 7, 8):
+            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version == 9:
+                with db:
+                    db.execute('BEGIN IMMEDIATE')
+                    migrate(db)
+                    db.execute(f'PRAGMA user_version={store.VERSION}')
+                    store.check(db)
+            elif db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2, 3, 4, 5, 6, 7, 8):
                 # Rebuild the parent in a single transaction. Validate all child keys before commit.
                 db.execute('PRAGMA foreign_keys=OFF')
                 ddl = ((PORTFOLIO_DDL if version == 1 else '') +
@@ -129,6 +139,7 @@ def setup():
                     for sql in store.DECISION_DDL.split(';'):
                         if sql.strip():
                             db.execute(sql)
+                    migrate(db)
                     db.execute(f'PRAGMA user_version={store.VERSION}')
                     store.check(db)
                     if db.execute('PRAGMA foreign_key_check').fetchone():

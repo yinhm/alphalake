@@ -36,8 +36,8 @@ def packet():
 
 def test_gzipped_response_is_the_same_company_evidence_and_periods_are_not_mixed():
     raw=json.dumps(packet(),ensure_ascii=False).encode()
-    plain=business_data(raw,'SHSE:600519','2026-06-30','2026-10-20')
-    assert business_data(gzip.compress(raw),'SHSE:600519','2026-06-30','2026-10-20')==plain
+    plain=business_data(raw,'600519.SH','2026-06-30','2026-10-20')
+    assert business_data(gzip.compress(raw),'600519.SH','2026-06-30','2026-10-20')==plain
     assert [(r['dimension'],r['revenue_cny']) for r in plain['segments']]==[('product',0),('region',None)]
     assert plain['segments'][0]['revenue_share']==0 and plain['segments'][0]['gross_margin'] is None
     assert plain['monetary_unit']=='CNY'
@@ -48,23 +48,23 @@ def test_gzipped_response_is_the_same_company_evidence_and_periods_are_not_mixed
 def test_invalid_business_amounts_are_not_coerced_to_zero(bad):
     data=packet();data['zygcfx'][0]['MAIN_BUSINESS_INCOME']=bad
     with pytest.raises(ValueError,match='金额'):
-        business_data(json.dumps(data).encode(),'SHSE:600519','2026-06-30','2026-10-20')
+        business_data(json.dumps(data).encode(),'600519.SH','2026-06-30','2026-10-20')
 
 
 def test_wrong_identity_empty_and_decompression_bomb_are_rejected():
     data=packet();data['zygcfx'][0]['SECUCODE']='600000.SH'
     with pytest.raises(ValueError,match='身份'):
-        business_data(json.dumps(data).encode(),'SHSE:600519','2026-06-30','2026-10-20')
+        business_data(json.dumps(data).encode(),'600519.SH','2026-06-30','2026-10-20')
     with pytest.raises(ValueError,match='为空'):
-        business_data(b'{"zyfw":[],"zygcfx":[],"jyps":[]}','SHSE:600519','2026-06-30','2026-10-20')
+        business_data(b'{"zyfw":[],"zygcfx":[],"jyps":[]}','600519.SH','2026-06-30','2026-10-20')
     with pytest.raises(ValueError,match='解压'):
-        business_data(gzip.compress(b'x'*((8<<20)+1)),'SHSE:600519','2026-06-30','2026-10-20')
+        business_data(gzip.compress(b'x'*((8<<20)+1)),'600519.SH','2026-06-30','2026-10-20')
 
 
 def test_newer_operating_report_enters_story_without_changing_financial_base():
     data=packet()
     data['jyps'].append(dict(SECUCODE='600519.SH',SECURITY_CODE='600519',REPORT_DATE='2026-09-30',BUSINESS_REVIEW='前三季度收入100万元，新的经营证据应保留，财务基期仍然是中报。'))
-    parsed=business_data(json.dumps(data).encode(),'SHSE:600519','2026-06-30','2026-10-20')
+    parsed=business_data(json.dumps(data).encode(),'600519.SH','2026-06-30','2026-10-20')
     assert parsed['report_end']=='2026-06-30' and parsed['information_date']=='2026-10-20'
     assert [r['period'] for r in parsed['reviews']]==['2026-06-30','2026-09-30']
     assert all(r['period']<='2026-10-20' for r in parsed['segments'])
@@ -121,18 +121,18 @@ def frozen_research(tmp_path,monkeypatch):
         c.execute('CREATE TABLE metadata(key TEXT,value TEXT)')
         c.execute("INSERT INTO metadata VALUES('reference_snapshot_id','reference-v1')")
         c.execute('CREATE TABLE companies(ticker TEXT,stock_price_listing REAL)')
-        c.executemany('INSERT INTO companies VALUES(?,?)',[('SHSE:600004',7.79),('SHSE:600000',9.76)])
+        c.executemany('INSERT INTO companies VALUES(?,?)',[('600004.SH',7.79),('600000.SH',9.76)])
         c.execute('CREATE TABLE financials_annual(ticker TEXT,fy_offset INTEGER,revenues REAL,ebit REAL,net_income REAL,capex REAL,r_and_d_expense REAL,bv_equity REAL)')
         c.executemany('INSERT INTO financials_annual VALUES(?,0,?,NULL,NULL,NULL,NULL,NULL)',
-                      [('SHSE:600004',0),('SHSE:600000',None)])
+                      [('600004.SH',0),('600000.SH',None)])
     source=tmp_path/'alphalake.duckdb';source.write_bytes(b'synthetic source, not a production database')
     snapshot=tool.digest(database)
     diagnostic=dict(status='ready')
-    body=dict(ticker='SHSE:600004',inputs=dict(ticker='SHSE:600004'),reference_snapshot=dict(id='reference-v1'),
+    body=dict(ticker='600004.SH',inputs=dict(ticker='600004.SH'),reference_snapshot=dict(id='reference-v1'),
               dcf=dict(value=17),final=dict(value_per_share=17))
-    rows=[dict(ticker='SHSE:600004',admission='ready',financial_admission='ready',http_status=200,
+    rows=[dict(ticker='600004.SH',admission='ready',financial_admission='ready',http_status=200,
                diagnostic=diagnostic,response=body,missing_fields=[]),
-          dict(ticker='SHSE:600000',admission='outside_product_scope',financial_admission='ready',http_status=422,
+          dict(ticker='600000.SH',admission='outside_product_scope',financial_admission='ready',http_status=422,
                diagnostic=dict(status='outside_product_scope'),response=dict(detail='金融模型暂停'),missing_fields=[])]
     archive=write_archive(tmp_path,rows,snapshot)
     runtime=dict(stages=dict(calculation='same-calculation',review='same-review'),versions={},files={})
@@ -173,7 +173,7 @@ def test_archive_keeps_rejection_and_rejects_tampered_or_missing_members(frozen_
     from tools.initial_coverage import archive_rows,digest,load_protocol
     path,rows,_,_=frozen_research;protocol=load_protocol(path)
     assert list(archive_rows(protocol))==rows
-    for changed in (dict(corrupt='SHSE-600004.json'),dict(omitted='SHSE-600000.json')):
+    for changed in (dict(corrupt='600004.SH.json'),dict(omitted='600000.SH.json')):
         archive=write_archive(path.parent.parent,rows,protocol['sqlite_sha256'],**changed)
         protocol['calculation_archive_sha256']=digest(archive)
         with pytest.raises(ValueError,match='哈希|缺少'):
@@ -187,7 +187,7 @@ def test_old_snapshot_or_wrong_ticker_cannot_be_current_research(frozen_research
     protocol['calculation_archive_sha256']=digest(archive)
     with pytest.raises(ValueError,match='发布快照'):
         list(archive_rows(protocol))
-    rows[0]['response']['inputs']['ticker']='SHSE:600000'
+    rows[0]['response']['inputs']['ticker']='600000.SH'
     archive=write_archive(path.parent.parent,rows,protocol['sqlite_sha256'])
     protocol['calculation_archive_sha256']=digest(archive)
     with pytest.raises(ValueError,match='身份'):
@@ -250,8 +250,8 @@ def test_collect_never_requests_financial_or_unknown_scope(frozen_research,monke
     monkeypatch.setattr(tool,'collect_one',collect_one)
     result=tool.collect(path)
     receipt=json.loads((path.parent/'business-collection.json').read_text())
-    assert calls==['SHSE:600004'] and result['requested']==1 and result['collected']==0
-    assert len(receipt['failures'])==1 and receipt['states']==[dict(ticker='SHSE:600000',status='not_requested',reason='outside_product_scope')]
+    assert calls==['600004.SH'] and result['requested']==1 and result['collected']==0
+    assert len(receipt['failures'])==1 and receipt['states']==[dict(ticker='600000.SH',status='not_requested',reason='outside_product_scope')]
 
 
 @pytest.mark.parametrize('wrong_identity',[False,True])
@@ -288,7 +288,7 @@ def test_facts_use_one_canonical_scope_and_bounded_company_jsonl(frozen_research
         for ticker,(offset,length) in manifest['company_offsets'].items():
             stream.seek(offset);row=json.loads(stream.read(length))
             assert row['ticker']==ticker
-            assert row['source_periods']['2025-12-31']['values_cny']==({'revenue_cumulative':'0'} if ticker=='SHSE:600004' else {})
+            assert row['source_periods']['2025-12-31']['values_cny']==({'revenue_cumulative':'0'} if ticker=='600004.SH' else {})
 
 
 def test_healthy_company_evidence_cache_is_reused_without_a_network_request(tmp_path,monkeypatch):
@@ -296,11 +296,11 @@ def test_healthy_company_evidence_cache_is_reused_without_a_network_request(tmp_
     monkeypatch.setenv('ALPHALAKE_WORKSPACE',str(tmp_path))
     path=tmp_path/'business.json.gz';path.write_bytes(gzip.compress(json.dumps(packet()).encode()))
     monkeypatch.setattr(tool,'urlopen',lambda *a,**kw:pytest.fail('健康经营缓存不应重复下载'))
-    known={'SHSE:600519':dict(path=path.name,sha256=tool.digest(path),fetched_at='2026-10-20T12:00:00+00:00')}
+    known={'600519.SH':dict(path=path.name,sha256=tool.digest(path),fetched_at='2026-10-20T12:00:00+00:00')}
     cache=tmp_path/'cache';cache.mkdir()
-    result=tool.collect_one(dict(ticker='SHSE:600519'),cache,known,'2026-06-30')
+    result=tool.collect_one(dict(ticker='600519.SH'),cache,known,'2026-06-30')
     assert result['status']=='collected' and result['retrieval']=='existing_cache'
-    assert result['fetched_at']==known['SHSE:600519']['fetched_at']
+    assert result['fetched_at']==known['600519.SH']['fetched_at']
 
 
 def test_research_context_only_changes_explanation_and_keeps_unpublished_outside_denominator(frozen_research):
@@ -309,9 +309,9 @@ def test_research_context_only_changes_explanation_and_keeps_unpublished_outside
     evidence=root/'filings.json'
     reference=dict(path=evidence.name,sha256=tool.digest(evidence),locator='已核实资本变动与未发布身份')
     context=dict(contract='initial-coverage-research-context-v1',boundary='解释用，不改参数',
-        company_context={'SHSE:600004':dict(price_comparison_status='unreconciled_post_period_capital_change',
+        company_context={'600004.SH':dict(price_comparison_status='unreconciled_post_period_capital_change',
             reason='财务基期后融资未成套接入',evidence=reference)},
-        extra_source_candidates=[dict(ticker='SZSE:001381',name='合成未发布',instrument_id=3,
+        extra_source_candidates=[dict(ticker='001381.SZ',name='合成未发布',instrument_id=3,
             report_id='initial-sz-001381-20261021',status='pending_snapshot_publication',reason='未发布',evidence=[reference])])
     context_path=root/'context.json';tool.save(context_path,context)
     output=root/'other-work/protocol.json'
@@ -321,7 +321,7 @@ def test_research_context_only_changes_explanation_and_keeps_unpublished_outside
     assert protocol['target']==2 and len(protocol['companies'])==2
     assert protocol['company_context']==context['company_context']
     assert protocol['extra_source_candidates']==context['extra_source_candidates']
-    context['company_context']['SHSE:600004']['inputs']={'valuation_assumptions':{}}
+    context['company_context']['600004.SH']['inputs']={'valuation_assumptions':{}}
     tool.save(context_path,context)
     with pytest.raises(ValueError,match='输入已变化'):
         tool.verify_inputs(protocol)
@@ -336,7 +336,7 @@ def test_existing_guidance_is_bound_before_freeze_and_optional(frozen_research):
     assert 'guidance_file' not in tool.load_protocol(path)
     output=root/'with-guidance/protocol.json'
     guidance=output.parent/'guidance.json'
-    tool.save(guidance,dict(contract_version='earnings-guidance-context-v1',companies=['SHSE:600004'],observations=[]))
+    tool.save(guidance,dict(contract_version='earnings-guidance-context-v1',companies=['600004.SH'],observations=[]))
     tool.freeze(output,root/'profiles.json',root/'questions.json',root/'filings.json',
                 archive_file=root/'candidate-check.tar.gz',publication_file=root/'delivery.json')
     protocol=tool.load_protocol(output)

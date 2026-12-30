@@ -109,7 +109,7 @@ def test_mix_in_native_review_keeps_h1_separate_from_annual_or_ttm_forecast(revi
         row=deepcopy(total);row.update(id=identifier,segment=segment)
         if prior:row.update(period_start='2025-01-01',period_end='2025-06-30')
         spec['observations'].append(row)
-    spec['calculations']=[dict(id='mix',ticker='SHSE:600519',kind='revenue_mix',
+    spec['calculations']=[dict(id='mix',ticker='600519.SH',kind='revenue_mix',
         observations=['revenue','prior','part','part-prior'],condition='同半年业务条件与年度原生输入分开',
         total_growth_condition='.2',growth_driver='product/a',other_segments_growth_condition='0')]
     spec['cards'][0]['calculations']=['mix']

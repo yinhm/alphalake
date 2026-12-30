@@ -175,7 +175,7 @@ def query_standard_inputs(connection, field_periods, source_database=None, *, ti
     frozen_scope = target.publication_scope(connection)
     if tickers is not None and (not tickers or len(set(tickers)) != len(tickers) or set(tickers)-set(published_tickers)):
         raise ValueError('unique tickers within published scope required')
-    codes = [t.split(':')[-1] for t in (tickers if tickers is not None else published_tickers)]
+    codes = [t[:6] for t in (tickers if tickers is not None else published_tickers)]
     code_set = set(codes)
     published = json.loads(metadata['source_projection'])
     with tempfile.TemporaryDirectory(prefix='alphalake-research-query-') as temporary:
@@ -185,7 +185,7 @@ def query_standard_inputs(connection, field_periods, source_database=None, *, ti
             spec.write_text(json.dumps(projection,sort_keys=True))
             scope = root/(name+'-scope.json')
             selected = set(selected_codes)
-            scope.write_text(json.dumps([s for s in frozen_scope if s['ticker'].split(':')[-1] in selected],ensure_ascii=False))
+            scope.write_text(json.dumps([s for s in frozen_scope if s['ticker'][:6] in selected],ensure_ascii=False))
             directory = root/name
             first = min(day for days in projection.values() for day in days)
             subprocess.run([str(binary),'export-financial-snapshot',str(source),
@@ -194,7 +194,7 @@ def query_standard_inputs(connection, field_periods, source_database=None, *, ti
                 '--as-of',metadata['information_as_of']],check=True,timeout=600,capture_output=True)
             return directory
         if before!=metadata['source_database_sha256']:
-            frozen = export('published',published['field_periods'],[t.split(':')[-1] for t in published_tickers])
+            frozen = export('published',published['field_periods'],[t[:6] for t in published_tickers])
             if financial_signature(frozen)!=metadata['financial_content_signature']:
                 raise ValueError('Source financial content differs from published inputs; use the frozen source version')
         directory = export('research',{field:sorted(set(periods)) for field, periods in field_periods.items()},codes)
@@ -202,8 +202,8 @@ def query_standard_inputs(connection, field_periods, source_database=None, *, ti
         conflicts = {(r['code'],r['period']) for r in (json.loads(line) for line in (directory/'conflicts.jsonl').read_text().splitlines())}
         if conflicts:
             raise ValueError('Source conflicts in requested research periods: '+str(sorted(conflicts)))
-        ticker_by_code = {r[0].split(':')[-1]:r[0] for r in connection.execute('SELECT ticker FROM companies')}
-        identity_by_code = {s['ticker'].split(':')[-1]:s['instrument_id'] for s in frozen_scope}
+        ticker_by_code = {r[0][:6]:r[0] for r in connection.execute('SELECT ticker FROM companies')}
+        identity_by_code = {s['ticker'][:6]:s['instrument_id'] for s in frozen_scope}
         with (directory/'records.jsonl').open() as stream:
             rows = []
             for fact in record_facts(stream,definitions):
@@ -349,7 +349,7 @@ def export_snapshot(connection, companies, fetch, period, asof, years=10, quarte
                  and (company.get('financial_status') != 'blocked_security_identity' or company.get('scope_bound') is True))
         if not valid:
             continue
-        ticker = EXCHANGES[mic] + ':' + code
+        ticker = code + '.' + EXCHANGES[mic][:2]
         facts, conflicts, reviewed_zeros = {}, set(), {}
         # 每个现有导出覆盖当年及上年；按需缓存一家公司，不累积全市场历史。
         def load(end):
@@ -527,12 +527,12 @@ def main():
         frozen_scope = json.loads(args.scope_file.read_text())
         if (not isinstance(frozen_scope,list) or not frozen_scope or any(not isinstance(s,dict)
                 or set(s)!={'instrument_id','ticker','name'} or type(s['instrument_id']) is not int or s['instrument_id']<=0
-                or not isinstance(s['ticker'],str) or not re.fullmatch(r'(SHSE|SZSE):[0-9]{6}',s['ticker'])
+                or not isinstance(s['ticker'],str) or not re.fullmatch(r'[0-9]{6}\.(?:SH|SZ)',s['ticker'])
                 or not isinstance(s['name'],str) or not s['name'] for s in frozen_scope)
                 or len({s['instrument_id'] for s in frozen_scope})!=len(frozen_scope)
                 or len({s['ticker'] for s in frozen_scope})!=len(frozen_scope)):
             parser.error('nonempty unique canonical publication identities required')
-        args.code = [s['ticker'].split(':')[1] for s in frozen_scope]
+        args.code = [s['ticker'][:6] for s in frozen_scope]
     validate_dates(args.period, args.as_of)
     reference_asof = args.reference_as_of or args.as_of
     validate_dates(args.period, reference_asof)
@@ -585,7 +585,7 @@ def main():
                 companies = [json.loads(line) for line in (data/'companies.jsonl').read_text().splitlines()]
                 if frozen_scope is not None:
                     expected = {s['instrument_id']:s['ticker'] for s in frozen_scope}
-                    actual = {c['instrument_id']:EXCHANGES[c['exchange_mic']]+':'+c['symbols'][0][2:] for c in companies}
+                    actual = {c['instrument_id']:c['symbols'][0][2:]+'.'+EXCHANGES[c['exchange_mic']][:2] for c in companies}
                     if len(companies)!=len(frozen_scope) or actual!=expected:
                         raise ValueError('frozen canonical publication scope differs')
                 companies.sort(key=lambda c: ((c.get('symbols') or [''])[0][2:], c['instrument_id']))
@@ -669,7 +669,7 @@ def main():
                             standard_field_scope=','.join(SOURCE_FIELDS),
                             publication_quality=json.dumps(dict(companies=len(companies),
                                 source_identity=dict(Counter(c['source_identity_status'] for c in companies)),
-                                exceptions=[dict(instrument_id=c['instrument_id'],ticker=EXCHANGES[c['exchange_mic']]+':'+c['symbols'][0][2:],status=c['source_identity_status'])
+                                exceptions=[dict(instrument_id=c['instrument_id'],ticker=c['symbols'][0][2:]+'.'+EXCHANGES[c['exchange_mic']][:2],status=c['source_identity_status'])
                                     for c in companies if c['source_identity_status']!='active']),ensure_ascii=False,sort_keys=True,separators=(',',':')),
                             candidates=str(len(companies)), companies=str(count))
             connection.executemany('INSERT OR REPLACE INTO metadata VALUES(?,?)', metadata.items())

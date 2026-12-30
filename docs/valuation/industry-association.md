@@ -181,13 +181,13 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.audit_industry_candidates
 
 | 沪深目标及法人 | 官方H股原行 | 官方行业 / 国家 | 法人及股类原文 |
 |---|---|---|---|
-| SZSE:002594 比亚迪股份有限公司 | SEHK:1211 / 第6558行 | Auto & Truck / China | [公司简介](https://static.cninfo.com.cn/finalpage/2026-03-28/1225045351.PDF)，PDF第9页 |
-| SHSE:600377 江苏宁沪高速公路股份有限公司 | SEHK:177 / 第21559行 | Transportation / China | [公司简介](https://static.cninfo.com.cn/finalpage/2026-03-30/1225049417.PDF)，PDF第7页 |
-| SHSE:600548 深圳高速公路集团股份有限公司 | SEHK:548 / 第37709行 | Transportation / China | [公司简介](https://static.cninfo.com.cn/finalpage/2026-03-26/1225032115.PDF)，PDF第10页 |
-| SHSE:600688 中国石化上海石油化工股份有限公司 | SEHK:338 / 第38705行 | Chemical (Basic) / China | [公司简介](https://static.cninfo.com.cn/finalpage/2026-03-19/1225017109.PDF)，PDF第6页 |
-| SHSE:601107 四川成渝高速公路股份有限公司 | SEHK:107 / 第38316行 | Transportation / China | [公司简介](https://static.cninfo.com.cn/finalpage/2025-08-29/1224607579.PDF)，PDF第7页 |
-| SHSE:601633 长城汽车股份有限公司 | SEHK:2333 / 第16572行 | Auto & Truck / China | [公司简介](https://static.cninfo.com.cn/finalpage/2026-03-28/1225047452.PDF)，PDF第5页 |
-| SHSE:601728 中国电信股份有限公司 | SEHK:728 / 第8338行 | Telecom. Services / China | [公司简介](https://static.cninfo.com.cn/finalpage/2026-03-25/1225027302.PDF)，PDF第6页 |
+| 002594.SZ 比亚迪股份有限公司 | SEHK:1211 / 第6558行 | Auto & Truck / China | [公司简介](https://static.cninfo.com.cn/finalpage/2026-03-28/1225045351.PDF)，PDF第9页 |
+| 600377.SH 江苏宁沪高速公路股份有限公司 | SEHK:177 / 第21559行 | Transportation / China | [公司简介](https://static.cninfo.com.cn/finalpage/2026-03-30/1225049417.PDF)，PDF第7页 |
+| 600548.SH 深圳高速公路集团股份有限公司 | SEHK:548 / 第37709行 | Transportation / China | [公司简介](https://static.cninfo.com.cn/finalpage/2026-03-26/1225032115.PDF)，PDF第10页 |
+| 600688.SH 中国石化上海石油化工股份有限公司 | SEHK:338 / 第38705行 | Chemical (Basic) / China | [公司简介](https://static.cninfo.com.cn/finalpage/2026-03-19/1225017109.PDF)，PDF第6页 |
+| 601107.SH 四川成渝高速公路股份有限公司 | SEHK:107 / 第38316行 | Transportation / China | [公司简介](https://static.cninfo.com.cn/finalpage/2025-08-29/1224607579.PDF)，PDF第7页 |
+| 601633.SH 长城汽车股份有限公司 | SEHK:2333 / 第16572行 | Auto & Truck / China | [公司简介](https://static.cninfo.com.cn/finalpage/2026-03-28/1225047452.PDF)，PDF第5页 |
+| 601728.SH 中国电信股份有限公司 | SEHK:728 / 第8338行 | Telecom. Services / China | [公司简介](https://static.cninfo.com.cn/finalpage/2026-03-25/1225027302.PDF)，PDF第6页 |
 
 **同业唯一候选不等于发行人来源。**中国电信官方源为Telecom. Services，而此前国内同业候选为Telecom (Wireless)；中国石化官方H股原行为Oil/Gas (Integrated)，此前同业候选为Chemical (Basic)。应保留来源差异，不能自动将申万整类映射为票数最高或唯一同业标签。后者本轮仍未接入，不能把查到原行等同于身份审核通过。行业标签接通也不证明全公司业务风险同质，China源标签不是独立国家暴露核验。
 
@@ -211,11 +211,11 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.audit_industry_candidates
 
 | 目标 | 官方原行 | 身份证据 |
 |---|---|---|
-| SHSE:600028 | SEHK:386，Oil/Gas (Integrated) / China | [原文](https://static.cninfo.com.cn/finalpage/2025-08-22/1224532889.PDF)，法人第3页；股类第4 / 4页 |
-| SHSE:601598 | SEHK:598，Transportation / China | [原文](https://static.cninfo.com.cn/finalpage/2025-08-27/1224583073.PDF)，法人第8页；股类第9 / 9页 |
-| SHSE:600941 | SEHK:941，Telecom (Wireless) / China | [原文](https://static.cninfo.com.cn/finalpage/2026-03-27/1225036280.PDF)，法人第5页；股类第6 / 6页 |
-| SHSE:601811 | SEHK:811，Publishing & Newspapers / China | [原文](https://static.cninfo.com.cn/finalpage/2026-03-27/1225038033.PDF)，法人第5页；股类第6 / 6页 |
-| SZSE:001246 | SEHK:2245，Metals & Mining / China | [原文](https://static.cninfo.com.cn/finalpage/2026-09-10/1225556595.PDF)，法人第52页；股类第19 / 56页 |
+| 600028.SH | SEHK:386，Oil/Gas (Integrated) / China | [原文](https://static.cninfo.com.cn/finalpage/2025-08-22/1224532889.PDF)，法人第3页；股类第4 / 4页 |
+| 601598.SH | SEHK:598，Transportation / China | [原文](https://static.cninfo.com.cn/finalpage/2025-08-27/1224583073.PDF)，法人第8页；股类第9 / 9页 |
+| 600941.SH | SEHK:941，Telecom (Wireless) / China | [原文](https://static.cninfo.com.cn/finalpage/2026-03-27/1225036280.PDF)，法人第5页；股类第6 / 6页 |
+| 601811.SH | SEHK:811，Publishing & Newspapers / China | [原文](https://static.cninfo.com.cn/finalpage/2026-03-27/1225038033.PDF)，法人第5页；股类第6 / 6页 |
+| 001246.SZ | SEHK:2245，Metals & Mining / China | [原文](https://static.cninfo.com.cn/finalpage/2026-09-10/1225556595.PDF)，法人第52页；股类第19 / 56页 |
 
 中国石化/中国外运改用可解析半年报，不新建OCR或PDF金额来源；中国移动的原文“港股”不改成H股；新华文轩仅规范独立and/&排印；力勤招股文件中的A股发行角色与官方目录001246明确分开，不声称PDF印有未在证据锚点列示的代码。具体条件及拒绝规则见[身份取证spec](data-contract.md#同发行人参考的身份取证)。保留原文、目录哈希、组织ID及原13项事件，已有原文身份链优先于新建同业代理。
 
@@ -257,7 +257,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.check_native_sqlite \
 ```bash
 curl --fail-with-body -sS http://127.0.0.1:8080/api/valuation/from-database \
   -H "Content-Type: application/json" \
-  --data '{"ticker":"SZSE:001220","industry_override":"Transportation","country_override":"China"}'
+  --data '{"ticker":"001220.SZ","industry_override":"Transportation","country_override":"China"}'
 ```
 
 ## 能源类别来源补链（当前）
@@ -266,13 +266,13 @@ curl --fail-with-body -sS http://127.0.0.1:8080/api/valuation/from-database \
 
 | 目标 | 官方另一股类原行 | 身份证据（PDF页序） |
 |---|---|---|
-| SHSE:600188 兖矿能源集团股份有限公司 | SEHK:1171 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-29/1225532257.PDF)，法人第6页、股类第6页 |
-| SHSE:601088 中国神华能源股份有限公司 | SEHK:1088 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-29/1225531759.PDF)，法人第5页、股类第6页 |
-| SHSE:601857 中国石油天然气股份有限公司 | SEHK:857 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-31/1225535179.PDF)，法人第4页、股类第5页 |
-| SHSE:600871 中石化石油工程技术服务股份有限公司 | SEHK:1033 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-18/1225477856.PDF)，法人第6页、股类第6页 |
-| SHSE:601808 中海油田服务股份有限公司 | SEHK:2883 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-26/1225505637.PDF)，法人第5页、股类第6页 |
-| SHSE:600011 华能国际电力股份有限公司 | SEHK:902 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-19/1225480837.PDF)，法人第5页、股类第6页 |
-| SHSE:601991 大唐国际发电股份有限公司 | SEHK:991 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-29/1225531327.PDF)，法人第4页、股类第5页 |
+| 600188.SH 兖矿能源集团股份有限公司 | SEHK:1171 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-29/1225532257.PDF)，法人第6页、股类第6页 |
+| 601088.SH 中国神华能源股份有限公司 | SEHK:1088 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-29/1225531759.PDF)，法人第5页、股类第6页 |
+| 601857.SH 中国石油天然气股份有限公司 | SEHK:857 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-31/1225535179.PDF)，法人第4页、股类第5页 |
+| 600871.SH 中石化石油工程技术服务股份有限公司 | SEHK:1033 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-18/1225477856.PDF)，法人第6页、股类第6页 |
+| 601808.SH 中海油田服务股份有限公司 | SEHK:2883 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-26/1225505637.PDF)，法人第5页、股类第6页 |
+| 600011.SH 华能国际电力股份有限公司 | SEHK:902 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-19/1225480837.PDF)，法人第5页、股类第6页 |
+| 601991.SH 大唐国际发电股份有限公司 | SEHK:991 | [原文](https://static.cninfo.com.cn/finalpage/2026-08-29/1225531327.PDF)，法人第4页、股类第5页 |
 
 各自官方源行业为Coal & Related Energy（兖矿/神华）、Oil/Gas (Integrated)（中国石油）、Oilfield Svcs/Equip.（石化油服）、Oil/Gas (Production and Exploration)（中海油服）、Power（华能/大唐），国家均沿原行China。中海油服的源分类与申万类别不同，不能为符合直觉改写。第8项中海油600938仍有SEHK:883候选，但两份当前报告中文提取乱码，保留证据不猜关联；原行国家Hong Kong也不覆盖为China。本轮不建立OCR或新PDF财务数值主源。
 

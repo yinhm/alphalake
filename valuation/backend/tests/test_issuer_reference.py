@@ -25,7 +25,7 @@ def review(tmp_path, monkeypatch):
         evidence={role: dict(page=1, text=value) for role, value in text.items()})
     manifest = dict(contract='alphalake-issuer-reference-review-v1', workbook_sha256='workbook', events=[event])
     universe = dict(contract_version='alphalake-native-coverage-v1', full_source_universe=True,
-                    source_universe=1, companies=[dict(ticker='SZSE:001234')])
+                    source_universe=1, companies=[dict(code='001234',ticker='001234.SZ')])
     monkeypatch.setattr(tool, 'alphalake_company_industry_snapshot', lambda _:dict(sha256='workbook', companies=[]))
     sheet = SimpleNamespace(nrows=2, cell_value=lambda *_:'SEHK:1234',
         row_values=lambda _:['Issuer Limited (SEHK:1234)', 'SEHK:1234', 'Power', 'Utilities', '0', 'China', '', ''])
@@ -39,7 +39,7 @@ def test_review_creates_existing_api_input_and_revocation_removes_it(review):
     manifest, workspace, workbook, universe = review
     result = tool.verify(*review)
     assert result['active'][0]['review_sha256'] == tool.signature(manifest['events'][0])
-    assert result['active'][0]['request'] == dict(ticker='SZSE:001234', industry_override='Power', country_override='China')
+    assert result['active'][0]['request'] == dict(ticker='001234.SZ', industry_override='Power', country_override='China')
     assert not result['defaults_changed'] and result['valuations_run'] == 0
     manifest['events'].append(dict(action='revoke', target_ticker='SZSE:001234',
         supersedes=tool.signature(manifest['events'][0]), reviewer='reviewer', review_note='identity review withdrawn',

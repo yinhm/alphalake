@@ -22,7 +22,7 @@ def prepare(baseline, references, recipe, metadata, revenue_facts):
     inputs = CompanyValuationInput.model_validate(baseline['inputs'])
     if inputs.valuation_assumptions.debt_tax_shield is not None:
         raise ValueError('do not overwrite explicit future financing with a two-stage reference policy')
-    if inputs.reporting_currency != 'CNY' or inputs.stock_price_currency != 'CNY' or not inputs.ticker.startswith(('SHSE:', 'SZSE:')):
+    if inputs.reporting_currency != 'CNY' or inputs.stock_price_currency != 'CNY' or not inputs.ticker.endswith(('.SH', '.SZ')):
         raise ValueError('CNY SH/SZ company required')
     if baseline['reference_snapshot']['id'] != metadata['reference_snapshot_id']:
         raise ValueError('baseline/reference publication mismatch')
@@ -40,7 +40,7 @@ def prepare(baseline, references, recipe, metadata, revenue_facts):
         raise ValueError('financial industry outside native policy scope')
     policy = deepcopy(recipe['wacc'])
     industry = inputs.industry_data.industry_name
-    policy.update(code=inputs.ticker.split(':')[1],report_period=metadata['report_period'],scope='consolidated',
+    policy.update(code=inputs.ticker[:6],report_period=metadata['report_period'],scope='consolidated',
                   industries=[dict(industry=industry,weight=1,reason='公司来源分类；Global行业Beta/D/E显式代理，非原生US默认')])
     binding = WACCBinding.model_validate(dict(references=references,policy=policy))
     if binding.policy.synthetic_debt or binding.policy.market:
@@ -117,7 +117,7 @@ def prepare(baseline, references, recipe, metadata, revenue_facts):
 
 
 def evaluate(database, recipe, tickers, output, web=None, selection_policy=None):
-    if not tickers or len(set(tickers))!=len(tickers) or any(not re.fullmatch(r"(?:SHSE|SZSE):[0-9]{6}",t) for t in tickers):
+    if not tickers or len(set(tickers))!=len(tickers) or any(not re.fullmatch(r"[0-9]{6}\.(?:SH|SZ)",t) for t in tickers):
         raise ValueError("unique SH/SZ tickers required")
     from fastapi.testclient import TestClient
     from api.main import app
@@ -256,7 +256,7 @@ def prepare_sqlite_requests(database, tickers, output, overrides_file=None):
     """复用原生取数及PATCH，只准备既有契约输入，不覆盖财务事实。"""
     from fastapi.testclient import TestClient
     from api.main import app
-    if not tickers or len(set(tickers)) != len(tickers) or any(not re.fullmatch(r'(?:SHSE|SZSE):[0-9]{6}', t) for t in tickers):
+    if not tickers or len(set(tickers)) != len(tickers) or any(not re.fullmatch(r'[0-9]{6}\.(?:SH|SZ)', t) for t in tickers):
         raise ValueError('unique SH/SZ tickers required')
     overrides = json.loads(overrides_file.read_text()) if overrides_file else {}
     if not isinstance(overrides, dict) or set(overrides)-set(tickers):
@@ -413,7 +413,7 @@ def deliver_conditions(database, request_files, output, web=None, *, tickers=Non
         if set(payload) != {'inputs'}:
             raise ValueError('complete native request must contain only inputs')
         inputs = CompanyValuationInput.model_validate(payload['inputs'])
-        if not re.fullmatch(r'(?:SHSE|SZSE):[0-9]{6}', inputs.ticker):
+        if not re.fullmatch(r'[0-9]{6}\.(?:SH|SZ)', inputs.ticker):
             raise ValueError('explicit SH/SZ ticker required')
         requests.append((inputs.ticker, payload, dict(path=str(path), sha256=hashlib.sha256(raw).hexdigest())))
     if len({ticker for ticker, _, _ in requests}) != len(requests):

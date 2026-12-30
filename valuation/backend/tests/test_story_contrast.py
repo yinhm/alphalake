@@ -72,7 +72,7 @@ def test_budget_bridge_separates_research_and_keeps_unknowns():
 
 
 def test_contrast_reports_joint_changes_and_rejects_mixed_facts(monkeypatch):
-    report = SimpleNamespace(tickers=['SHSE:688018'], financial_period=date(2026, 9, 30),
+    report = SimpleNamespace(tickers=['688018.SH'], financial_period=date(2026, 9, 30),
                              information_as_of='cutoff', limitations=['只作诊断'])
     monkeypatch.setattr(sc, 'read_report', lambda _: report)
 
@@ -192,7 +192,7 @@ def test_draft_contrast_checks_both_replays_and_binds_ticker(monkeypatch):
 
     def draft(target, prefix, ticker=None):
         calls.append((prefix, ticker))
-        return dict(ticker='SHSE:688018'), prefix, {}
+        return dict(ticker='688018.SH'), prefix, {}
 
     def verify(result, review):
         if review == 'delay':
@@ -204,7 +204,7 @@ def test_draft_contrast_checks_both_replays_and_binds_ticker(monkeypatch):
         sc.contrast('draft', 'main', 'main', draft=True)
     with pytest.raises(ValueError, match='对照重放失败'):
         sc.contrast('draft', 'main', 'delay', draft=True)
-    assert calls == [('main', None), ('delay', 'SHSE:688018')]
+    assert calls == [('main', None), ('delay', '688018.SH')]
 
 
 def test_joint_changes_show_implicit_budget_shift_and_keep_recovery_year():

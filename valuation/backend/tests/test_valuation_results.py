@@ -45,7 +45,7 @@ def fixture_batch(root):
         financial_report_period=period, information_as_of=cutoff, frozen_at=cutoff,
         runtime=dict(stages=dict(calculation='frozen-calc', review='frozen-review')), companies=[])
     for index, state in enumerate(states):
-        ticker = f'SHSE:60000{index + 1}'
+        ticker = f'60000{index + 1}.SH'
         request = dict(inputs=dict(ticker=ticker, adjustment_inputs=dict(has_r_and_d=index == 0), valuation_assumptions={}))
         diagnostic = dict(status=state)
         protocol['companies'].append(dict(ticker=ticker, name=f'合成公司{index + 1}', admission=state,
@@ -176,7 +176,7 @@ def test_large_import_releases_company_metadata_after_validation(workspace, publ
     for index in range(1000):
         identifier = f'generated-{index}'
         row = deepcopy(template)
-        row.update(ticker=f'SHSE:{600000 + index}', report_id=identifier, url='/research/' + identifier,
+        row.update(ticker=f'{600000 + index}.SH', report_id=identifier, url='/research/' + identifier,
                    model_source=dict(path=None, sha256=None))
         body['rows'].append(row)
     body['universe_count'] = len(body['rows'])
@@ -234,7 +234,7 @@ def test_import_rejects_changed_sources_denominators_and_invalid_comparisons(wor
 def test_queries_use_only_published_projection_and_do_not_mutate_cache(published, client, monkeypatch):
     monkeypatch.setattr(tool, 'registered_json', lambda *args: pytest.fail('查询不得重新扫描模型'))
     result = client.get('/api/valuation-results/first?q=６００００１').json()
-    assert [row['ticker'] for row in result['rows']] == ['SHSE:600001']
+    assert [row['ticker'] for row in result['rows']] == ['600001.SH']
     assert client.get('/api/valuation-results/first?q=合成公司2').json()['filtered_count'] == 1
     a = source.query_results('first', source.ResultQuery(q='600001'))
     a['rows'][0]['assumptions']['initial_wacc_rate'] = 123
@@ -251,11 +251,11 @@ def test_cross_filters_numeric_units_unknown_counts_and_stable_paging(published,
     all_rows = [r['ticker'] for offset in range(0,7,2) for r in client.get(prefix + f'?limit=2&offset={offset}').json()['rows']]
     assert len(all_rows) == len(set(all_rows)) == 7
     result = client.get(prefix + '?wacc_max_rate=0&admission=ready').json()
-    assert [r['ticker'] for r in result['rows']] == ['SHSE:600001']
+    assert [r['ticker'] for r in result['rows']] == ['600001.SH']
     result = client.get(prefix + '?wacc_max_rate=0.1').json()
     assert result['filtered_count'] == 4 and result['range_unknown_counts']['wacc'] == 3
     result = client.get(prefix + '?difference_min_pct=20&wacc_max_rate=0.1').json()
-    assert [r['ticker'] for r in result['rows']] == ['SHSE:600004']
+    assert [r['ticker'] for r in result['rows']] == ['600004.SH']
     result = client.get(prefix + '?admission=ready&admission=blocked_required_inputs&flag=nonpositive_equity_condition').json()
     assert result['filtered_count'] == 2 and result['universe_count'] == 7
     assert result['facets']['admission']['outside_product_scope'] == 0
@@ -367,13 +367,13 @@ def test_new_diagnostic_cannot_fall_back_to_prior_value_or_native(monkeypatch):
                     flags=[], files={}, scenarios={}, stages={}, reference={'id':'test'}, facts={})
     monkeypatch.setattr(story, 'model', model)
     current = dict(name='test', admission='ready', missing_fields=[], value=200, market={}, period='2026-11-01')
-    row, triggers = story.build_row(dict(ticker='SHSE:600001'), [old,new], current, '', {})
+    row, triggers = story.build_row(dict(ticker='600001.SH'), [old,new], current, '', {})
     assert row['admission'] == 'diagnostic' and not triggers
     assert row['condition_value_cny_per_share'] is row['descriptive_difference_pct'] is None
     assert row['research']['native_value'] == 200 and row['research']['archived_value'] == 100
     assert row['research']['history'][0]['id'] == 'old'
     with pytest.raises(ValueError, match='同时间研究冲突'):
-        story.build_row(dict(ticker='SHSE:600001'), [new,new], current, '', {})
+        story.build_row(dict(ticker='600001.SH'), [new,new], current, '', {})
 
 
 def test_story_state_filters_are_isolated_from_frozen_batches(published, client):
@@ -389,7 +389,7 @@ def test_story_state_filters_are_isolated_from_frozen_batches(published, client)
 def test_screen_story_requires_explicit_evidence_and_registered_hashes(workspace):
     from tools.story_screen import candidates, rank
     save(workspace/'derived/coverage-universe/story-bindings.json', {})
-    ticker = 'SHSE:600001'
+    ticker = '600001.SH'
     seed = {ticker:dict(report_id='base', financial_period='2026-06-30', admission='ready')}
     def register_story(name, period, previous=None):
         folder = workspace/'research'/name
@@ -420,7 +420,7 @@ def test_screen_story_requires_explicit_evidence_and_registered_hashes(workspace
 def test_pending_research_binds_filing_without_borrowing_a_value(workspace):
     from tools.story_screen import candidates, build_row
 
-    ticker = 'SHSE:600001'
+    ticker = '600001.SH'
     period = '2026-09-30'
     save(workspace/'derived/coverage-universe/story-bindings.json', {})
 
@@ -459,7 +459,7 @@ def test_story_replacement_checks_evidence_on_both_switch_paths(workspace, monke
     from tools import story_revision as rev
     from data_sources.operating_events import frozen_basis
 
-    ticker, period, cutoff = 'SZSE:300866', '2026-09-30', '2026-12-01T00:00:00Z'
+    ticker, period, cutoff = '300866.SZ', '2026-09-30', '2026-12-01T00:00:00Z'
     point = dict(revenue_growth=.1, current=dict(revenue=22), prior=dict(revenue=20), change=dict(revenue=2))
     facts = dict(ticker=ticker, latest=period, information_as_of=cutoff, operating_calendar=dict(events=[]),
                  quarter=point, two_quarters=point, ytd=point, ttm_revenue=1000000)

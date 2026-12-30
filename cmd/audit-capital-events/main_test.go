@@ -7,7 +7,7 @@ import (
 )
 
 func TestWindow(t *testing.T) {
-	w := window{"SHSE:600019", "2025-09-30", "2025-10-09"}
+	w := window{"600019.SH", "2025-09-30", "2025-10-09"}
 	fetch := func(code string) ([]domain.CorporateActionObservation, error) {
 		if code != "sh600019" {
 			t.Fatal(code)
@@ -36,7 +36,7 @@ func TestWindow(t *testing.T) {
 }
 
 func TestAnchors(t *testing.T) {
-	w := window{"SZSE:300866", "2025-09-30", "2025-12-18"}
+	w := window{"300866.SZ", "2025-09-30", "2025-12-18"}
 	fetch := func(string) ([]domain.CorporateActionObservation, error) {
 		var rows []domain.CorporateActionObservation
 		for i, d := range []string{"2025-12-18", "2025-09-30", "2025-12-19", "2025-09-30", "2025-06-30"} {

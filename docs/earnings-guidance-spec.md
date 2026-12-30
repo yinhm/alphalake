@@ -169,7 +169,7 @@
 
 ```json
 {
-  "ticker": "SZSE:300054",
+  "ticker": "300054.SZ",
   "data_kind": "company_earnings_guidance",
   "guidance_kind": "forecast",
   "period_start": "2026-01-01",

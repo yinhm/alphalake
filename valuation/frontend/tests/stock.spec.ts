@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { StockDetail, StockFinancials, StockSeries } from '../src/types/stock';
 
 const detail: StockDetail = { release: { release_id: 'stock-test', scope_count: 3, information_as_of: '2026-10-25T00:00:00Z', built_at: '2026-10-25T00:00:00Z', statement_scope: 'provider_default', report_rows: 10 },
-  company: { ticker: 'SZSE:300866', name: '合成消费公司', industry: '消费电子', financial: 0, latest_report_period: '2026-06-30', stock_price: '123.45', quote_date: '2026-10-22', total_shares: '500000000', share_date: '2026-06-30', financial_status: 'partial', source_identity_status: 'active' } };
+  company: { ticker: '300866.SZ', name: '合成消费公司', industry: '消费电子', financial: 0, latest_report_period: '2026-06-30', stock_price: '123.45', quote_date: '2026-10-22', total_shares: '500000000', share_date: '2026-06-30', financial_status: 'partial', source_identity_status: 'active' } };
 const metrics = [
   ['revenue', '营业收入', 'CNY'], ['net_income_parent', '归母净利润', 'CNY'], ['adjusted_net_income', '扣非净利润', 'CNY'],
   ['operating_cash_flow', '经营现金净流量', 'CNY'], ['gross_margin', '毛利率', 'fraction'], ['operating_margin', '营业利润率', 'fraction'],
@@ -29,8 +29,8 @@ async function mock(page: Page, stale = false) {
     if (url.pathname.startsWith('/api/admin/')) return route.fulfill({ json: { configured: false } });
     if (url.pathname === '/api/knowledge/index') return route.fulfill({ json: { status: 'ready', release_id: 'test', schema_version: 1, terms: [] } });
     if (url.pathname === '/api/stock') return route.fulfill({ json: { release_id: 'stock-test', total: 1, scope_count: 3, offset: 0, limit: 30, results: [detail.company] } });
-    if (decodeURIComponent(url.pathname) === '/api/stock/SZSE:300866') return route.fulfill({ json: detail });
-    if (decodeURIComponent(url.pathname) === '/api/stock/SZSE:300866/financials') {
+    if (decodeURIComponent(url.pathname) === '/api/stock/300866.SZ') return route.fulfill({ json: detail });
+    if (decodeURIComponent(url.pathname) === '/api/stock/300866.SZ/financials') {
       queries.push(url.searchParams);
       if (changed) { changed = false; return route.fulfill({ status: 409, json: { detail: { reason: 'release_changed' } } }); }
       return route.fulfill({ json: { ...financials(url.searchParams.get('basis') ?? 'quarter'), view: url.searchParams.get('view') ?? 'overview' } });
@@ -46,7 +46,7 @@ test('stock directory and company load without valuation; cards, charts, tables 
   await page.goto('/stock');
   await expect(page.getByRole('heading', { name: '个股财务', exact: true })).toBeVisible();
   await page.getByRole('link', { name: '合成消费公司', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /合成消费公司 SZSE/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /合成消费公司 \d{6}\.SZ/ })).toBeVisible();
   await expect(page.getByText('2026半年报（2026-06-30）', { exact: true })).toBeVisible();
   await expect(page.locator('.stock-card')).toHaveCount(8);
   await expect(page.locator('.stock-card').filter({ hasText: '扣非净利润' }).locator('strong')).toHaveText('0亿元');
@@ -85,7 +85,7 @@ test('stock directory and company load without valuation; cards, charts, tables 
 test('stock publication change retries coherently; keyboard legend and mobile layout', async ({ page }) => {
   const { unexpected } = await mock(page, true);
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto('/stock/SZSE:300866');
+  await page.goto('/stock/300866.SZ');
   await expect(page.locator('.stock-card')).toHaveCount(8);
   await page.locator('.stock-chart').first().scrollIntoViewIfNeeded();
   const toggle = page.locator('.stock-chart').first().getByRole('button', { name: '营业收入', exact: true });

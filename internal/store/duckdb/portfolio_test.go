@@ -83,18 +83,18 @@ func TestPortfolioMarket(t *testing.T) {
 		t.Fatal(symbol)
 		return nil
 	}
-	a := query("2024-02-09", "sh600600")
-	h := query("2024-02-09", "HK.00168")
+	a := query("2024-02-09", "600600.SH")
+	h := query("2024-02-09", "00168.HK")
 	if a["price_status"] != "closed_carried" || a["close_cny"] != 10.0 || a["price_date"] != "2024-02-08" || a["company_id"] != h["company_id"] ||
 		h["price_status"] != "last_available" || h["close"] != 12.0 || h["last_close"] != 12.0 || h["southbound_open"] != false {
 		t.Fatal(a, h)
 	}
 	for _, date := range []string{"2024-02-10", "2024-02-19", "2024-02-20"} {
-		if p := query(date, "HK.00168"); p["price_status"] != "last_available" || p["price_date"] != "2024-02-08" || p["close"] != 12.0 || p["close_cny"] != nil {
+		if p := query(date, "00168.HK"); p["price_status"] != "last_available" || p["price_date"] != "2024-02-08" || p["close"] != 12.0 || p["close_cny"] != nil {
 			t.Fatal(p)
 		}
 	}
-	if p := query("2024-02-08", "HK.00168"); p["close"] != 12.0 || p["fx_status"] != "missing" || p["close_cny"] != nil {
+	if p := query("2024-02-08", "00168.HK"); p["close"] != 12.0 || p["fx_status"] != "missing" || p["close_cny"] != nil {
 		t.Fatal(p)
 	}
 	if p := query("2024-02-09", "hkHSI"); p["close"] != 11.0 || p["close_cny"] != nil {
@@ -103,7 +103,7 @@ func TestPortfolioMarket(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO market.corporate_action(instrument_id,source,action_date,action_type) VALUES (2,'futu','2024-02-09','scale'),(2,'futu','2024-02-08','distribution')"); err != nil {
 		t.Fatal(err)
 	}
-	body, e := PortfolioPrices(ctx, db, day("2024-02-10"), []string{"HK.00168", "sh000300", "sh600001"}, day("2024-02-08"), time.Time{}, false)
+	body, e := PortfolioPrices(ctx, db, day("2024-02-10"), []string{"00168.HK", "000300.SH", "600001.SH"}, day("2024-02-08"), time.Time{}, false)
 	var custom struct {
 		Prices, Actions []map[string]any
 		HKD             map[string]any
@@ -111,7 +111,7 @@ func TestPortfolioMarket(t *testing.T) {
 	if e != nil || json.Unmarshal(body, &custom) != nil || len(custom.Prices) != 3 || len(custom.Actions) != 1 || custom.Actions[0]["action_type"] != "scale" || custom.HKD["status"] != "missing" {
 		t.Fatal(e, string(body))
 	}
-	body, e = PortfolioPrices(ctx, db, day("2024-02-10"), []string{"HK.00168", "sh600600"}, day("2024-02-08"), day("2024-02-08"), false)
+	body, e = PortfolioPrices(ctx, db, day("2024-02-10"), []string{"00168.HK", "600600.SH"}, day("2024-02-08"), day("2024-02-08"), false)
 	var series struct {
 		History []struct {
 			Day    string
@@ -122,10 +122,10 @@ func TestPortfolioMarket(t *testing.T) {
 		}
 	}
 	if e != nil || json.Unmarshal(body, &series) != nil || len(series.History) != 3 ||
-		!series.History[0].Prices["sh600600"].Tradeday || series.History[1].Prices["sh600600"].Tradeday ||
+		!series.History[0].Prices["600600.SH"].Tradeday || series.History[1].Prices["600600.SH"].Tradeday ||
 		series.History[1].Day != "2024-02-09" || len(series.History[1].Prices) != 4 ||
-		series.History[1].Prices["sh600600"].Close == nil || *series.History[1].Prices["sh600600"].Close != 10 ||
-		series.History[2].Prices["HK.00168"].Close != nil || series.History[0].Prices["hkHSI"].Close == nil {
+		series.History[1].Prices["600600.SH"].Close == nil || *series.History[1].Prices["600600.SH"].Close != 10 ||
+		series.History[2].Prices["00168.HK"].Close != nil || series.History[0].Prices["hkHSI"].Close == nil {
 		t.Fatal(e, string(body))
 	}
 	s.Pairs["00168"] = "sh601398"
@@ -138,7 +138,7 @@ func TestPortfolioMarket(t *testing.T) {
 	if publish() == nil {
 		t.Fatal("accepted other source")
 	}
-	if p := query("2024-02-08", "sh600600"); p["price_status"] != "same_day" {
+	if p := query("2024-02-08", "600600.SH"); p["price_status"] != "same_day" {
 		t.Fatal("partial publication", p)
 	}
 }

@@ -21,7 +21,7 @@ def test_explicit_report_identity_and_duplicate_candidates_are_preserved():
     original = document()
     second = dict(original, source_filing_id='1235',
         source_url='https://static.cninfo.com.cn/finalpage/2026-04-11/1235.PDF')
-    inventory = dict(scope={'SZSE:300866':'nonfinancial_by_reference'}, reports=[
+    inventory = dict(scope={'300866.SZ':'nonfinancial_by_reference'}, reports=[
         original, second, dict(original, filing_variant='summary'),
         dict(original, filing_type='annual', period='2024-12-31')])
     assert tool.reports(inventory) == [original, second]

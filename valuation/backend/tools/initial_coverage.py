@@ -198,7 +198,7 @@ def freeze(protocol_file, profile_inventory, questions_file, filing_inventory, a
         context = {key:context[key] for key in ('extra_source_candidates','company_context') if key in context}
         for candidate in context.get('extra_source_candidates', []):
             if (not isinstance(candidate,dict) or set(candidate) != {'ticker','name','instrument_id','report_id','status','reason','evidence'}
-                    or candidate['ticker'] in checked or not re.fullmatch(r'(?:SHSE|SZSE):[0-9]{6}',candidate['ticker'])
+                    or candidate['ticker'] in checked or not re.fullmatch(r'[0-9]{6}\.(?:SH|SZ)',candidate['ticker'])
                     or type(candidate['instrument_id']) is not int or candidate['instrument_id'] <= 0
                     or candidate['status'] != 'pending_snapshot_publication' or not candidate['evidence']):
                 raise ValueError('额外源候选只作已解析未发布说明，不得加入估值范围或夹带输入')
@@ -234,9 +234,9 @@ def freeze(protocol_file, profile_inventory, questions_file, filing_inventory, a
 
 def business_data(raw, ticker, report_end, information_date):
     """东财经营披露是二级研究资料；原单位元，不进入TDX标准事实。"""
-    if not re.fullmatch(r'(?:SHSE|SZSE):[0-9]{6}', ticker):
+    if not re.fullmatch(r'[0-9]{6}\.(?:SH|SZ)', ticker):
         raise ValueError('沪深证券标识 required')
-    expected = ticker[5:]+('.SH' if ticker.startswith('SHSE:') else '.SZ')
+    expected = ticker
     date.fromisoformat(report_end)
     date.fromisoformat(information_date)
     if raw[:2] == b'\x1f\x8b':
@@ -253,7 +253,7 @@ def business_data(raw, ticker, report_end, information_date):
             raise ValueError('经营披露数组缺失：'+key)
         for i, row in enumerate(rows):
             if (not isinstance(row, dict) or row.get('SECUCODE') != expected
-                    or row.get('SECURITY_CODE') != ticker[5:]):
+                    or row.get('SECURITY_CODE') != ticker[:6]):
                 raise ValueError('经营披露证券身份冲突')
             identities.add(row['SECUCODE'])
             if key == 'zyfw':
@@ -284,7 +284,7 @@ def business_data(raw, ticker, report_end, information_date):
 
 def collect_one(row, cache, known, report_end):
     ticker = row['ticker']
-    code = ('SH' if ticker.startswith('SHSE:') else 'SZ')+ticker[5:]
+    code = ticker[7:]+ticker[:6]
     url = BUSINESS_URL+code
     try:
         previous = known.get(ticker)
@@ -386,7 +386,7 @@ def collect_facts(protocol_file):
             if conflicts:
                 save(protocol_file.parent/'standard-source-conflicts.json',conflicts)
                 raise ValueError('本研究范围有标准来源冲突')
-            ticker_by_code = {t[5:]:t for t in tickers}
+            ticker_by_code = {t[:6]:t for t in tickers}
             identity = {row['ticker']:row['instrument_id'] for row in protocol['companies']}
             grouped = {t:{p:dict(values_cny={},source_record=None) for p in periods} for t in tickers}
             source_rows = 0
@@ -453,7 +453,7 @@ def collect_facts(protocol_file):
 
 
 def report_folder(ticker, protocol):
-    return workspace_path('research', 'initial-'+('sh-' if ticker.startswith('SHSE:') else 'sz-')+ticker[5:]+'-'+protocol['frozen_at'][:10].replace('-',''))
+    return workspace_path('research', 'initial-'+('sh-' if ticker.endswith('.SH') else 'sz-')+ticker[:6]+'-'+protocol['frozen_at'][:10].replace('-',''))
 
 
 def calculate(protocol_file, tickers=None):

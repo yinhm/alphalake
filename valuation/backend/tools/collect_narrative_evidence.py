@@ -45,7 +45,7 @@ def budget_review_index(text):
 
 
 def reports(inventory, codes=None):
-    scope_codes = {t.split(':')[1] for t in inventory['scope']}
+    scope_codes = {t[:6] for t in inventory['scope']}
     if codes and set(codes)-scope_codes:
         raise ValueError('requested codes outside frozen scope')
     result = []

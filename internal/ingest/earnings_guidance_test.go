@@ -84,7 +84,7 @@ func TestEarningsGuidanceIngestReplayRevisionAndFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
-	options := GuidanceOptions{Period: "2026-09-30", Start: "2026-09-01", End: "2026-10-09", Scope: []string{"SZSE:300054"}, MetadataOnly: true, Now: func() time.Time { return now }}
+	options := GuidanceOptions{Period: "2026-09-30", Start: "2026-09-01", End: "2026-10-09", Scope: []string{"300054.SZ"}, MetadataOnly: true, Now: func() time.Time { return now }}
 	out, err := SyncEarningsGuidance(t.Context(), db, root, em, ci, options)
 	if err != nil || out.Sources[0].Inserted != 1 || out.Sources[1].Pages != 2 || out.Relations != 1 {
 		t.Fatal(out, err)
@@ -340,7 +340,7 @@ func TestEarningsGuidanceSplitWindowsAndOfflineCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	em := &eastmoney.Client{HTTP: server.Client(), Endpoint: server.URL}
-	options := GuidanceOptions{Period: "2026-09-30", Start: "2026-10-08", End: "2026-10-09", Scope: []string{"SZSE:300054"}, MetadataOnly: true}
+	options := GuidanceOptions{Period: "2026-09-30", Start: "2026-10-08", End: "2026-10-09", Scope: []string{"300054.SZ"}, MetadataOnly: true}
 	out, err := SyncEarningsGuidance(t.Context(), db, root, em, ci, options)
 	if err != nil || out.Sources[1].WindowSplits != 1 || out.Sources[1].Pages != 4 || out.Sources[1].Rows != 1 || out.Sources[1].Inserted != 1 {
 		t.Fatal(out, err)

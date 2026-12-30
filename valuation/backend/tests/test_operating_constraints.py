@@ -11,7 +11,7 @@ from tools.review_operating_constraints import Calculation, Observation, calcula
 
 
 def observation(identifier='revenue', **changes):
-    data = dict(id=identifier, ticker='SZSE:300866', metric='revenue_cumulative', segment='battery',
+    data = dict(id=identifier, ticker='300866.SZ', metric='revenue_cumulative', segment='battery',
                 scope='consolidated', period_start='2026-01-01', period_end='2026-06-30', kind='reported',
                 printed_low='120', source_unit='CNY', source_id='report', physical_page=1,
                 anchors=['营业收入', '单位：元'])
@@ -19,7 +19,7 @@ def observation(identifier='revenue', **changes):
 
 
 def rule(kind, ids, **changes):
-    return Calculation.model_validate(dict(id='check', ticker='SZSE:300866', kind=kind,
+    return Calculation.model_validate(dict(id='check', ticker='300866.SZ', kind=kind,
         observations=ids, condition='同期间同业务；未来数值另由研究者明确给定') | changes)
 
 
@@ -114,7 +114,7 @@ def test_units_and_percentage_are_explicit_and_no_midpoint_is_taken():
 
 
 def test_growth_rejects_other_company_and_unused_conditions():
-    obs=observation(ticker='SHSE:600519')
+    obs=observation(ticker='600519.SH')
     with pytest.raises(ValueError,match='security mismatch'):
         calculate(rule('forward_ttm',['other'],annual_revenue_condition_cny='1000',next_h1_growth_condition='.2'),dict(other=obs))
     with pytest.raises(ValueError,match='unused forecast'):
@@ -152,12 +152,12 @@ def review_case(tmp_path, monkeypatch):
     def source(identifier,path,kind):
         return dict(id=identifier,kind=kind,file=path.relative_to(tmp_path).as_posix(),
             sha256=hashlib.sha256(path.read_bytes()).hexdigest(),locator='test',explanation='synthetic source')
-    obs=observation(ticker='SHSE:600519').model_dump(mode='json')
-    zero=observation('zero',ticker='SHSE:600519',printed_low='0').model_dump(mode='json')
-    spec=dict(contract='operating-constraints-input-v1',sqlite_sha256=tool.digest(database),scope=['SHSE:600519'],
+    obs=observation(ticker='600519.SH').model_dump(mode='json')
+    zero=observation('zero',ticker='600519.SH',printed_low='0').model_dump(mode='json')
+    spec=dict(contract='operating-constraints-input-v1',sqlite_sha256=tool.digest(database),scope=['600519.SH'],
         sources=[source('baseline',report,'snapshot_baseline'),source('report',pdf,'reported_fact')],
-        observations=[obs,zero],calculations=[],bindings=[dict(ticker='SHSE:600519',report_source='baseline')],
-        cards=[dict(ticker='SHSE:600519',parameter=p,horizon='whole_path',support='directional',
+        observations=[obs,zero],calculations=[],bindings=[dict(ticker='600519.SH',report_source='baseline')],
+        cards=[dict(ticker='600519.SH',parameter=p,horizon='whole_path',support='directional',
             observations=['revenue'],calculations=[],interpretation='历史仅支持方向',missing='未来仍需条件')
             for p in ('growth','margin','capital')])
     return tool,spec,database,report,pdf,calls
@@ -176,7 +176,7 @@ def test_review_replays_native_report_caches_pdf_and_preserves_zero_and_inputs(r
 
 def test_quantitative_bridge_discloses_actual_forecast_difference_without_certifying_it(review_case):
     tool,spec,database,report,pdf,calls=review_case
-    spec['calculations']=[dict(id='bridge',ticker='SHSE:600519',kind='forward_ttm',observations=['revenue'],
+    spec['calculations']=[dict(id='bridge',ticker='600519.SH',kind='forward_ttm',observations=['revenue'],
         annual_revenue_condition_cny='1000',next_h1_growth_condition='.2',condition='显式条件，不认证其合理性')]
     spec['cards'][0].update(support='quantitative_conditional',horizon='first_year',calculations=['bridge'])
     result=tool.review(spec,database)

@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from data_sources.research_reports import IDENTIFIER, manifest_digest, read_report, verified_file
+from data_sources.research_reports import IDENTIFIER, archive_symbols, manifest_digest, read_report, verified_file
 from data_sources.valuation_results import (ADMISSIONS, ASSUMPTIONS, COMPARISONS, CONTRACT,
                                             FLAGS, encoded, insert_dataset, read_dataset, read_json,
                                             save_selection, screen_registry)
@@ -44,6 +44,11 @@ def registered_json(report, identifier):
     entry, path = verified_file(report, identifier)
     value, digest = read_json(path)
     checked(digest == entry.sha256, '读取期间来源发生变化')
+    if isinstance(value, (dict, list)):
+        raw = encoded(value)
+        projected = archive_symbols(raw)
+        if projected != raw:
+            value = json.loads(projected)
     return value, entry
 
 
@@ -280,7 +285,7 @@ def import_snapshot(path, activate=False):
     reports = lru_cache(maxsize=32)(read_report)
     for row in rows:
         checked(required <= row.keys(), '转换行缺少当前契约字段')
-        checked(re.fullmatch(r'(SHSE|SZSE):[0-9]{6}', row['ticker']) and row['admission'] in ADMISSIONS,
+        checked(re.fullmatch(r'[0-9]{6}\.(?:SH|SZ)', row['ticker']) and row['admission'] in ADMISSIONS,
                 '转换行证券或计算状态无效')
         checked(row['comparison_display_status'] in COMPARISONS and row['price_comparison_status'] in COMPARISONS,
                 '转换行比较状态无效')

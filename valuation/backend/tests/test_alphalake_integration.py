@@ -1475,7 +1475,7 @@ def test_native_cny_policy_transmission_and_rejections(reference_export,tmp_path
     raw=[RawFinancials(fiscal_year=2025-i,revenues=1000/(1.1**i),ebit=150/(1.1**i),
         r_and_d_expense=0,bv_equity=500,bv_debt=100,cash_and_marketable_securities=50,
         cross_holdings=0,minority_interests=0,shares_outstanding=10,mv_equity_listing=1000) for i in range(6)]
-    inputs=CompanyValuationInput(ticker='SHSE:600519',reporting_currency='CNY',stock_price_currency='CNY',
+    inputs=CompanyValuationInput(ticker='600519.SH',reporting_currency='CNY',stock_price_currency='CNY',
         period_date_10k='2025-12-31',raw_financials=raw,
         industry_data=IndustryData(industry_name='Beverage (Alcoholic)',beta_u=.7,cost_of_debt_pretax=.05,sales_to_capital=2),
         macro_inputs=MacroInputs(risk_free_rate=.0425,equity_risk_premium=.042,tax_rate_marginal=.25))
@@ -1599,10 +1599,10 @@ def test_native_cny_policy_transmission_and_rejections(reference_export,tmp_path
     override['inputs']['valuation_assumptions'].update(override_growth_perpetuity=True,growth_perpetuity_rate=.005)
     assert review_report(reviewed_body(override))['terminal']['growth']==.005
     # 原始5家公司中缺项公司也必须保留；这里用一成功一失败锁定同一分母规则。
-    protocol=dict(tickers=['SHSE:600519','SHSE:600690'],metadata=dict(reference_snapshot_id='test'))
-    summary=dict(companies=2,results=[dict(ticker='SHSE:600519',status='evaluated',variants=dict(
+    protocol=dict(tickers=['600519.SH','600690.SH'],metadata=dict(reference_snapshot_id='test'))
+    summary=dict(companies=2,results=[dict(ticker='600519.SH',status='evaluated',variants=dict(
         joint_candidate=dict(status='calculated',value_per_share=body['final']['value_per_share']))),
-        dict(ticker='SHSE:600690',status='blocked_inputs',reason='missing research history')])
+        dict(ticker='600690.SH',status='blocked_inputs',reason='missing research history')])
     from tools.select_native_assumptions import prediction_check, prediction_summary
     complete_baseline = reviewed_body(dict(inputs=baseline['inputs']))
     check = prediction_check(complete_baseline)
@@ -1610,15 +1610,15 @@ def test_native_cny_policy_transmission_and_rejections(reference_export,tmp_path
     summary['prediction_summary'] = prediction_summary(summary['results'])
     body['reference_snapshot']=dict(id='test')
     for name,content in {'protocol.json':protocol,'summary.json':summary,
-        'SHSE-600519-baseline.json':complete_baseline,'SHSE-600519-prediction-check.json':check,
-        'SHSE-600519-audit.json':audit,'SHSE-600519-annual-evidence.json':dict(rows=[],cells=[]),'SHSE-600519-joint_candidate-result.json':body}.items():
+        '600519.SH-baseline.json':complete_baseline,'600519.SH-prediction-check.json':check,
+        '600519.SH-audit.json':audit,'600519.SH-annual-evidence.json':dict(rows=[],cells=[]),'600519.SH-joint_candidate-result.json':body}.items():
         (tmp_path/name).write_text(json.dumps(content))
     reviewed_directory=review_directory(tmp_path)
     assert reviewed_directory['companies']==2 and reviewed_directory['approved_forecasts']==0
     assert reviewed_directory['results'][1]['source_status']=='blocked_inputs'
     assert len(reviewed_directory['results'][0]['historical_standard_revenue_growth'])==3
     bad_audit=copy.deepcopy(audit);bad_audit['forecast']['growth']+=.01
-    (tmp_path/'SHSE-600519-audit.json').write_text(json.dumps(bad_audit))
+    (tmp_path/'600519.SH-audit.json').write_text(json.dumps(bad_audit))
     with pytest.raises(ValueError,match='audit/input'):review_directory(tmp_path)
     summary['results'].pop();(tmp_path/'summary.json').write_text(json.dumps(summary))
     with pytest.raises(ValueError,match='denominator'):review_directory(tmp_path)
@@ -1640,7 +1640,7 @@ def test_native_cny_policy_transmission_and_rejections(reference_export,tmp_path
 
 def test_native_cny_policy_rejects_bad_tickers(tmp_path):
     from tools.evaluate_native_policy import evaluate
-    for tickers in ([],['SHSE:600519']*2,['../../escape'],['XBSE:920001']):
+    for tickers in ([],['600519.SH']*2,['../../escape'],['XBSE:920001']):
         with pytest.raises(ValueError,match='unique SH/SZ'):
             evaluate(tmp_path/'missing.sqlite',{},tickers,tmp_path/'output')
     assert not (tmp_path/'output').exists()

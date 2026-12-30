@@ -1,7 +1,7 @@
 WITH asof_day AS (SELECT $1::DATE AS pricing_day),
 requested AS (
  SELECT unnest($2::JSON::VARCHAR[]) AS symbol
-), securities AS (
+), instruments AS (
  SELECT instrument_id,symbol,provider AS price_source,list_code
  FROM classification.watchlist
  WHERE $2 IS NULL AND (list_code,provider) IN (('coverage_500','tdx'),('portfolio_funds','tdx'),('portfolio_equities','tdx'),('southbound_100','futu'),('portfolio_hk','futu'))
@@ -21,6 +21,11 @@ requested AS (
  FROM core.instrument_identifier
  WHERE (provider,identifier_value) IN (('tdx','sh000300'),('tencent','hkHSI'))
  AND identifier_type='symbol' AND valid_to IS NULL AND is_primary
+), securities AS (
+ SELECT *, CASE WHEN list_code='benchmark' THEN symbol
+                WHEN price_source='futu' THEN substr(symbol,4)||'.HK'
+                ELSE substr(symbol,3)||'.'||upper(left(symbol,2)) END AS ticker
+ FROM instruments
 ), sessions AS (
  SELECT exchange_mic, max(is_open) FILTER (trade_date=pricing_day) AS market_open,
  max(trade_date) FILTER (is_open) AS expected_date
@@ -35,13 +40,13 @@ requested AS (
 ), hkd AS (
  SELECT fixing_date,age_days,status,value,release_id FROM market.fx_rates_for_dates($1,$1) WHERE base_currency='HKD'
 ), actions AS (
- SELECT s.symbol,a.action_date,a.action_type,a.source,a.source_action_types,a.cash_dividend_per_10,
+ SELECT s.ticker AS symbol,a.action_date,a.action_type,a.source,a.source_action_types,a.cash_dividend_per_10,
  a.special_dividend_per_10,a.distribution_currency,a.bonus_or_split_per_10,a.rights_per_10,
  a.scale_factor,a.description,a.payable_date,a.ingest_run_id,a.source_record_id
  FROM market.corporate_action a JOIN securities s ON s.instrument_id=a.instrument_id AND a.source=s.price_source
  WHERE a.action_date>$3::DATE AND a.action_date<=$1::DATE
 ), prices AS (
- SELECT s.list_code,s.symbol,i.name,i.instrument_id,i.instrument_type,IF(i.instrument_type='equity',i.company_id,NULL) AS company_id,i.exchange_mic,i.currency,
+ SELECT s.list_code,s.ticker AS symbol,i.name,i.instrument_id,i.instrument_type,IF(i.instrument_type='equity',i.company_id,NULL) AS company_id,i.exchange_mic,i.currency,
  s.price_source,m.market_open,m.expected_date,
  CASE WHEN i.exchange_mic='XHKG' THEN sb.is_open END AS southbound_open,
  max(p.price_date) OVER (PARTITION BY s.list_code,i.exchange_mic,s.price_source) AS latest_peer_date,
@@ -79,7 +84,7 @@ requested AS (
    max(trade_date) FILTER (is_open) OVER (PARTITION BY exchange_mic ORDER BY trade_date) AS expected
  FROM market.trading_calendar WHERE source='hkex' AND trade_date<=$1::DATE AND $4::DATE IS NOT NULL
 ), daily AS (
- SELECT f.day,f.value AS fx,f.fixing_date,s.symbol,i.instrument_id,s.price_source,
+ SELECT f.day,f.value AS fx,f.fixing_date,s.ticker AS symbol,i.instrument_id,s.price_source,
         c.expected
  FROM market.fx_rates_for_dates($4,$1) f CROSS JOIN securities s
  JOIN core.instrument i ON s.instrument_id=i.instrument_id

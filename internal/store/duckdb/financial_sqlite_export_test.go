@@ -414,7 +414,7 @@ func TestFrozenPublicationScopeSurvivesSourceAbsence(t *testing.T) {
 	check(err)
 	_, err = db.Exec(`UPDATE core.instrument_identifier SET valid_from='2020-01-01' WHERE instrument_id=?`, other)
 	check(err)
-	scope := []FinancialExportSecurity{{InstrumentID: id, Ticker: "SZSE:300866", Name: "reviewed"}, {InstrumentID: other, Ticker: "SHSE:600519", Name: "no facts"}}
+	scope := []FinancialExportSecurity{{InstrumentID: id, Ticker: "300866.SZ", Name: "reviewed"}, {InstrumentID: other, Ticker: "600519.SH", Name: "no facts"}}
 	period := time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)
 	cutoff := time.Date(2026, 10, 20, 16, 0, 0, 0, time.UTC)
 	read := func(status string, wantRecords bool) {

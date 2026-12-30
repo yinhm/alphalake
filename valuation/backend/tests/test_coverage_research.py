@@ -18,7 +18,7 @@ def plan(tmp_path, monkeypatch):
         path = root/name
         path.write_text(json.dumps(body, ensure_ascii=False))
         return path
-    inputs = CompanyValuationInput(ticker='SHSE:600519', reporting_currency='CNY', stock_price_currency='CNY',
+    inputs = CompanyValuationInput(ticker='600519.SH', reporting_currency='CNY', stock_price_currency='CNY',
         macro_inputs=dict(risk_free_rate=.03, equity_risk_premium=.05, tax_rate_marginal=.25),
         industry_data=dict(industry_name='合成测试', beta_u=.7),
         raw_financials=[RawFinancials(fiscal_year=2025, revenues=1000., ebit=100.)]).model_dump(mode='json')
@@ -182,7 +182,7 @@ def test_scope_snapshot_and_company_identity_cannot_be_mixed(plan):
         research.evaluate_plan(path, expected_scope=payload['document']['scope'], expected_snapshot=snapshot)
     baseline_file = path.parent/'baseline.json'
     source = json.loads(baseline_file.read_text())
-    source['ticker'] = 'SZSE:300866'
+    source['ticker'] = '300866.SZ'
     baseline_file.write_text(json.dumps(source))
     payload['document']['evidence'][0]['sha256'] = research.digest(baseline_file)
     update(path, payload)
@@ -207,8 +207,8 @@ def test_declared_existing_narrative_baseline_is_reused_without_copying(plan):
 def test_financial_and_source_missing_companies_remain_in_full_scope(plan):
     path, payload, _ = plan
     original = payload['document']['stories'][0]
-    for ticker, identifier, scope in [('SHSE:600000', 'bank', 'outside_financial_scope'),
-                                      ('SZSE:301718', 'missing', 'nonfinancial_by_reference')]:
+    for ticker, identifier, scope in [('600000.SH', 'bank', 'outside_financial_scope'),
+                                      ('301718.SZ', 'missing', 'nonfinancial_by_reference')]:
         baseline = path.parent/(identifier+'.json')
         baseline.write_text(json.dumps(dict(ticker=ticker, http_status=422, body=dict(detail='合成缺项／范围外'))))
         payload['document']['evidence'].append(dict(id=identifier, kind='snapshot_baseline',
@@ -227,8 +227,8 @@ def test_financial_and_source_missing_companies_remain_in_full_scope(plan):
 
 def test_sparse_batch_keeps_full_denominator_without_loading_other_baselines(plan):
     path, payload, _ = plan
-    payload['document']['scope']['SZSE:301718'] = 'nonfinancial_by_reference'
-    payload['document']['scope']['SHSE:600000'] = 'outside_financial_scope'
+    payload['document']['scope']['301718.SZ'] = 'nonfinancial_by_reference'
+    payload['document']['scope']['600000.SH'] = 'outside_financial_scope'
     update(path, payload)
     result = assess(path, payload)
     assert result['counts'] == {'company_condition': 1, 'not_in_batch': 2}
@@ -236,7 +236,7 @@ def test_sparse_batch_keeps_full_denominator_without_loading_other_baselines(pla
     # The ordinary narrative contract still requires all of its own companies.
     with pytest.raises(ValueError, match='complete prepared company denominator'):
         research.Document.model_validate(payload['document'])
-    payload['document']['scope'].pop('SHSE:600519')
+    payload['document']['scope'].pop('600519.SH')
     update(path, payload)
     with pytest.raises(ValueError, match='不属于完整发布范围'):
         assess(path, payload)
@@ -244,7 +244,7 @@ def test_sparse_batch_keeps_full_denominator_without_loading_other_baselines(pla
 
 def test_sparse_batch_preserves_native_evidence_validation_and_rejects_old_plan(plan):
     path, payload, _ = plan
-    payload['document']['scope']['SZSE:301718'] = 'nonfinancial_by_reference'
+    payload['document']['scope']['301718.SZ'] = 'nonfinancial_by_reference'
     broken = deepcopy(payload)
     broken['document']['stories'][0]['claims'][0]['evidence'] = ['unknown-source']
     update(path, broken)
@@ -261,8 +261,8 @@ def test_analyst_batch_freezes_prose_and_keeps_native_baseline_out_of_company_ev
     path, payload, frozen_file = plan
     root = path.parents[2]
     snapshot = payload['document']['snapshot'] | {'financial_report_period': '2026-06-30'}
-    scope = payload['document']['scope'] | {'SZSE:301718': 'nonfinancial_by_reference'}
-    ticker = 'SHSE:600519'
+    scope = payload['document']['scope'] | {'301718.SZ': 'nonfinancial_by_reference'}
+    ticker = '600519.SH'
     results = path.parent/'results.json'
     results.write_text(json.dumps({'results': [dict(ticker=key, report_id=key) for key in scope]}))
     baseline = path.parent/'baseline.json'
@@ -354,8 +354,8 @@ def test_run_executes_only_frozen_company_conditions_and_keeps_rejections(plan, 
     baseline_file.write_text(json.dumps(source))
     payload['document']['evidence'][0]['sha256'] = research.digest(baseline_file)
     original = payload['document']['stories'][0]
-    for ticker, identifier, scope in [('SHSE:600000', 'bank', 'outside_financial_scope'),
-                                      ('SZSE:301718', 'pending', 'nonfinancial_by_reference')]:
+    for ticker, identifier, scope in [('600000.SH', 'bank', 'outside_financial_scope'),
+                                      ('301718.SZ', 'pending', 'nonfinancial_by_reference')]:
         baseline = path.parent/(identifier+'.json')
         baseline.write_text(json.dumps(dict(ticker=ticker, http_status=422, body=dict(detail='合成缺项'))))
         payload['document']['evidence'].append(dict(id=identifier, kind='snapshot_baseline',

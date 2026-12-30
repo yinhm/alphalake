@@ -3,11 +3,12 @@ from datetime import date, datetime, timezone
 import hashlib
 import json
 import sqlite3
+import re
 from pathlib import PurePosixPath
 import unicodedata
 from typing import Literal, get_args
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import PrivateAttr, AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from application.store import connect
 from .paths import workspace_path
@@ -55,6 +56,7 @@ class ResearchReport(BaseModel):
     summary: str = Field(min_length=1, max_length=2000)
     kind: ResearchKind
     status: Literal['complete', 'partial', 'archived'] = 'complete'
+    _source_manifest: str | None = PrivateAttr(default=None)
     tickers: list[str] = Field(default_factory=list, max_length=1000)
     published_at: AwareDatetime
     research_date: date | None = None
@@ -105,6 +107,10 @@ def manifest_digest(report):
     return hashlib.sha256(raw).hexdigest()
 
 
+def source_manifest(report):
+    return report._source_manifest or manifest_digest(report)
+
+
 def is_published(identifier):
     try:
         with connect() as db:
@@ -123,6 +129,11 @@ def read_report(identifier):
                 report = ResearchReport.model_validate(dict(json.loads(row[0]), files=files))
                 if report.id != identifier or manifest_digest(report) != row[1]:
                     raise ValueError('登记与研究编号不符')
+                # 旧登记已被其他研究按摘要引用。保留原始引用，消费端只使用规范证券代码。
+                metadata = archive_symbols(row[0])
+                if metadata != row[0]:
+                    report = ResearchReport.model_validate(dict(json.loads(metadata), files=files))
+                    report._source_manifest = row[1]
                 return report
     except FileNotFoundError:
         pass
@@ -139,7 +150,7 @@ def catalog(query='', kind=None, offset=0, limit=20):
         with connect() as db:
             total = db.execute('SELECT count(*)' + where, args).fetchone()[0]
             sql = 'SELECT metadata' + where + ' ORDER BY research_date DESC,published_at DESC,id DESC LIMIT ? OFFSET ?'
-            reports = [json.loads(row[0]) for row in db.execute(sql, (*args, -1 if limit is None else limit, offset))]
+            reports = [json.loads(archive_symbols(row[0])) for row in db.execute(sql, (*args, -1 if limit is None else limit, offset))]
     except FileNotFoundError:
         total, reports = 0, []
     except (sqlite3.Error, OSError, ValueError) as exc:
@@ -177,6 +188,11 @@ def verified_file(report, identifier):
     return item, path
 
 
+def archive_symbols(text):
+    """已签名的历史原文只在验签后投影证券代码，文件路径及摘要保留原值。"""
+    return re.sub(r'(SHSE|SZSE|HKEX):(\d{5,6})(?!\d)', lambda m: m[2] + '.' + m[1][:2], text)
+
+
 def report_detail(identifier, document=None):
     report = read_report(identifier)
     item = registered_file(report, document or report.report_file)
@@ -185,7 +201,7 @@ def report_detail(identifier, document=None):
     _, content = verified_file(report, item.id)
     if len(content) > MAX_DOCUMENT:
         raise ResearchError(422, 'document_too_large', '研究正文超过阅读大小限制')
-    markdown = content.decode()
+    markdown = archive_symbols(content.decode())
     with connect() as db:
         sizes = dict(db.execute('SELECT id,size_bytes FROM research_file WHERE report_id=?', (identifier,)))
     files = []

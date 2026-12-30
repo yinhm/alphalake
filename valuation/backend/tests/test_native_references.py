@@ -116,9 +116,9 @@ def test_sqlite_snapshot_roundtrip_hash_and_missing_reference(reference_export, 
             assert response.status_code == 200
             assert response.json()['references'] == wacc
             assert response.json()['reference_snapshot_id'] == loaded.reference_snapshot['id']
-        assert loaded.industry_mapper.lookup('SZSE:300866').industry_group=='Computers/Peripherals'
-        assert loaded.industry_mapper.lookup('SZSE:001234').industry_group=='Power'
-        assert loaded.reference_snapshot['issuer_associations']['SZSE:001234']['source_ticker']=='SEHK:1234'
+        assert loaded.industry_mapper.lookup('300866.SZ').industry_group=='Computers/Peripherals'
+        assert loaded.industry_mapper.lookup('001234.SZ').industry_group=='Power'
+        assert loaded.reference_snapshot['issuer_associations']['001234.SZ']['source_ticker']=='SEHK:1234'
         assert loaded.lookup_industry('Computers/Peripherals','US').beta_u_corrected_for_cash==pytest.approx(1.3245870396777912,abs=5e-13)
         from data_sources.damodaran_store import DamodaranStore
         source=DamodaranStore.from_directory(ROOT)
@@ -134,11 +134,11 @@ def test_sqlite_snapshot_roundtrip_hash_and_missing_reference(reference_export, 
         assert loaded.lookup_industry('Chemical (Diversified)','US').industry_effective_tax_rate == 0
         assert loaded.lookup_industry('invented','US') is None
         from data_sources.native_references import reference_gaps,attach_reference_diagnostic
-        gaps=reference_gaps(loaded,'SZSE:003816')
+        gaps=reference_gaps(loaded,'003816.SZ')
         assert {g['field'] for g in gaps}=={'industry','country_erp_and_tax'}
-        diagnostic=attach_reference_diagnostic(dict(status='ready',blockers=[]),loaded,'SZSE:003816')
+        diagnostic=attach_reference_diagnostic(dict(status='ready',blockers=[]),loaded,'003816.SZ')
         assert diagnostic['financial_status']=='ready' and diagnostic['status']=='blocked_reference_inputs'
-        assert reference_gaps(loaded,'SZSE:003816','Power','China')==[]
+        assert reference_gaps(loaded,'003816.SZ','Power','China')==[]
         assert loaded.lookup_country('China').tax_rate_marginal==.25
         israel = loaded.lookup_country('Israel')
         assert loaded.countries_loaded == 4
@@ -159,7 +159,7 @@ def test_sqlite_snapshot_roundtrip_hash_and_missing_reference(reference_export, 
         with sqlite3.connect(':memory:') as conn:
             conn.execute('CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)')
             with pytest.raises(ValueError): write_snapshot(conn,bad)
-    for altered, message in [(association | {'target_ticker':'SZSE:300866'}, 'cannot overwrite exact'),
+    for altered, message in [(association | {'target_ticker':'300866.SZ'}, 'cannot overwrite exact'),
                              (association | {'workbook_sha256':'d'*64}, 'invalid reviewed issuer')]:
         with sqlite3.connect(':memory:') as conn:
             conn.execute('CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)')

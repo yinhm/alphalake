@@ -89,7 +89,7 @@ def audit(conn, readiness, scope):
     if (scope['contract']!='alphalake-export-scope-v1' or scope['source_database_sha256']!=metadata['source_database_sha256']
             or scope['report_period']!=metadata['report_period'] or scope['information_as_of']!=metadata['information_as_of']):
         raise ValueError('Frozen export scope differs from snapshot')
-    exported = {r['instrument_id']:r['ticker'].split(':')[-1] for r in db.input_contexts(conn)}
+    exported = {r['instrument_id']:r['ticker'][:6] for r in db.input_contexts(conn)}
     candidates = [dict(instrument_id=c['instrument_id'],code=exported.get(c['instrument_id']) or
         ((c.get('symbols') or [''])[0][2:] or None),status='exported' if c['instrument_id'] in exported else 'blocked_security_identity')
         for c in scope['companies']]
@@ -108,7 +108,7 @@ def audit(conn, readiness, scope):
             market = {'XSHG':'SHSE', 'XSHE':'SZSE'}.get(company['exchange_mic'])
             if not market or company['symbols'] != [('sh' if market=='SHSE' else 'sz')+candidate['code']]:
                 raise ValueError('snapshot/readiness security identity mismatch')
-            ticker = market+':'+candidate['code']
+            ticker = candidate['code']+'.'+market[:2]
             diagnostic = db.native_compatibility(conn, ticker)
             if diagnostic is None:
                 raise ValueError('missing native diagnostic: '+ticker)

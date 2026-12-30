@@ -38,7 +38,7 @@ def draft(workspace, identifier='test-report', **extra):
     pdf.parent.mkdir(parents=True, exist_ok=True)
     pdf.write_bytes(b'%PDF-1.4\nsynthetic')
     body = dict(contract='alphalake-research-v1', id=identifier, title='合成安克研究', summary='只用于临时文件回归',
-                kind='initial_coverage', tickers=['SZSE:300866'], research_date='2026-10-17',
+                kind='initial_coverage', tickers=['300866.SZ'], research_date='2026-10-17',
                 information_as_of='2026-10-17T00:00:00+00:00', limitations=['合成条件不代表实际估值'], files=[
                     dict(id='report', label='研究正文', path=f'research/{identifier}/report.md'),
                     dict(id='assumptions', label='年度假设', path=f'research/{identifier}/assumptions.md'),
@@ -220,7 +220,7 @@ def test_catalog_cache_isolated_between_workspaces(workspace, tmp_path, monkeypa
 def test_company_history_separates_rewrites_and_active_screen(workspace, monkeypatch, capsys):
     from tools import research_reports as cli
 
-    ticker = 'SZSE:300866'
+    ticker = '300866.SZ'
     for name, day in [('original', '2026-11-01'), ('rewrite', '2026-11-02')]:
         folder, metadata = draft(workspace, name, run_ids=['one-run'], research_date=day,
                                  previous_id='original' if name == 'rewrite' else None)
@@ -229,9 +229,9 @@ def test_company_history_separates_rewrites_and_active_screen(workspace, monkeyp
     # 排在公司前面的综述超过一页，不能截断公司版本；提到证券也不能算作该股报告。
     for i in range(21):
         folder, metadata = draft(workspace, f'batch-{i}', research_date='2026-12-01',
-                                 kind='narrative_batch', tickers=[ticker, 'SHSE:688018'])
+                                 kind='narrative_batch', tickers=[ticker, '688018.SH'])
         publish(folder, metadata)
-    folder, metadata = draft(workspace, 'other', title=ticker, tickers=['SHSE:688018'])
+    folder, metadata = draft(workspace, 'other', title=ticker, tickers=['688018.SH'])
     publish(folder, metadata)
     row = dict(ticker=ticker, report_id='original', run_id='one-run', admission='review', mode='story')
     monkeypatch.setattr(cli, 'load_dataset', lambda _: ({'rows': [row]}, None, 'hash'))
@@ -249,7 +249,7 @@ def test_sources_only_verified_documents_and_isolated_failure(workspace, monkeyp
     from data_sources.cninfo_documents import document_lock, publish_reference
     from tools import research_reports as cli
 
-    ticker, other = 'SZSE:300866', 'SHSE:688018'
+    ticker, other = '300866.SZ', '688018.SH'
     folder, metadata = draft(workspace, 'filing', financial_period='2026-09-30')
     url = 'https://static.cninfo.com.cn/finalpage/2026-10-28/123.PDF'
     pdf = workspace / metadata['files'][2]['path']
@@ -282,7 +282,7 @@ def test_sources_only_verified_documents_and_isolated_failure(workspace, monkeyp
 def test_operating_calendar_is_source_locked_and_separate_from_reports(workspace):
     from data_sources.operating_events import calendar, record_event
 
-    ticker = 'SZSE:300866'
+    ticker = '300866.SZ'
     meta = dict(ticker=ticker, event='promo', market='US', venue='store',
                 start='2025-07-08', end='2025-07-11', url='https://example.org/news',
                 published_at='2025-06-15T12:00:00Z', fetched_at='2026-03-15T12:00:00Z',
@@ -295,7 +295,7 @@ def test_operating_calendar_is_source_locked_and_separate_from_reports(workspace
     assert result['events'] == [dict(row, acquired_later=True)]
     assert not calendar(ticker, '2025-06-30', before)['events']
     assert not calendar(ticker, '2025-09-30', '2025-06-10T00:00:00Z')['events']
-    assert not calendar('SHSE:688018', '2025-09-30', before)['events']
+    assert not calendar('688018.SH', '2025-09-30', before)['events']
     with pytest.raises(ValueError, match='extra_forbidden'):
         record_event(dict(meta, forecast=0.25), raw)
     with pytest.raises(ValueError, match='原文'):
@@ -305,3 +305,23 @@ def test_operating_calendar_is_source_locked_and_separate_from_reports(workspace
     (workspace/'operating-evidence'/'sources'/(row['source_sha256']+'.html')).write_bytes(raw+b'!')
     with pytest.raises(ValueError, match='原文摘要'):
         calendar(ticker, '2025-09-30', before)
+
+
+def test_signed_archive_projects_symbols_only_after_verification(workspace):
+    from data_sources.research_reports import source_manifest
+    from tools.migrate_symbols import migrate
+    folder, body = draft(workspace, tickers=['SZSE:300866'])
+    path = folder / 'report.md'
+    path.write_text('[安克](/stock/SZSE:300866) HKEX:00700')
+    original = publish(folder, body)
+    with connect(write=True) as db:
+        if not db.in_transaction:
+            db.execute('BEGIN IMMEDIATE')
+        migrate(db)
+    report = read_report(folder.name)
+    assert report.tickers == ['300866.SZ']
+    assert source_manifest(report) == manifest_digest(original)
+    assert catalog('300866.sz')['total'] == 1
+    detail = request('/api/research/test-report').json()
+    assert detail['document']['body_md'] == '[安克](/stock/300866.SZ) 00700.HK'
+    assert file_digest(path) == original.files[0].sha256

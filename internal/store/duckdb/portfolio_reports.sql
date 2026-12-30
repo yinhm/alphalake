@@ -11,7 +11,7 @@ WITH wanted AS (
  WHERE source='futu' AND effective_date<=$1::DATE AND instrument_id IN (FROM wanted SELECT instrument_id)
  QUALIFY row_number() OVER(PARTITION BY instrument_id ORDER BY effective_date DESC)=1
 ), reports AS (
- SELECT w.instrument_id,w.symbol,w.mainland_id,s.report_period,c.fiscal_year,c.fiscal_period,c.statement_type,
+ SELECT w.instrument_id,substr(w.symbol,4)||'.HK' AS symbol,w.mainland_id,s.report_period,c.fiscal_year,c.fiscal_period,c.statement_type,
  c.accounting_standards,c.currency,c.source_layout,s.net_income_parent_ytd AS income,s.equity_parent AS equity,
  s.total_operating_revenue AS sales,s.operating_profit_cumulative AS op,s.operating_cash_flow_cumulative AS ocf,
  s.fixed_asset_purchase_cash_flow AS fixed_flow,s.intangible_asset_purchase_cash_flow AS intangible_flow,

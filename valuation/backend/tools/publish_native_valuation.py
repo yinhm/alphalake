@@ -53,7 +53,7 @@ def snapshot(path):
         if metadata.get('contract') != CONTRACT:
             raise ValueError('current SQLite contract required')
         tickers = [r[0] for r in conn.execute('SELECT ticker FROM companies ORDER BY ticker')]
-        if not tickers or any(not t.startswith(('SHSE:', 'SZSE:')) for t in tickers):
+        if not tickers or any(not t.endswith(('.SH', '.SZ')) for t in tickers):
             raise ValueError('nonempty SH/SZ universe required')
         tables = {}
         names = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
@@ -397,10 +397,10 @@ def run(args, root):
                 if not args.output.exists():
                     raise ValueError('online quote sync needs an existing reviewed SH/SZ snapshot; bootstrap with local mode')
                 with sqlite3.connect(args.output.resolve().as_uri()+'?mode=ro', uri=True) as connection:
-                    by_code = {t.split(':')[1]:t for t, in connection.execute('SELECT ticker FROM companies')}
+                    by_code = {t[:6]:t for t, in connection.execute('SELECT ticker FROM companies')}
                 if any(c not in by_code for c in codes):
                     raise ValueError('quote identities missing from published snapshot')
-                symbols = [('sh' if by_code[c].startswith('SHSE:') else 'sz')+c for c in codes]
+                symbols = [('sh' if by_code[c].endswith('.SH') else 'sz')+c for c in codes]
                 ledger['quote_window_end'] = args.quote_date
                 quote_report = root/'quote-source.json'
                 quote_exit = stage('sync-quotes', [str(args.alphalake), 'sync-valuation-quotes', str(args.database),
@@ -446,7 +446,7 @@ def run(args, root):
         else:
             stage('export', command)
             current = snapshot(candidate)
-        if sorted(t.split(':')[1] for t in current['tickers']) != codes:
+        if sorted(t[:6] for t in current['tickers']) != codes:
             raise ValueError('exported universe differs from requested codes')
         if ledger.get('financial_source'):
             pending_ids = {r['instrument_id'] for r in ledger['financial_source']['pending_selected']}
@@ -578,7 +578,7 @@ def main():
                     frozen_scope = publication_scope(connection)
                 except ValueError as error:
                     parser.error(str(error))
-            args.code = [s['ticker'].split(':',1)[1] for s in frozen_scope]
+            args.code = [s['ticker'][:6] for s in frozen_scope]
         if not args.code or len(set(args.code)) != len(args.code):
             parser.error('nonempty scope without duplicate codes required')
         if any(len(c)!=6 or not c.isascii() or not c.isdigit() for c in args.code):

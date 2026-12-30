@@ -17,6 +17,15 @@ from pathlib import Path
 import openpyxl
 
 
+def workbook_ticker(value: str) -> str:
+    exchange, _, code = value.partition(':')
+    if exchange in ('SHSE', 'SZSE') and len(code) == 6 and code.isdigit():
+        return code + '.' + exchange[:2]
+    if exchange == 'SEHK' and code.isdigit() and len(code) <= 5:
+        return code.zfill(5) + '.HK'
+    return value
+
+
 @dataclass
 class CompanyInfo:
     company_name: str
@@ -50,7 +59,9 @@ class IndustryMapper:
         """Add a CompanyInfo entry to all lookup indexes."""
         if info.exchange_ticker:
             self._by_exchange_ticker[info.exchange_ticker.upper()] = info
-            if ":" in info.exchange_ticker:
+            if info.exchange_ticker.endswith(('.SH', '.SZ', '.HK')):
+                self._by_symbol[info.exchange_ticker.partition('.')[0]] = info
+            elif ":" in info.exchange_ticker:
                 symbol = info.exchange_ticker.split(":")[-1].upper()
                 exchange = info.exchange_ticker.split(":")[0].upper()
                 if symbol not in self._by_symbol:
@@ -82,7 +93,7 @@ class IndustryMapper:
 
             info = CompanyInfo(
                 company_name=vals[0],
-                exchange_ticker=vals[1],
+                exchange_ticker=workbook_ticker(vals[1]),
                 industry_group=vals[2],
                 primary_sector=vals[3],
                 sic_code=vals[4],
@@ -109,7 +120,7 @@ class IndustryMapper:
         for entry in entries:
             info = CompanyInfo(
                 company_name=entry.get("company_name", ""),
-                exchange_ticker=entry.get("exchange_ticker", ""),
+                exchange_ticker=workbook_ticker(entry.get("exchange_ticker", "")),
                 industry_group=entry.get("industry_group", ""),
                 primary_sector=entry.get("primary_sector", ""),
                 sic_code=entry.get("sic_code", ""),
@@ -174,7 +185,7 @@ class IndustryMapper:
 
         # 2. All exchanges with this symbol (e.g., "2280" → SASE:2280, SZSE:2280, etc.)
         for et_key, info in self._by_exchange_ticker.items():
-            if et_key.endswith(f":{q_upper}"):
+            if et_key.endswith(f":{q_upper}") or et_key.startswith(q_upper + "."):
                 _add(info)
 
         # 3. Company name substring (case-insensitive)

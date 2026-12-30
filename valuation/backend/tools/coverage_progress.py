@@ -125,14 +125,14 @@ def inspect(batch):
     original, digest = read_json(source)
     tickers = [x['ticker'] for x in scope['companies']]
     require(scope['batch'] == batch and digest == scope['scope_sha256'] and tickers
-            and all(re.fullmatch(r'(SHSE|SZSE):[0-9]{6}', t) for t in tickers)
-            and len({t[-6:] for t in tickers}) == len(tickers) == len(original)
+            and all(re.fullmatch(r'[0-9]{6}\.(?:SH|SZ)', t) for t in tickers)
+            and len({t[:6] for t in tickers}) == len(tickers) == len(original)
             and set(tickers) == {x['ticker'] for x in original} == set(progress), '冻结名单或进度分母不符')
     started = datetime.fromisoformat(scope['at'])
     counts, queues, errors = Counter(), defaultdict(list), {}
     for ticker in tickers:
         try:
-            state = stage(folder / ticker[-6:], ticker, progress[ticker], started)
+            state = stage(folder / ticker[:6], ticker, progress[ticker], started)
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
             errors[ticker] = str(exc)
             state = '核对证据'

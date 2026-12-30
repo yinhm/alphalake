@@ -48,6 +48,7 @@ import xlrd
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from data_sources import us_cn_hk_db as db
+from data_sources.industry_mapper import workbook_ticker
 from data_sources.us_cn_hk_mapping import (
     parse_ciq_header,
     parse_geographic_segments,
@@ -438,7 +439,7 @@ def ingest(data_dir: Path) -> dict[str, Any]:
                 # master_headers), since columns may be in different
                 # positions or one file may have a superset of columns.
                 d = decode_screener_row(headers, row, file_decoded)
-                d["__ticker"] = tkr
+                d["__ticker"] = workbook_ticker(tkr)
                 combined.append(d)
         screener_rows[g_id] = combined
 

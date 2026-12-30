@@ -23,7 +23,8 @@ def audit(connection, coverage, source_snapshot):
     releases = {r['release_id']: r for r in store.reference_snapshot['releases']}
     associations = store.reference_snapshot.get('issuer_associations',{})
     source = {r[1]: r for r in connection.execute('SELECT release_id,ticker,industry,country,source_locator FROM reference_company')}
-    raw = {r['ticker']: r for r in source_snapshot['companies']}
+    from data_sources.industry_mapper import workbook_ticker
+    raw = {workbook_ticker(r['ticker']): r for r in source_snapshot['companies']}
     if set(raw) != set(source) or len(raw) != len(source_snapshot['companies']):
         raise ValueError('official workbook and published company scope differ')
     for ticker, ref in source.items():
@@ -35,7 +36,7 @@ def audit(connection, coverage, source_snapshot):
     rows = []
     for company in companies:
         ticker = company.get('ticker')
-        if not ticker or ticker not in ('SHSE:'+company['code'], 'SZSE:'+company['code']):
+        if not ticker or ticker not in (company['code']+'.SH', company['code']+'.SZ'):
             raise ValueError('unambiguous SHSE/SZSE identity required')
         members = company['industry_evidence']
         official = [m for m in members if m['source']=='damodaran' and m['taxonomy_code']=='damodaran_industry_2026']
@@ -44,7 +45,7 @@ def audit(connection, coverage, source_snapshot):
             if len(official) != 1:
                 raise ValueError('published reference differs from identity association: '+ticker)
             member = official[0]
-            if (member['source_release_id'] != ref[0] or member['source_ticker'] != ticker
+            if (member['source_release_id'] != ref[0] or workbook_ticker(member['source_ticker']) != ticker
                     or member['node_name'] != ref[2] or member['source_locator'] != ref[4]
                     or member['artifact_sha256'] != releases[ref[0]]['sha256']):
                 raise ValueError('reference lineage mismatch: '+ticker)

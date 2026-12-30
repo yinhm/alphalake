@@ -85,8 +85,8 @@ def snapshot(monkeypatch):
 def test_complete_quarter_equivalence_and_missing_q1_still_values(snapshot):
     facts,build=snapshot
     with build(facts) as conn:
-        record=db.fetch_company(conn,'SZSE:300866')
-        assert db.native_compatibility(conn,'SZSE:300866')['status']=='ready'
+        record=db.fetch_company(conn,'300866.SZ')
+        assert db.native_compatibility(conn,'300866.SZ')['status']=='ready'
         inputs,_=_db_record_to_company_input(record,.04,None)
         assert inputs.quarters_since_10k==0 and inputs.quarterly_financials==[]
         assert inputs.prepared_ttm.financials.revenues==1100
@@ -110,22 +110,22 @@ def test_complete_quarter_equivalence_and_missing_q1_still_values(snapshot):
         assert json.loads(inputs.prepared_ttm.provenance['components'])['evidence_expanded'] is False
         conn.execute('UPDATE financials_ttm SET ebit=ebit+1')
         with pytest.raises(ValueError,match='signature mismatch'):
-            db.fetch_company(conn,'SZSE:300866')
+            db.fetch_company(conn,'300866.SZ')
     without_q1=[r for r in facts if r['period'] not in ('2025-03-31','2026-03-31')]
     with build(without_q1) as conn:
-        assert db.native_compatibility(conn,'SZSE:300866')['status']=='ready'
-        record=db.fetch_company(conn,'SZSE:300866')
+        assert db.native_compatibility(conn,'300866.SZ')['status']=='ready'
+        record=db.fetch_company(conn,'300866.SZ')
         assert record['financials_quarterly'][0]['revenues'] is None
         inputs,_=_db_record_to_company_input(record,.04,None)
         assert run_full_valuation(inputs).final==after.final
         context = record['input_context']
         context['exceptions'].append(dict(series='ttm',offset=0,field='ebit',period='2026-06-30',status='source_record_conflict'))
-        context['input_sha256'] = db.input_signature(conn,'SZSE:300866',context)
-        conn.execute('UPDATE metadata SET value=? WHERE key=?',(json.dumps(context),'input_context:SZSE:300866'))
-        assert any(r['field']=='ebit' for r in db.native_compatibility(conn,'SZSE:300866')['required_missing'])
+        context['input_sha256'] = db.input_signature(conn,'300866.SZ',context)
+        conn.execute('UPDATE metadata SET value=? WHERE key=?',(json.dumps(context),'input_context:300866.SZ'))
+        assert any(r['field']=='ebit' for r in db.native_compatibility(conn,'300866.SZ')['required_missing'])
         conn.execute('DELETE FROM financials_ttm')
         with pytest.raises(ValueError,match='Missing TTM'):
-            db.fetch_company(conn,'SZSE:300866')
+            db.fetch_company(conn,'300866.SZ')
 
 
 def test_missing_cumulative_and_research_queue_remain_distinct(snapshot):
@@ -133,9 +133,9 @@ def test_missing_cumulative_and_research_queue_remain_distinct(snapshot):
     missing=[r for r in facts if not (r['period']=='2025-06-30' and r['field'] in ('reported_ebit','research_and_development_expense'))
              and not (r['period']=='2022-12-31' and r['field']=='research_and_development_expense')]
     with build(missing) as conn:
-        gate=db.native_compatibility(conn,'SZSE:300866')
+        gate=db.native_compatibility(conn,'300866.SZ')
         assert any(r['series']=='ttm' and r['field']=='ebit' for r in gate['required_missing'])
         assert {(r['series'],r['field']) for r in gate['conditional_missing']}=={('ttm','r_and_d_expense'),('annual','r_and_d_expense')}
         conn.execute("UPDATE metadata SET value='alphalake-sqlite-v10' WHERE key='contract'")
         with pytest.raises(ValueError,match='Unsupported'):
-            db.fetch_company(conn,'SZSE:300866')
+            db.fetch_company(conn,'300866.SZ')

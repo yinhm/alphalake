@@ -4,7 +4,7 @@ import type { ResearchSummary, ResearchDetail } from '../src/types/research';
 // Synthetic read-only reports; no financial database or valuation service is consulted.
 const report: ResearchSummary = {
   contract: 'alphalake-research-v1', id: 'test-report', title: '合成公司研究', summary: '用于阅读交付测试。',
-  kind: 'initial_coverage', status: 'complete', tickers: ['SZSE:300866'], published_at: '2026-10-18T01:00:00Z',
+  kind: 'initial_coverage', status: 'complete', tickers: ['300866.SZ'], published_at: '2026-10-18T01:00:00Z',
   research_date: '2026-10-17', financial_period: '2026-06-30', information_as_of: '2026-10-17T00:00:00Z',
   share_date: '2026-06-30', run_ids: ['synthetic-run'], limitations: ['条件价值，不是当前目标价。'], previous_id: null, report_file: 'report',
 };
@@ -230,7 +230,7 @@ test('mobile report keeps wide tables within the reading area and unknown report
 });
 
 test('large research scopes collapse in both catalogue and detail without losing securities', async ({ page }) => {
-  const tickers = Array.from({ length: 520 }, (_, i) => `SHSE:${600000 + i}`);
+  const tickers = Array.from({ length: 520 }, (_, i) => `${600000 + i}.SH`);
   await mock(page, 1, tickers);
   await page.goto('/research');
   const card = page.locator('.research-cards article');

@@ -143,11 +143,11 @@ func runEarningsGuidance(ctx context.Context, command string, args []string) err
 func guidanceSample(eligible []string, members []domain.InstrumentObservation) []string {
 	wanted := map[string]bool{}
 	for _, m := range members {
-		prefix := "SHSE:"
+		prefix := ".SH"
 		if m.Instrument.ExchangeMIC == "XSHE" {
-			prefix = "SZSE:"
+			prefix = ".SZ"
 		}
-		wanted[prefix+m.Identifier.Value[2:]] = true
+		wanted[m.Identifier.Value[2:]+prefix] = true
 	}
 	var selected []string
 	for _, ticker := range eligible {

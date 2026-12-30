@@ -710,7 +710,7 @@ if __name__ == '__main__':
         ('SEHK:700',
          'Mainland China: 662,119.0 (88.1%);\nOthers: 89,647.0 (11.9%)',
          2, 'Mainland China'),
-        ('SHSE:600519',
+        ('600519.SH',
          'Foreign: 4,858.1 (2.9%);\nChina: 163,980.0 (97.1%)',
          2, 'Foreign'),
         ('NYSE:BABA',

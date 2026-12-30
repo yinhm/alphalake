@@ -13,7 +13,7 @@
 ```bash
 PYTHONPATH=valuation/backend .venv/bin/python -m tools.evaluate_native_policy \
   --database workspace/valuation.sqlite \
-  --prepare-inputs --ticker SZSE:300866 \
+  --prepare-inputs --ticker 300866.SZ \
   --overrides workspace/derived/native-inputs/overrides.json \
   --output workspace/derived/conditional-delivery/new-run \
   --web http://127.0.0.1:8080
@@ -22,7 +22,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.evaluate_native_policy \
 `--overrides`可省略；提供时，文件按证券组织原生点路径。下面只说明格式，数值须由用户确认，不能当公司默认预测：
 
 ```json
-{"SZSE:300866": {"valuation_assumptions.revenue_growth_next_year": 0.08}}
+{"300866.SZ": {"valuation_assumptions.revenue_growth_next_year": 0.08}}
 ```
 
 复用现行`from-database`与PATCH；允许`valuation_assumptions.*`、`macro_inputs.*`、`methodology_choices.*`及`country/industry_data.industry_name`已有路径，整体年度数组或参考组件可按既有typed字段提供，不能用数字索引补造财务。行业/国家选择同时更新参考数值，不只改标签；缺默认公司关联时可显式提供已批准参考。未知路径、财务覆盖及名单外覆盖拒绝。未覆盖字段保留原模型默认/来源值，准备记录保存原生来源说明及显式覆盖；这些默认没有获得经济认证。
@@ -96,7 +96,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m tools.evaluate_native_policy \
 PYTHONPATH=valuation/backend .venv/bin/python -m tools.review_operating_evidence \
   --database workspace/valuation.sqlite \
   --source-database workspace/alphalake.duckdb \
-  --ticker SZSE:300866 --ticker SHSE:688099 \
+  --ticker 300866.SZ --ticker 688099.SH \
   --output workspace/derived/operating-evidence/new-report.json
 ```
 

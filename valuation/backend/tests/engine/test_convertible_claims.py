@@ -18,7 +18,7 @@ def terms(**changes):
 
 
 def inputs(*, detailed=False, bridge=False, options=False):
-    body=dict(ticker='SHSE:600519',reporting_currency='CNY',stock_price_currency='CNY',
+    body=dict(ticker='600519.SH',reporting_currency='CNY',stock_price_currency='CNY',
         period_date_10k='2025-12-31',raw_financials=[dict(fiscal_year=2025,revenues=1000,ebit=200,
             shares_outstanding=10,bv_debt=280,cash_and_marketable_securities=50,minority_interests=0,
             cross_holdings=0,mv_equity=1000,interest_expense=23)],

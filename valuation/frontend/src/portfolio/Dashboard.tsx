@@ -34,7 +34,7 @@ function Holding({p}:{p:Line}){
 }
 
 function venue(code:string) {
-  return code.startsWith('cash:')?'cash':code==='XHKG'||code.startsWith('HKEX:')?'hk':'cn'
+  return code.startsWith('cash:')?'cash':code==='XHKG'||code.endsWith('.HK')?'hk':'cn'
 }
 
 const allocationColors:Record<string,string>={
@@ -85,7 +85,7 @@ function Holdings({v}:{v:View}){
   const matches=groups.filter(g=>{
     const lines=rows.get(g.key)??[]
     const codes=mode===2?lines.map(p=>p.ticker):g.codes
-    if(/^\d{5,6}$/.test(query)) return codes.some(code=>code.endsWith(':'+query))
+    if(/^\d{5,6}$/.test(query)) return codes.some(code=>code.startsWith(query+'.'))
     return [g.name,...codes,...lines.flatMap(p=>[p.name,p.symbol,p.alias])].join(' ').toLowerCase().includes(query)
   })
   return <div className="pf-book">
@@ -238,9 +238,9 @@ function Review({v}:{v:View}){
         <div>{g.issue&&<em>{g.issue}</em>}
         {r?<><b>{r.historical?'历史研究 · 报价或版本待核':r.grade+' · '+(grade[r.grade]??r.status)+' '+r.status}</b><p>{r.reason}</p>
           <small>研究 {r.date} · 股本 {r.share_date??'待核'}{r.difference!=null?' · 同批价差 '+pct(r.difference):' · 不显示价差'}</small></>:
-          isFund(g.key)?'场内基金 · 仅跟踪行情和事件':g.key.startsWith('HKEX:')?'港股仅跟踪行情和事件':'暂无匹配研究'}</div>
+          isFund(g.key)?'场内基金 · 仅跟踪行情和事件':g.key.endsWith('.HK')?'港股仅跟踪行情和事件':'暂无匹配研究'}</div>
         <div>{r&&<Link to={'/research/'+r.report_id}>报告 <ArrowUpRight size={13}/></Link>}
-          {!isFund(g.key)&&!g.key.startsWith('HKEX:')&&<Link to={'/stock/'+g.key}>财务 <ArrowUpRight size={13}/></Link>}</div>
+          {!isFund(g.key)&&!g.key.endsWith('.HK')&&<Link to={'/stock/'+g.key}>财务 <ArrowUpRight size={13}/></Link>}</div>
       </div>
     })}
   </section>

@@ -117,7 +117,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m uvicorn api.main:app --host 127
 只读诊断（结构化输出仅供后端/API，不要求前端理解）：
 
 ```bash
-curl http://127.0.0.1:8080/api/database/compatibility/SZSE:300866
+curl http://127.0.0.1:8080/api/database/compatibility/300866.SZ
 ```
 
 返回公司/期间、年度季度34项列覆盖、28个公司快照字段存在性，以及`required_missing`、`conditional_missing`、`optional_history_missing`和警告。[准入仅检查当前实际消费的输入](../valuation/valuation-input-gates-20260925.md)，不以默认十年/八季窗口作为门槛；状态为`ready`、`blocked_required_inputs`或`blocked_reference_inputs`。覆盖不等于语义已审核。原普通`POST /api/valuation`和PATCH保留，不再绑定专用只读会话；安克已通过获准政策下的原生计算验收；不代表纯披露事实已完整。

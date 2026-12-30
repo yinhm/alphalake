@@ -148,7 +148,7 @@ def run(database, source_database, constituents_file, scope_file, overrides_file
     constituents = json.loads(constituents_file.read_text())
     members = {r['ticker']: r for r in constituents}
     if len(constituents) != 300 or len(members) != 300 or any(
-            t != ('SHSE:' if r['code'][0] == '6' else 'SZSE:')+r['code'] for t, r in members.items()):
+            t != r['code']+('.SH' if r['code'][0] == '6' else '.SZ') for t, r in members.items()):
         raise ValueError('complete, unique SH/SZ CSI300 constituents required')
     selected = sorted(members) if tickers is None else sorted(tickers)
     if len(selected) != len(set(selected)) or set(selected)-set(members):
@@ -162,7 +162,7 @@ def run(database, source_database, constituents_file, scope_file, overrides_file
             raise ValueError('current canonical source and SQLite contract required')
         companies = {r[0]: r[1] for r in conn.execute('SELECT ticker,stock_price_listing FROM companies') if r[0] in members}
         from data_sources.us_cn_hk_db import input_contexts
-        quotes = {r['ticker'].split(':')[-1]:r['market'].get('quote') or {} for r in input_contexts(conn)
+        quotes = {r['ticker'][:6]:r['market'].get('quote') or {} for r in input_contexts(conn)
                   if r['ticker'] in members}
         if set(members) != set(companies):
             raise ValueError('constituents missing from publication')

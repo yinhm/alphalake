@@ -26,7 +26,7 @@ QUOTE_SLOT = BoundedSemaphore(1)
 MAX_SYMBOLS = 2000
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 Money = Annotated[str, Field(pattern=r'^(0|[1-9][0-9]{0,13})(\.[0-9]{1,2})?$')]
-Symbol = Annotated[str, Field(pattern=r'^(sh(?:6[0-9]{5}|5[012368][0-9]{4}|551[0-9]{3})|sz(?:[03][0-9]{5}|1[56][0-9]{4})|HK\.0[0-9]{4})$')]
+Symbol = Annotated[str, Field(pattern=r'^((?:6[0-9]{5}|5[012368][0-9]{4}|551[0-9]{3})\.SH|(?:[03][0-9]{5}|1[56][0-9]{4})\.SZ|0[0-9]{4}\.HK)$')]
 Currency = Literal['CNY', 'HKD']
 Region = Literal['mainland', 'hongkong']
 
@@ -116,15 +116,6 @@ def now():
 
 def money(amount):
     return str(amount.quantize(D('.01'), rounding=ROUND_HALF_UP)) if amount is not None else None
-
-
-def ticker(symbol):
-    return {'sh': 'SHSE:', 'sz': 'SZSE:', 'HK': 'HKEX:'}[symbol[:2]] + symbol[2:].lstrip('.')
-
-
-def as_symbol(code):
-    market, number = code.split(':')
-    return {'SHSE': 'sh', 'SZSE': 'sz', 'HKEX': 'HK.'}[market] + number
 
 
 def lookback(day, days):
@@ -219,11 +210,11 @@ def members(db, owner, pid, day):
 def channel(region, symbol):
     if not region:
         fail('请先在账户设置中确认开户地区')
-    if symbol.startswith('HK.'):
+    if symbol.endswith('.HK'):
         return 'southbound' if region == 'mainland' else 'hongkong'
     if region == 'mainland':
         return 'mainland'
-    return 'sh_connect' if symbol.startswith('sh') else 'sz_connect'
+    return 'sh_connect' if symbol.endswith('.SH') else 'sz_connect'
 
 
 def unit_amount(total, shares):
@@ -248,7 +239,7 @@ def read_position(row):
         cost = dict(unit_amount=row['unit_cost'], currency=row['cost_currency'], amount=money(D(row['cost_cents']) / 100))
         if 'basis' in row.keys():
             cost.update(basis=row['basis'], source=row['cost_source'])
-    return dict(symbol=as_symbol(row['ticker']), shares=str(row['shares']), channel=row['channel'],
+    return dict(symbol=row['ticker'], shares=str(row['shares']), channel=row['channel'],
                 instrument_id=row['instrument_id'], cost=cost)
 
 
@@ -285,7 +276,7 @@ def record_balance(db, owner, aid, day, rev, stamp, checksum, reason, old, data,
         else:
             v = positions.get(k, {})
             db.execute('INSERT INTO reconciliation_position VALUES(?,?,?,?,?,?,?,?)',
-                       (sid,ticker(k),v.get('shares'),v.get('instrument_id'),v.get('channel'),*cost_fields(v)))
+                       (sid,k,v.get('shares'),v.get('instrument_id'),v.get('channel'),*cost_fields(v)))
     return sid
 
 
@@ -329,7 +320,7 @@ def normalize(req, prices, current):
                 item['cost'].update(amount=total, unit_amount=format(D(p.cost.unit_amount), 'f').rstrip('0').rstrip('.')
                                     if '.' in p.cost.unit_amount else p.cost.unit_amount)
             positions[p.symbol] = item
-        values[account.id] = dict(positions=sorted(positions.values(), key=lambda x: ticker(x['symbol'])),
+        values[account.id] = dict(positions=sorted(positions.values(), key=lambda x: x['symbol']),
                                   cash={k: money(D(v)) for k, v in account.cash.items()})
     return values
 
@@ -427,7 +418,7 @@ def screen(db, day, securities):
         snapshot_matches = None
         for r in data['rows']:
             code = r['ticker']
-            if code not in securities or code.startswith('HKEX:'):
+            if code not in securities or code.endswith('.HK'):
                 continue
             row = db.execute("""SELECT r.id,r.research_date,r.published_at FROM research_report r
                 JOIN research_security s ON s.report_id=r.id WHERE r.id=? AND s.ticker=?""",
@@ -531,7 +522,7 @@ def holdings(day, accounts, body):
         for p in snap['positions']:
             s, quantity = p['symbol'], D(p['shares'])
             q = prices.get(s) or {}
-            code = ticker(s)
+            code = s
             issue = None
             # 补采后只在代码全程唯一、追踪身份覆盖原确认日时为视图补配。绝不改写原持仓。
             resolved = not p['instrument_id'] and q.get('verified_from') and q['verified_from'] <= snap['as_of']
@@ -654,8 +645,8 @@ def previous_view(day, accounts, body):
         return None
     fx = D(row['fx']) if row['fx'] else None
     prices = [dict(symbol=s, instrument_id=q['instrument_id'], list_code='', close=D(q['close']) if q['close'] else None,
-                   price_status='same_day', currency='HKD' if s.startswith('HK.') else 'CNY',
-                   fx_cny=fx if s.startswith('HK.') else D(1))
+                   price_status='same_day', currency='HKD' if s.endswith('.HK') else 'CNY',
+                   fx_cny=fx if s.endswith('.HK') else D(1))
               for s, q in row['prices'].items()]
     previous = dict(prices=prices, hkd=dict(value=fx, fixing_date=row['fixing_date']),
                     actions=[e for e in body['actions'] or [] if e['action_date'] <= day])
@@ -710,7 +701,7 @@ def record_decision(db, owner, pid, req, v):
     if not item:
         prior = next((r for r in v['decisions'] if r['subject'] == req.subject), None)
         if not prior:
-            prior = next((r for r in v['exited'] if ticker(r['symbol']) == req.subject), None)
+            prior = next((r for r in v['exited'] if r['symbol'] == req.subject), None)
         if not prior or req.action not in ('撤销目标', '复盘', '清仓'):
             fail('请选择已有持仓或历史决策对象')
         item = dict(
@@ -734,7 +725,7 @@ def record_decision(db, owner, pid, req, v):
             AND e.kind IN ('buy','sell')""",
                 (owner, pid, req.day),
             )
-            if ticker(r['symbol']) in item['codes']
+            if r['symbol'] in item['codes']
         }
         if not set(req.entries) <= ids or len(set(req.entries)) != len(req.entries):
             fail('成交记录重复或不属于此持仓与日期')

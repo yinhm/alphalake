@@ -21,13 +21,13 @@ func TestGuidanceScopeRetainsClosedIdentifierWithoutAssigningNewAnnouncements(t 
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC)
-	if err = ValidateGuidanceScope(t.Context(), db, []string{"SZSE:000016"}, at); err != nil {
+	if err = ValidateGuidanceScope(t.Context(), db, []string{"000016.SZ"}, at); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec(`UPDATE core.instrument_identifier SET valid_to='2026-10-25' WHERE instrument_id=?`, id); err != nil {
 		t.Fatal(err)
 	}
-	if err = ValidateGuidanceScope(t.Context(), db, []string{"SZSE:000016"}, at); err != nil {
+	if err = ValidateGuidanceScope(t.Context(), db, []string{"000016.SZ"}, at); err != nil {
 		t.Fatal("closed source identifier blocked the retained scope:", err)
 	}
 	observations := []domain.EarningsGuidance{
@@ -40,7 +40,7 @@ func TestGuidanceScopeRetainsClosedIdentifierWithoutAssigningNewAnnouncements(t 
 	if observations[0].InstrumentID == nil || *observations[0].InstrumentID != id || observations[1].InstrumentID != nil || observations[1].IdentityStatus != "pending" {
 		t.Fatal("scope validation changed announcement identity boundaries:", observations)
 	}
-	for _, scope := range [][]string{{"SHSE:000016"}, {"SZSE:000017"}, {"SZSE:000016", "SZSE:000016"}} {
+	for _, scope := range [][]string{{"000016.SH"}, {"000017.SZ"}, {"000016.SZ", "000016.SZ"}} {
 		if err = ValidateGuidanceScope(t.Context(), db, scope, at); err == nil {
 			t.Fatal("invalid or unknown scope accepted:", scope)
 		}
@@ -48,7 +48,7 @@ func TestGuidanceScopeRetainsClosedIdentifierWithoutAssigningNewAnnouncements(t 
 	if _, err = db.Exec(`UPDATE core.instrument_identifier SET valid_from='2026-10-27',valid_to=NULL WHERE instrument_id=?`, id); err != nil {
 		t.Fatal(err)
 	}
-	if err = ValidateGuidanceScope(t.Context(), db, []string{"SZSE:000016"}, at); err == nil {
+	if err = ValidateGuidanceScope(t.Context(), db, []string{"000016.SZ"}, at); err == nil {
 		t.Fatal("future identity accepted")
 	}
 	other, err := UpsertInstrument(t.Context(), db,
@@ -63,7 +63,7 @@ func TestGuidanceScopeRetainsClosedIdentifierWithoutAssigningNewAnnouncements(t 
 	if _, err = db.Exec(`UPDATE core.instrument_identifier SET identifier_value='sz000016',valid_from='2025-01-01',valid_to='2026-01-01' WHERE instrument_id=?`, other); err != nil {
 		t.Fatal(err)
 	}
-	if err = ValidateGuidanceScope(t.Context(), db, []string{"SZSE:000016"}, at); err == nil {
+	if err = ValidateGuidanceScope(t.Context(), db, []string{"000016.SZ"}, at); err == nil {
 		t.Fatal("ambiguous historical identity accepted")
 	}
 }

@@ -88,7 +88,7 @@ def aggregate(directory, scope, roles, end, quarters):
     check_fields(directory)
     identities = {r['instrument_id']: r for r in scope}
     if (len(identities) != len(scope) or len({r['ticker'] for r in scope}) != len(scope)
-            or any(not r['ticker'].startswith(('SHSE:', 'SZSE:')) for r in scope)):
+            or any(not r['ticker'].endswith(('.SH', '.SZ')) for r in scope)):
         raise ValueError('须为无重复的规范沪深证券范围')
     companies = list(lines(directory / 'companies.jsonl'))
     if len(companies) != len(scope) or {r['instrument_id'] for r in companies} != set(identities):
@@ -137,7 +137,7 @@ def aggregate(directory, scope, roles, end, quarters):
         records = {}
         for row in rows:
             p = date.fromisoformat(row['period'])
-            if p != quarter(p) or p > end or row['code'] != identities[instrument]['ticker'].split(':')[1]:
+            if p != quarter(p) or p > end or row['code'] != identities[instrument]['ticker'][:6]:
                 raise ValueError('证券身份或报告期不匹配')
             if row['period'] in records:
                 raise ValueError('重复证券报告期')

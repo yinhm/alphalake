@@ -40,8 +40,8 @@
 | 地址 | 行为 |
 |---|---|
 | `/stock` | 搜索代码／公司名，分页浏览已发布证券目录，列示行业、最新报告期和数据状态；默认每页30条 |
-| `/stock/SZSE:300866` | 安克创新个股财务页；使用已经解析的规范证券ID |
-| `/stock/SHSE:600519?basis=quarter&window=12&tab=income` | 可分享的期间口径、展示窗口与当前标签页 |
+| `/stock/300866.SZ` | 安克创新个股财务页；使用已经解析的规范证券ID |
+| `/stock/600519.SH?basis=quarter&window=12&tab=income` | 可分享的期间口径、展示窗口与当前标签页 |
 
 搜索支持六位代码，但结果必须带规范市场身份；直接访问不明确的身份不能通过代码前缀猜测市场。未知证券404；范围内但没有财务值的证券返回页面及缺项状态。目录搜索不扫描研究正文、模型文件或全市场财务长表。
 
@@ -255,7 +255,7 @@ GET /api/stock/{ticker}/financials?view=overview&basis=quarter&limit=12&release_
 ```json
 {
   "release_id": "<本次发布ID>",
-  "ticker": "SZSE:300866",
+  "ticker": "300866.SZ",
   "basis": "quarter",
   "periods": [{"start": "2026-04-01", "end": "2026-06-30", "label": "2026Q2"}],
   "series": [{

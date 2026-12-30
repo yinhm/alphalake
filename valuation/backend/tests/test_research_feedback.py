@@ -76,7 +76,7 @@ def test_watch_cycle(tmp_path, monkeypatch):
 
     registry = tmp_path/'watch.csv'
     registry.write_text('证券,名称,指标,观察期,来源,验证条件,处理,本次链接\n'
-                        'SHSE:600001,甲,收入,2026年报,年报,增长,修订,/research/company\n')
+                        '600001.SH,甲,收入,2026年报,年报,增长,修订,/research/company\n')
     claim = tmp_path/'watch.json'
     claim.write_text(json.dumps([dict(metric='收入', period='2026年报', source='年报',
                                       test='增长', consequence='修订')]))
@@ -89,11 +89,11 @@ def test_watch_cycle(tmp_path, monkeypatch):
         yield db, dict(metrics_version=1, release_id='s', information_as_of='cutoff')
 
     monkeypatch.setattr(f, 'snapshot', snapshot)
-    monkeypatch.setattr(f, 'read_report', lambda id: SimpleNamespace(id=id, tickers=['SHSE:600001']))
+    monkeypatch.setattr(f, 'read_report', lambda id: SimpleNamespace(id=id, tickers=['600001.SH']))
     monkeypatch.setattr(f, 'verified_file', lambda r, _: (
         SimpleNamespace(sha256='registered'), (registry if r.id=='batch' else claim).read_bytes()))
     monkeypatch.setattr(data_health, 'guidance', lambda p: dict(
-        latest='2027-01-01', stale=0, scope=1, notices={'SHSE:600001':'2027-01-01'}))
+        latest='2027-01-01', stale=0, scope=1, notices={'600001.SH':'2027-01-01'}))
 
     def run(step, decisions=None):
         path = tmp_path/step
@@ -102,7 +102,7 @@ def test_watch_cycle(tmp_path, monkeypatch):
 
     key, pending = run('pending')
     assert pending['notice'] and pending['status']=='等待披露'
-    db.execute("insert into stock_financials values('SHSE:600001','2026-12-31','a',null,1)")
+    db.execute("insert into stock_financials values('600001.SH','2026-12-31','a',null,1)")
     _, due = run('due')
     assert due['status']=='披露待核'
     reviews = {key:dict(version=due['version'], decision='推翻', reviewer='甲', locator='表1',

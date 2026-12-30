@@ -10,7 +10,7 @@ from .metrics import ANNUAL_HISTORY, QUARTER_HISTORY, BASES, CARDS, IMPLICIT_DER
 
 SCHEMA = 1
 CONTRACT = 'alphalake-stock-v1'
-TICKER = re.compile(r'^(SHSE|SZSE):[0-9]{6}$')
+TICKER = re.compile(r'^[0-9]{6}\.(?:SH|SZ)$')
 STATUS = {
     'reported': '标准来源值', 'derived': '按完整组成计算', 'missing_source': '当前投影缺标准值',
     'missing_component': '缺少计算组成', 'provider_zero_ambiguous': '源零尚有列示歧义',
@@ -67,7 +67,7 @@ def directory(q='', offset=0, limit=30):
         params = ('%' + escaped + '%',) * 2
         total = conn.execute('SELECT count(*) FROM stock_company' + where, params).fetchone()[0]
         rows = conn.execute('SELECT * FROM stock_company' + where +
-                            ' ORDER BY CASE WHEN ticker=? OR substr(ticker,6)=? THEN 0 ELSE 1 END,ticker LIMIT ? OFFSET ?',
+                            ' ORDER BY CASE WHEN ticker=? OR substr(ticker,1,6)=? THEN 0 ELSE 1 END,ticker LIMIT ? OFFSET ?',
                             (*params, q, q, limit, offset))
         return dict(release_id=release['release_id'], total=total, scope_count=release['scope_count'],
                     offset=offset, limit=limit, results=[dict(row) for row in rows])

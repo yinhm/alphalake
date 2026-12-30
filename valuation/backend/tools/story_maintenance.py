@@ -208,7 +208,7 @@ def events_by_ticker(path, rows):
                 and window['share_date'] and window['close_date']
                 and window['share_date'] <= window['close_date'] <= item['checked_at'][:10],
                 '资本事件返回状态错误')
-        prefix = {'SHSE': 'sh', 'SZSE': 'sz'}[window['ticker'][:4]] + window['ticker'][5:] + ':'
+        prefix = window['ticker'][7:].lower() + window['ticker'][:6] + ':'
         checked(len({e['SourceRecordID'] for e in records}) == len(records), '资本事件重复')
         for event in records:
             date = datetime.fromisoformat(event['ActionDate']).date().isoformat()

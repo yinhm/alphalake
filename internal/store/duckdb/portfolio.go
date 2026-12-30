@@ -216,7 +216,19 @@ func PortfolioPrices(ctx context.Context, db *sql.DB, date time.Time, symbols []
 		if len(symbols) > 2000 || since.After(date) || since.IsZero() {
 			return nil, errors.New("invalid price range or symbol count")
 		}
-		b, err := json.Marshal(symbols)
+		providerCodes := make([]string, len(symbols))
+		for i, ticker := range symbols {
+			code, market, _ := strings.Cut(ticker, ".")
+			switch {
+			case (market == "SH" || market == "SZ") && sixDigitProviderCode(code):
+				providerCodes[i] = strings.ToLower(market) + code
+			case market == "HK" && len(code) == 5 && sixDigitProviderCode("0"+code):
+				providerCodes[i] = "HK." + code
+			default:
+				return nil, fmt.Errorf("invalid portfolio symbol %q", ticker)
+			}
+		}
+		b, err := json.Marshal(providerCodes)
 		if err != nil {
 			return nil, err
 		}

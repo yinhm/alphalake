@@ -39,6 +39,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import openpyxl
+from data_sources.industry_mapper import workbook_ticker
 
 logger = logging.getLogger(__name__)
 
@@ -208,7 +209,7 @@ def read_ciq_template(file_path: str | Path) -> dict:
         raise ValueError('CIQ worksheet exceeds the 2500-row/32-column service budget')
 
     # Ticker from B1 (same in both)
-    ticker = str(ws_v["B1"].value or "").strip()
+    ticker = workbook_ticker(str(ws_v["B1"].value or "").strip())
 
     # Build (row → variable_name) index from _RowMap if present. If not,
     # column A of the data sheet often holds the variable name for rows

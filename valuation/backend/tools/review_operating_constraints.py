@@ -38,7 +38,7 @@ def number(text):
 
 class Observation(Record):
     id: str
-    ticker: str = Field(pattern=r'^(SHSE|SZSE):[0-9]{6}$')
+    ticker: str = Field(pattern=r'^[0-9]{6}\.(?:SH|SZ)$')
     metric: Literal['revenue_cumulative', 'sales_volume', 'production', 'gross_margin',
                     'revenue_growth', 'capacity_utilization', 'market_share', 'capital_commitment',
                     'research_investment', 'research_intensity']
@@ -106,7 +106,7 @@ class Card(Record):
 
 
 class Binding(Record):
-    ticker: str = Field(pattern=r'^(SHSE|SZSE):[0-9]{6}$')
+    ticker: str = Field(pattern=r'^[0-9]{6}\.(?:SH|SZ)$')
     report_source: str
 
 

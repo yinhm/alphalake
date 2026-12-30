@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from .damodaran_store import DamodaranStore
-from .industry_mapper import IndustryMapper, CompanyInfo
+from .industry_mapper import IndustryMapper, CompanyInfo, workbook_ticker
 
 CONTRACT = 'alphalake-native-references-v4'
 COUNTRIES = {'CN': 'China', 'HK': 'Hong Kong', 'US': 'United States', 'IL': 'Israel'}
@@ -65,8 +65,9 @@ def write_snapshot(connection, packet):
     for r in packet['companies']:
         co=json.loads(r['raw_payload'])
         connection.execute('INSERT INTO reference_company VALUES(?,?,?,?,?,?,?,?,?,?)', (
-            r['release_id'],co['ticker'],co['name'],co['industry'],co['country'],co['sector'],str(co['sic_code']),co['broad_group'],co['sub_group'],r['source_locator']))
+            r['release_id'],workbook_ticker(co['ticker']),co['name'],co['industry'],co['country'],co['sector'],str(co['sic_code']),co['broad_group'],co['sub_group'],r['source_locator']))
     for association in packet['issuer_associations']:
+        association = dict(association, target_ticker=workbook_ticker(association['target_ticker']))
         connection.execute('INSERT INTO reference_issuer_association VALUES(?,?)', (association['target_ticker'],json.dumps(association,ensure_ascii=False,sort_keys=True)))
     connection.execute('INSERT INTO reference_wacc VALUES(1,?)',
                        (json.dumps(packet['wacc_references'],ensure_ascii=False,sort_keys=True,allow_nan=False),))
@@ -146,7 +147,7 @@ def load_snapshot(connection):
         a = json.loads(raw)
         c = a['source_company']
         release = next((r for r in releases if r['release_id']==a['source_release_id']), None)
-        if (ticker != a['target_ticker'] or not re.fullmatch(r'(SHSE|SZSE):[0-9]{6}',ticker)
+        if (ticker != a['target_ticker'] or not re.fullmatch(r'[0-9]{6}\.(?:SH|SZ)',ticker)
                 or not re.fullmatch(r'SEHK:[0-9]{1,5}',a['source_ticker'])
                 or c['ticker'] != a['source_ticker'] or c['source_locator'] != a['source_locator']
                 or a['relationship'] != 'same_legal_issuer_different_share_class'

@@ -11,6 +11,7 @@ import xlrd
 
 from data_sources.damodaran_parsers.company_industry_parser import alphalake_company_industry_snapshot
 from tools.export_alphalake_sqlite import digest
+from data_sources.industry_mapper import workbook_ticker
 
 
 def signature(record):
@@ -85,7 +86,7 @@ def verify(manifest, workspace, workbook, universe):
     for ticker, event in current.items():
         if event['action'] == 'revoke':
             continue
-        if ticker not in targets:
+        if workbook_ticker(ticker) not in targets:
             raise ValueError('SHSE/SZSE target required')
         if ticker in exact:
             raise ValueError('missing exact-source SHSE/SZSE target required')
@@ -163,7 +164,7 @@ def verify(manifest, workspace, workbook, universe):
             document=doc, relationship=event['relationship'], reviewer=event['reviewer'],
             source_company=dict(zip(['name', 'ticker', 'industry', 'sector', 'sic_code', 'country', 'broad_group', 'sub_group'], values),
                                 source_locator=event['source_locator']),
-            request=dict(ticker=ticker, industry_override=values[2], country_override=values[5]))
+            request=dict(ticker=workbook_ticker(ticker), industry_override=values[2], country_override=values[5]))
     return dict(contract='alphalake-reviewed-issuer-inputs-v1', workbook_sha256=snapshot['sha256'],
         review_manifest_sha256=signature(manifest), source_universe=universe['source_universe'],
         coverage_sha256=signature(universe),

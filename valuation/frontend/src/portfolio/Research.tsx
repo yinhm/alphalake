@@ -37,7 +37,7 @@ export function Fundamentals({view:v,pid,api,run}:Props){
       })}</div>
       <div className="pf-scroll"><table><thead><tr><th>持仓 · 不含基金</th><th>仓位</th><th>原币价</th><th>报告期</th>
         {mode===0&&<th>归母净利 · 亿</th>}{keys.map(k=><th key={k}>{labels[k]}</th>)}</tr></thead>
-        <tbody>{data.rows.map(r=><tr key={r.code}><td>{r.period&&!r.code.startsWith('HKEX:')?<Link to={'/stock/'+r.code}>{r.name}</Link>:r.name}<small>{r.code}</small></td>
+        <tbody>{data.rows.map(r=><tr key={r.code}><td>{r.period&&!r.code.endsWith('.HK')?<Link to={'/stock/'+r.code}>{r.name}</Link>:r.name}<small>{r.code}</small></td>
           <td>{pct(r.weight)}</td><td>{fmt(r.price)}<small>{r.date}</small></td><td>{r.period??'—'}
             {r.currency&&<small>{r.mainland?'境内合并表':'富途'} · {r.currency}</small>}
             {r.gap&&<small>{r.gap}</small>}
@@ -67,7 +67,7 @@ export function Fundamentals({view:v,pid,api,run}:Props){
 function subjects(v:View){
   const options=[...v.issuers,...v.securities,...v.cash].map(g=>({...g,label:g.name+' · '+(v.issuers.includes(g)?'发行人':g.key)}))
   for(const x of v.exited??[]){
-    const key=(x.symbol.startsWith('HK.')?'HKEX:':x.symbol.startsWith('sh')?'SHSE:':'SZSE:')+x.symbol.replace(/^(sh|sz|HK\.)/,'')
+    const key=x.symbol
     options.push({key,name:x.name??key,label:(x.name??key)+' · 已清仓',weight:v.total==null?null:'0',amount:'0',issue:null,fund:false,codes:[key]})
   }
   for(const d of v.decisions??[]) if(!options.some(g=>g.key===d.subject))

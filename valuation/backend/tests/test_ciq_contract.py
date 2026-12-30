@@ -227,3 +227,16 @@ def test_current_quotes_are_independent_of_period_rows(k):
         assert ltm.bv_debt == (66 if k else 0)
         for key in ('stock_price', 'stock_price_reporting', 'mv_equity', 'mv_debt'):
             assert getattr(ltm, key) == current.get(key)
+
+
+@pytest.mark.parametrize(('vendor', 'expected'), [
+    ('SHSE:688099', '688099.SH'), ('SZSE:300866', '300866.SZ'),
+    ('SEHK:700', '00700.HK'), ('NYSE:TEST', 'NYSE:TEST'),
+])
+def test_workbook_security_code(tmp_path, monkeypatch, vendor, expected):
+    path = workbook(tmp_path, monkeypatch)
+    wb = openpyxl.load_workbook(path)
+    wb['CIQ_Data']['B1'] = vendor
+    wb.save(path)
+    wb.close()
+    assert read_ciq_template(path)['ticker'] == expected

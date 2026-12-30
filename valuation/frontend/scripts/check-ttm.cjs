@@ -14,7 +14,7 @@ for (const ext of ['.ts', '.tsx']) {
 const Worksheet = require('../src/pages/TrailingTwelveMonth.tsx').default;
 const { elapsedQuarters, quarterlyForDisplay } = require('../src/lib/baseYear.ts');
 const financials = { fiscal_year: 2025, revenues: 11, ebit: 2 };
-const inputs = { ticker: 'SZSE:300866', raw_financials: [{ ...financials, revenues: 10 }],
+const inputs = { ticker: '300866.SZ', raw_financials: [{ ...financials, revenues: 10 }],
   period_date_10k: '2025-12-31', period_date_10q: '2026-06-30',
   quarterly_financials: [], quarters_since_10k: 0,
   prepared_ttm: { period_end: '2026-06-30', financials, provenance: {

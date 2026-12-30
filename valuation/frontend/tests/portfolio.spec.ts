@@ -31,7 +31,7 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
     const day=new URL(request.url()).searchParams.get('day')
     if(path==='/p/risk')return route.fulfill({json:{count:60,window:60,rows:[{name:'样本风险',key:'test',weight:100,risk:100,stress:100,vol:13}],
       effective:1,pairs:[],full:[[1]],calm:[[1]],stress:[[1]],pressure:12}})
-    if(path==='/p/fundamentals')return route.fulfill({json:{summary:{pb:{value:1.23,coverage:32.25}},rows:[{code:'HKEX:00700',name:'腾讯控股',period:'2026-09-30',currency:'CNY',balance_period:'2026-06-30',cashflow_period:'2026-06-30',earnings:123,pe:18,capex_period:'2026-06-30',fixed_only:true,roic_gap:'税前利润非正'} ]}})
+    if(path==='/p/fundamentals')return route.fulfill({json:{summary:{pb:{value:1.23,coverage:32.25}},rows:[{code:'00700.HK',name:'腾讯控股',period:'2026-09-30',currency:'CNY',balance_period:'2026-06-30',cashflow_period:'2026-06-30',earnings:123,pe:18,capex_period:'2026-06-30',fixed_only:true,roic_gap:'税前利润非正'} ]}})
     if(path==='/p/decisions'){
       expect(request.postDataJSON()).toMatchObject({action:'设置目标',target_bp:2000,reason:'复盘验证'})
       return route.fulfill({json:{id:1}})
@@ -39,14 +39,14 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
     expect(path).toBe('/p/view')
     expect(request.method()).toBe('GET')
     const missing=day==='2026-12-29'
-    const row={key:'HKEX:00941',name:'持仓样本',amount:missing?null:'31005.85',weight:missing?null:'100.00',
-      codes:['HKEX:00941'],issue:missing?'开市缺价':null};
-    const mainland={...row,key:'SHSE:600941',codes:['SHSE:600941'],amount:'10000.00',weight:'32.25'};
+    const row={key:'00941.HK',name:'持仓样本',amount:missing?null:'31005.85',weight:missing?null:'100.00',
+      codes:['00941.HK'],issue:missing?'开市缺价':null};
+    const mainland={...row,key:'600941.SH',codes:['600941.SH'],amount:'10000.00',weight:'32.25'};
     const securities=missing?[row]:[mainland,{...row,amount:'21005.85',weight:'67.75'}];
     const issuers=missing?[row]:[{...row,codes:[row.key,mainland.key]}];
-    return route.fulfill({json:{pricing_date:day,total:missing?null:'31005.85',accounts:[{...account,source:missing?'carried':'confirmed'}],known:null,lines:missing?[]:[{account_id:'a',ticker:row.key,issuer:row.key,symbol:'HK.00941',
+    return route.fulfill({json:{pricing_date:day,total:missing?null:'31005.85',accounts:[{...account,source:missing?'carried':'confirmed'}],known:null,lines:missing?[]:[{account_id:'a',ticker:row.key,issuer:row.key,symbol:'00941.HK',
       price_status:'last_available',price_date:'2026-12-24',close:'79.20',currency:'HKD',quantity:'310'},
-      {account_id:'a',ticker:mainland.key,issuer:row.key,symbol:'sh600941',price_status:'same_day',price_date:day,close:'100',currency:'CNY',quantity:'100',change:'1.25'}],issuers,
+      {account_id:'a',ticker:mainland.key,issuer:row.key,symbol:'600941.SH',price_status:'same_day',price_date:day,close:'100',currency:'CNY',quantity:'100',change:'1.25'}],issuers,
       securities,cash:[],markets:missing?[]:[{...mainland,key:'CN_A'},{...securities[1],key:'XHKG'}],issues:missing?1:0,missing:[],fx:{},events:[],benchmarks:[],
       research:missing?{}:{[mainland.key]:{grade:'C',reason:'计算版本变化',report_id:'sample'}},
       limits:missing?[]:[{id:1,subject:mainland.key,name:mainland.name,over:true,max_bp:3000,points:'2.25'}]}});
@@ -92,7 +92,7 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await expect(page.locator('.pf-scroll')).toContainText('仅固定资产 2026-06-30')
   await expect(page.locator('.pf-scroll')).toContainText('税前利润非正')
   await expect(page.locator('.pf-scroll')).toContainText('权益 2026-06-30')
-  await expect(page.locator('a[href*="HKEX:"]')).toHaveCount(0)
+  await expect(page.locator('a[href*=".HK"]')).toHaveCount(0)
   await openTab('经营变化')
   await expect(page.locator('.pf-scroll')).toContainText('现金流 2026-06-30')
   await openTab('目标与调仓')
@@ -229,8 +229,8 @@ test('旧账户确认地区并改名，按每股成本提交，渠道由服务�
     if(path==='/p/snapshots'){
       const [balance]=req.postDataJSON().accounts
       const cost={unit_amount:'78.125',currency:'HKD'}
-      expect(balance.positions).toEqual([{symbol:'HK.00941',shares:'3',cost}])
-      expect(balance).toEqual({id:'a',previous_id:null,cash:{},positions:[{symbol:'HK.00941',shares:'3',cost}]})
+      expect(balance.positions).toEqual([{symbol:'00941.HK',shares:'3',cost}])
+      expect(balance).toEqual({id:'a',previous_id:null,cash:{},positions:[{symbol:'00941.HK',shares:'3',cost}]})
       return r.fulfill({json:{saved:1,warnings:[]}})
     }
     throw Error('unexpected private path '+path)
@@ -269,11 +269,11 @@ test('基金按份录入，错误定位到字段，修正后保留其他行并�
     if(path==='/p')return r.fulfill({json:{accounts:[{id:'a',alias:'普通',region:'mainland',start_date:day,snapshot:null}],ledger:{balances:{},entries:[]}}})
     expect(path).toBe('/p/snapshots')
     const [a]=r.request().postDataJSON().accounts
-    expect(a.positions.map((x:{symbol:string})=>x.symbol)).toEqual(['sz161130','sh511880'])
+    expect(a.positions.map((x:{symbol:string})=>x.symbol)).toEqual(['161130.SZ','511880.SH'])
     expect(a.positions[0].shares).toBe('1000')
     expect(a.positions[0].cost.unit_amount).toBe('-4.51')
     calls++
-    return r.fulfill({json:{saved:1,warnings:['sh511880 · 开市缺价。']}})
+    return r.fulfill({json:{saved:1,warnings:['511880.SH · 开市缺价。']}})
   })
   await page.setViewportSize({width:360,height:800})
   await page.goto('/portfolio')

@@ -8,7 +8,7 @@ from tools import story_maintenance as audit
 
 
 def test_capital_window_keeps_unknown_and_rejects_wrong_company_or_date(tmp_path):
-    row = dict(ticker='SZSE:300866', share_date='2026-09-30', close_date='2026-12-18')
+    row = dict(ticker='300866.SZ', share_date='2026-09-30', close_date='2026-12-18')
     path = tmp_path / 'events.jsonl'
     def read(entry):
         path.write_text(json.dumps(entry))
@@ -31,7 +31,7 @@ def test_capital_window_keeps_unknown_and_rejects_wrong_company_or_date(tmp_path
 def test_rate_sensitivity_requires_exact_economic_replay(monkeypatch):
     inputs = dict(macro_inputs=dict(risk_free_rate=.01), company_metrics=dict(cost_of_capital=.09))
     request = dict(inputs=inputs)
-    saved = dict(ticker='SHSE:600019', inputs=inputs, cost_of_capital=dict(wacc=.09, cost_of_debt_pretax=.03),
+    saved = dict(ticker='600019.SH', inputs=inputs, cost_of_capital=dict(wacc=.09, cost_of_debt_pretax=.03),
                  dcf=dict(terminal_reinvestment=2, terminal_fcff=10, terminal_wacc=.08, terminal_growth=.01, terminal_roic=.09,
                           forecast_parameters=dict(cost_of_capital_stable_override=dict(source='explicit_input'),
                                                    growth_perpetuity_rate=dict(source='explicit_stable_capped')),
@@ -127,7 +127,7 @@ def test_same_share_count_does_not_cancel_cash_or_rights():
 
 
 def test_financing_origin_respects_even_equal_explicit_inputs(monkeypatch):
-    ticker = 'SHSE:600019'
+    ticker = '600019.SH'
     key = 'cost_of_capital_stable_override'
     terminal = 'valuation_assumptions.' + key
     credit = 'methodology_choices.kd_direct_input'
@@ -251,7 +251,7 @@ def test_share_chain_detects_intermediate_gap_and_same_day_ambiguity():
 
 
 def test_screen_renewal_replays_prior_and_preserves_noncomparable_rows():
-    original = dict(ticker='SHSE:600019', mode='story', admission='review', financial_admission='ready',
+    original = dict(ticker='600019.SH', mode='story', admission='review', financial_admission='ready',
                     review_flags=[], financial_period='2026-09-30', share_date='2026-09-30',
                     condition_value_cny_per_share=10, close_cny=8, close_date='2026-12-18',
                     run_id='original', research={}, assumptions={'first_year_growth_rate': .1})

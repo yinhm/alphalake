@@ -25,7 +25,7 @@ func TestGuidanceRealAmountsAndPeriods(t *testing.T) {
 		t.Fatal(gs, issues, err)
 	}
 	g := gs[0]
-	if g.Ticker != "SZSE:300054" || g.PeriodStart != "2026-01-01" || g.PeriodBasis != "ytd" {
+	if g.Ticker != "300054.SZ" || g.PeriodStart != "2026-01-01" || g.PeriodBasis != "ytd" {
 		t.Fatal(g)
 	}
 	for name, amounts := range map[string][2]string{"forecast_parent_net_income": {"840000000", "860000000"}, "forecast_adjusted_net_income": {"780000000", "800000000"}} {

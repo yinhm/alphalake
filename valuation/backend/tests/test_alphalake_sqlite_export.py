@@ -24,9 +24,9 @@ def test_frozen_company_keeps_null_inputs_instead_of_disappearing(source_status)
                     information_as_of=asof.isoformat(),facts=[],source_conflicts=[],reviewed_zeros=[])
     with sqlite3.connect(':memory:') as db:
         assert exporter.export_snapshot(db,[company],fetch,period,asof,1,1)==1
-        assert db.execute('SELECT ticker,stock_price_listing FROM companies').fetchall()==[('SZSE:300866',None)]
+        assert db.execute('SELECT ticker,stock_price_listing FROM companies').fetchall()==[('300866.SZ',None)]
         assert db.execute('SELECT revenues,ebit FROM financials_ttm').fetchall()==[(None,None)]
-        context=json.loads(db.execute("SELECT value FROM metadata WHERE key='input_context:SZSE:300866'").fetchone()[0])
+        context=json.loads(db.execute("SELECT value FROM metadata WHERE key='input_context:300866.SZ'").fetchone()[0])
         assert context['market']['source_identity_status']==source_status
         assert context['market']['status']=='missing_eligible_close'
         assert bool(calls)==(source_status!='blocked_security_identity')
@@ -136,7 +136,7 @@ class SQLiteExportTest(unittest.TestCase):
             self.assertFalse(tables & {'standard_facts','standard_records','export_cells','reviewed_source_zeros','export_universe'})
             self.assertEqual(db.execute("SELECT count(*) FROM metadata WHERE key LIKE 'input_context:%'").fetchone()[0],1)
             self.assertEqual(db.execute("SELECT count(*) FROM sqlite_master WHERE name='valuation_inputs'").fetchone()[0], 0)
-            data = exporter.target.fetch_company(db, 'SZSE:300866')
+            data = exporter.target.fetch_company(db, '300866.SZ')
             self.assertEqual(len(data['financials_annual']), 10)
             self.assertEqual(len(data['financials_quarterly']), 8)
             self.assertEqual(data['financials_annual'][0]['revenues'], 10)
@@ -156,25 +156,25 @@ class SQLiteExportTest(unittest.TestCase):
             self.assertEqual(context['cumulative_windows']['prior']['revenues'],None)
             self.assertLess(len(context['exceptions']),100)
             self.assertTrue(all('value' not in part for r in context['exceptions'] for part in r.get('source_refs',[])))
-            original = db.execute('SELECT value FROM metadata WHERE key=?',('input_context:SZSE:300866',)).fetchone()[0]
+            original = db.execute('SELECT value FROM metadata WHERE key=?',('input_context:300866.SZ',)).fetchone()[0]
             altered = json.loads(original);altered['currency']='USD'
-            db.execute('UPDATE metadata SET value=? WHERE key=?',(json.dumps(altered),'input_context:SZSE:300866'))
+            db.execute('UPDATE metadata SET value=? WHERE key=?',(json.dumps(altered),'input_context:300866.SZ'))
             with self.assertRaisesRegex(ValueError,'identity/unit/period'):
-                exporter.target.fetch_company(db,'SZSE:300866')
+                exporter.target.fetch_company(db,'300866.SZ')
             for key, value in [('market',None),('source_records',{'2026-06-30':-1}),
                                ('exceptions',[{'series':'annual'}])]:
                 altered = json.loads(original); altered[key] = value
-                altered['input_sha256'] = exporter.target.input_signature(db,'SZSE:300866',altered)
-                db.execute('UPDATE metadata SET value=? WHERE key=?',(json.dumps(altered),'input_context:SZSE:300866'))
+                altered['input_sha256'] = exporter.target.input_signature(db,'300866.SZ',altered)
+                db.execute('UPDATE metadata SET value=? WHERE key=?',(json.dumps(altered),'input_context:300866.SZ'))
                 with self.assertRaises(ValueError):
-                    exporter.target.fetch_company(db,'SZSE:300866')
-            db.execute('UPDATE metadata SET value=? WHERE key=?',(original,'input_context:SZSE:300866'))
+                    exporter.target.fetch_company(db,'300866.SZ')
+            db.execute('UPDATE metadata SET value=? WHERE key=?',(original,'input_context:300866.SZ'))
             db.execute('UPDATE financials_annual SET revenues=revenues+1 WHERE fy_offset=0')
             with self.assertRaisesRegex(ValueError,'signature mismatch'):
-                exporter.target.fetch_company(db,'SZSE:300866')
-            db.execute("DELETE FROM metadata WHERE key='input_context:SZSE:300866'")
+                exporter.target.fetch_company(db,'300866.SZ')
+            db.execute("DELETE FROM metadata WHERE key='input_context:300866.SZ'")
             with self.assertRaisesRegex(ValueError,'Missing input context'):
-                exporter.target.fetch_company(db,'SZSE:300866')
+                exporter.target.fetch_company(db,'300866.SZ')
         indexed = {(r['period'], r['field']): r for r in facts}
         self.assertEqual(exporter.cell(indexed, {'2026-03-31'}, 7, period, 'revenues', False)[1], 'source_record_conflict')
         facts[0]['unit'] = 'USD'
@@ -252,7 +252,7 @@ def test_global_metadata_reads_do_not_scan_company_contexts():
         conn.executemany('INSERT INTO metadata VALUES(?,?)',[
             ('contract',exporter.CONTRACT),('input_context_format','native-wide-context-v2'),
             ('aaa_global','before'),('zzz_global','after')])
-        conn.executemany('INSERT INTO metadata VALUES(?,?)',[(f'input_context:SZSE:{i:06}','not_loaded') for i in range(5000)])
+        conn.executemany('INSERT INTO metadata VALUES(?,?)',[(f'input_context:{i:06}.SZ','not_loaded') for i in range(5000)])
         steps = 0
         def bound_work():
             nonlocal steps
@@ -273,8 +273,8 @@ def test_research_query_checks_financial_version_and_reports_source_conflicts(tm
     conflicts, signatures, requested_codes = [], [], []
     def run(command,**kwargs):
         scope=json.loads(Path(command[command.index('--scope-file')+1]).read_text())
-        requested_codes.append(','.join(s['ticker'].split(':')[-1] for s in scope))
-        assert [s['instrument_id'] for s in scope] == [8 if s['ticker'].startswith('SHSE:') else 7 for s in scope]
+        requested_codes.append(','.join(s['ticker'][:6] for s in scope))
+        assert [s['instrument_id'] for s in scope] == [8 if s['ticker'].endswith('.SH') else 7 for s in scope]
         directory=Path(command[command.index('--output')+1]);directory.mkdir()
         for name,rows in [('fields',[definition]),('records',[record]),('conflicts',conflicts),('reviewed_zeros',[])]:
             (directory/(name+'.jsonl')).write_text(''.join(json.dumps(r)+'\n' for r in rows))
@@ -283,26 +283,26 @@ def test_research_query_checks_financial_version_and_reports_source_conflicts(tm
     with sqlite3.connect(':memory:') as conn:
         conn.executescript('CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE companies(ticker TEXT,company_name TEXT);'
             'CREATE TABLE financials_annual(ticker TEXT); CREATE TABLE financials_quarterly(ticker TEXT); CREATE TABLE financials_ttm(ticker TEXT);')
-        conn.execute("INSERT INTO companies VALUES('SZSE:300866','test')")
-        conn.execute('INSERT INTO metadata VALUES(?,?)',('input_context:SZSE:300866',json.dumps(dict(ticker='SZSE:300866',instrument_id=7))))
+        conn.execute("INSERT INTO companies VALUES('300866.SZ','test')")
+        conn.execute('INSERT INTO metadata VALUES(?,?)',('input_context:300866.SZ',json.dumps(dict(ticker='300866.SZ',instrument_id=7))))
         conn.executemany('INSERT INTO metadata VALUES(?,?)',dict(contract=exporter.CONTRACT,
             input_context_format='native-wide-context-v2',source_database_sha256=exporter.digest(source),
             report_period='2026-06-30',information_as_of='2026-10-05T00:00:00+00:00',financial_content_signature='frozen',
             source_projection=json.dumps(dict(field_periods={'reported_ebit':['2026-06-30']}))).items())
         def query():return exporter.query_standard_inputs(conn,{'reported_ebit':['2026-06-30']},source)
         assert query()[0]['value']=='33000000.0000000000'
-        conn.execute("INSERT INTO companies VALUES('SHSE:600519','other')")
-        conn.execute('INSERT INTO metadata VALUES(?,?)',('input_context:SHSE:600519',json.dumps(dict(ticker='SHSE:600519',instrument_id=8))))
-        assert exporter.query_standard_inputs(conn,{'reported_ebit':['2026-06-30']},source,tickers=['SZSE:300866'])
+        conn.execute("INSERT INTO companies VALUES('600519.SH','other')")
+        conn.execute('INSERT INTO metadata VALUES(?,?)',('input_context:600519.SH',json.dumps(dict(ticker='600519.SH',instrument_id=8))))
+        assert exporter.query_standard_inputs(conn,{'reported_ebit':['2026-06-30']},source,tickers=['300866.SZ'])
         assert requested_codes[-1]=='300866'
-        for invalid in ([],['SZSE:300866','SZSE:300866'],['SZSE:000001']):
+        for invalid in ([],['300866.SZ','300866.SZ'],['000001.SZ']):
             with pytest.raises(ValueError,match='published scope'):
                 exporter.query_standard_inputs(conn,{'reported_ebit':['2026-06-30']},source,tickers=invalid)
         conn.execute("UPDATE metadata SET value='older-source-physical-hash' WHERE key='source_database_sha256'")
         conn.execute("UPDATE metadata SET value=? WHERE key='financial_content_signature'",(signatures[-1],))
-        assert query()[0]['ticker']=='SZSE:300866'  # 无关域变动不阻断同版财务。
-        assert exporter.query_standard_inputs(conn,{'reported_ebit':['2026-06-30']},source,tickers=['SZSE:300866'])
-        assert requested_codes[-2:]==['600519,300866','300866']
+        assert query()[0]['ticker']=='300866.SZ'  # 无关域变动不阻断同版财务。
+        assert exporter.query_standard_inputs(conn,{'reported_ebit':['2026-06-30']},source,tickers=['300866.SZ'])
+        assert requested_codes[-2:]==['300866,600519','300866']
         conn.execute("UPDATE metadata SET value='wrong' WHERE key='financial_content_signature'")
         with pytest.raises(ValueError,match='financial content differs'):query()
         conn.execute("UPDATE metadata SET value=? WHERE key='source_database_sha256'",(exporter.digest(source),))
@@ -314,7 +314,7 @@ def test_research_query_checks_financial_version_and_reports_source_conflicts(tm
         record['instrument_id']=7
         record['code']='600519'
         with pytest.raises(ValueError,match='unrequested security'):
-            exporter.query_standard_inputs(conn,{'reported_ebit':['2026-06-30']},source,tickers=['SZSE:300866'])
+            exporter.query_standard_inputs(conn,{'reported_ebit':['2026-06-30']},source,tickers=['300866.SZ'])
 
 
 def test_standard_bridge_components_and_market_proxy():
@@ -344,13 +344,13 @@ def test_standard_bridge_components_and_market_proxy():
         exporter.export_snapshot(db,[company],fetch,period,asof,years=1,quarters=1)
         row=db.execute('SELECT * FROM companies').fetchone()
         assert row['stock_price_listing']==10 and row['mv_equity_listing']==10
-        assert json.loads(db.execute("SELECT value FROM metadata WHERE key='input_context:SZSE:300866'").fetchone()[0])['market']['status']=='reported_share_price_proxy'
+        assert json.loads(db.execute("SELECT value FROM metadata WHERE key='input_context:300866.SZ'").fetchone()[0])['market']['status']=='reported_share_price_proxy'
     facts.append(fact('listed_h_shares',1,'share'))
     with sqlite3.connect(':memory:') as db:
         exporter.export_snapshot(db,[company],fetch,period,asof,years=1,quarters=1)
         assert db.execute('SELECT mv_equity_listing FROM companies').fetchone()[0] == 10
-        assert json.loads(db.execute("SELECT value FROM metadata WHERE key='input_context:SZSE:300866'").fetchone()[0])['market']['status']=='a_share_total_share_proxy'
-        evidence = json.loads(db.execute("SELECT value FROM metadata WHERE key='input_context:SZSE:300866'").fetchone()[0])['market']
+        assert json.loads(db.execute("SELECT value FROM metadata WHERE key='input_context:300866.SZ'").fetchone()[0])['market']['status']=='a_share_total_share_proxy'
+        evidence = json.loads(db.execute("SELECT value FROM metadata WHERE key='input_context:300866.SZ'").fetchone()[0])['market']
         assert evidence['known_foreign_share_classes']==['listed_h_shares']
     original_quote = company['quote'].copy()
     # A genuine zero remains a source fact, but cannot provide market/per-share
@@ -361,7 +361,7 @@ def test_standard_bridge_components_and_market_proxy():
         exporter.export_snapshot(db,[company],fetch,period,asof,years=1,quarters=1)
         assert db.execute('SELECT stock_price_listing,mv_equity_listing FROM companies').fetchone() == (10,None)
         assert db.execute('SELECT shares_outstanding FROM financials_ttm').fetchone()[0]==0
-        evidence = json.loads(db.execute("SELECT value FROM metadata WHERE key='input_context:SZSE:300866'").fetchone()[0])['market']
+        evidence = json.loads(db.execute("SELECT value FROM metadata WHERE key='input_context:300866.SZ'").fetchone()[0])['market']
         assert evidence['status']=='nonpositive_reported_shares'
     shares['value'] = '1000000'
     for changes in ({'trade_date':'2026-06-30'},
@@ -377,7 +377,7 @@ def test_standard_bridge_components_and_market_proxy():
     with sqlite3.connect(':memory:') as db:
         exporter.export_snapshot(db,[company],fetch,period,asof,years=1,quarters=1)
         assert db.execute('SELECT mv_equity_listing FROM companies').fetchone()[0] is None
-        assert json.loads(db.execute("SELECT value FROM metadata WHERE key='input_context:SZSE:300866'").fetchone()[0])['market']['status'] == 'missing_eligible_close'
+        assert json.loads(db.execute("SELECT value FROM metadata WHERE key='input_context:300866.SZ'").fetchone()[0])['market']['status'] == 'missing_eligible_close'
 
 
 def test_long_term_subtotal_requires_valid_same_period_components():
@@ -460,7 +460,7 @@ def test_reviewed_source_zero_is_separate_revocable_evidence():
             db.row_factory = sqlite3.Row
             exporter.export_snapshot(db, [company], fetch, period, asof, years=1, quarters=1)
             assert db.execute('SELECT bv_debt FROM financials_annual').fetchone()[0] == want
-            data = exporter.target.fetch_company(db,'SZSE:300866')
+            data = exporter.target.fetch_company(db,'300866.SZ')
             evidence = exporter.target.cell_sources(data)['annual',0,'bv_debt']['evidence']
             if want is not None:
                 assert [p['import_sha256'] for p in evidence if p.get('kind')=='reviewed_source_zero']==['b'*64]

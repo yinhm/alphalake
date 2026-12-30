@@ -11,7 +11,7 @@ def test_coverage_keeps_financial_unknown_and_missing_denominators(monkeypatch):
     conn.execute('CREATE TABLE metadata(key TEXT,value TEXT)')
     metadata = dict(contract=coverage.CONTRACT, report_period='2026-06-30', information_as_of='2026-09-27T00:00:00Z', source_database_sha256='source')
     conn.executemany('INSERT INTO metadata VALUES(?,?)', metadata.items())
-    conn.executemany('INSERT INTO metadata VALUES(?,?)',[('input_context:SHSE:'+code,json.dumps(dict(ticker='SHSE:'+code,instrument_id=i)))
+    conn.executemany('INSERT INTO metadata VALUES(?,?)',[('input_context:'+code+'.SH',json.dumps(dict(ticker=code+'.SH',instrument_id=i)))
         for i,code in [(1,'600000'),(2,'600001')]])
     member = dict(source='damodaran',taxonomy_code='damodaran_industry_2026',node_name='Bank (Money Center)')
     companies = [dict(instrument_id=i, name=str(i), exchange_mic='XSHG', symbols=[f'sh{599999+i}'],
@@ -20,8 +20,8 @@ def test_coverage_keeps_financial_unknown_and_missing_denominators(monkeypatch):
                  information_as_of=metadata['information_as_of'], universe_count=3, companies=companies,
                  company_industry_reference={'status':'verified_source'})
     def diagnostic(conn, ticker):
-        return dict(status='ready' if ticker.endswith('600000') else 'blocked_required_inputs', blockers=[],
-            required_missing=[], conditional_missing=[] if ticker.endswith('600000') else [
+        return dict(status='ready' if ticker.startswith('600000') else 'blocked_required_inputs', blockers=[],
+            required_missing=[], conditional_missing=[] if ticker.startswith('600000') else [
                 dict(series='annual',offset=o,field='r_and_d_expense',period=f'{2025-o}-12-31',status='missing_standard_facts') for o in (1,2)],
             adjustment_selection={'rd':True}, optional_history_missing=[], market_proxy=None, exported_asset_proxies=[])
     monkeypatch.setattr(coverage.db, 'native_compatibility', diagnostic)

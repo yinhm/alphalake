@@ -31,8 +31,8 @@ func TestGuidanceSampleIntersection(t *testing.T) {
 		{Instrument: domain.InstrumentRef{ExchangeMIC: "XSHG"}, Identifier: domain.Identifier{Value: "sh600519"}},
 		{Instrument: domain.InstrumentRef{ExchangeMIC: "XSHE"}, Identifier: domain.Identifier{Value: "sz300866"}},
 	}
-	got := guidanceSample([]string{"SZSE:600519", "SHSE:600519", "SZSE:000001"}, members)
-	if len(got) != 1 || got[0] != "SHSE:600519" {
+	got := guidanceSample([]string{"600519.SZ", "600519.SH", "000001.SZ"}, members)
+	if len(got) != 1 || got[0] != "600519.SH" {
 		t.Fatal(got)
 	}
 }

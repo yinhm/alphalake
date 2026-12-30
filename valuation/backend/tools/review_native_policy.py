@@ -242,7 +242,7 @@ def replay_report_inputs(inputs, body):
 def review_report(body, annual_evidence=None, source_context=None):
     inputs = CompanyValuationInput.model_validate(body['inputs'])
     if (inputs.reporting_currency != 'CNY' or inputs.stock_price_currency != 'CNY'
-            or not re.fullmatch(r'(?:SHSE|SZSE):[0-9]{6}', inputs.ticker)):
+            or not re.fullmatch(r'[0-9]{6}\.(?:SH|SZ)', inputs.ticker)):
         raise ValueError('CNY SH/SZ report required')
     # 复用引擎核对保存输入与结果，不能把被改写的现金流当作待审政策。
     replay = replay_report_inputs(inputs, body)
@@ -763,7 +763,7 @@ def review_directory(directory):
     results = []
     for row in summary['results']:
         ticker = row['ticker']
-        if not re.fullmatch(r'(?:SHSE|SZSE):[0-9]{6}', ticker):
+        if not re.fullmatch(r'[0-9]{6}\.(?:SH|SZ)', ticker):
             raise ValueError('invalid saved ticker')
         item = dict(ticker=ticker, source_status=row['status'], variants={})
         results.append(item)

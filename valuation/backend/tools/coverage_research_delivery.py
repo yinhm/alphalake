@@ -246,14 +246,14 @@ def deliver(run_directory, previous_dataset, baseline_report, identifier):
             if digest(model_file) != result['model_sha256']:
                 raise ValueError('公司模型文件哈希不符')
             verify_model(read_json(model_file), result, run, protocol, requests[story.id])
-        note_id = ticker.lower().replace(':', '-')+'-analyst-judgment'
+        note_id = ticker.lower().replace('.', '-')+'-analyst-judgment'
         if note_id not in evidence or evidence[note_id].kind != 'research_judgment':
             raise ValueError('每家公司须引用明确计算前研究笔记')
         comparison = price_context(native_rows[ticker], read_json(root/evidence[note_id].file))
         source = {**previous_rows[ticker], **comparison,
             'report_id': previous_rows[ticker]['report_id'] if ticker in reviewed else native_rows[ticker]['report_id'],
             'native_report_id': native_rows[ticker]['report_id']}
-        company_id = identifier+'-'+ticker.lower().replace('shse:', 'sh-').replace('szse:', 'sz-')
+        company_id = identifier+'-'+ticker[7:].lower()+'-'+ticker[:6]
         report, model = company_report(company_id, source, result, story, evidence, plan,
             frozen, run, root/evidence[note_id].file, purpose)
         updates.append(condition_row(previous_rows[ticker] | comparison, result, model, report, frozen['frozen_at'], purpose))

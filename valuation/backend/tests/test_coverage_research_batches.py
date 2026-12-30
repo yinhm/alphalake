@@ -43,11 +43,11 @@ def test_authored_values_and_new_terminal_growth_are_consumed_without_selection(
 
 
 def test_incremental_delivery_keeps_other_company_inputs_results_and_denominator():
-    old = [dict(ticker='SHSE:600519', value=1906.45, run_id='existing-frozen-run'),
-           dict(ticker='SZSE:300750', value=539.18, run_id='another-frozen-run'),
-           dict(ticker='SHSE:600000', value=None, reason='outside_financial_scope')]
+    old = [dict(ticker='600519.SH', value=1906.45, run_id='existing-frozen-run'),
+           dict(ticker='300750.SZ', value=539.18, run_id='another-frozen-run'),
+           dict(ticker='600000.SH', value=None, reason='outside_financial_scope')]
     original = deepcopy(old)
-    update = dict(ticker='SZSE:300750', value=540., run_id='explicit-revision')
+    update = dict(ticker='300750.SZ', value=540., run_id='explicit-revision')
     scope = {row['ticker']: 'scope' for row in old}
     rows = merge_rows(old, [update], scope)
     assert rows == [old[0], update, old[2]] and old == original
@@ -56,7 +56,7 @@ def test_incremental_delivery_keeps_other_company_inputs_results_and_denominator
     with pytest.raises(ValueError, match='重复证券'):
         merge_rows(old, [update, update], scope)
     with pytest.raises(ValueError, match='不属于'):
-        merge_rows(old, [dict(ticker='SHSE:600001')], scope)
+        merge_rows(old, [dict(ticker='600001.SH')], scope)
 
 
 def test_future_research_cannot_disappear_when_baseline_research_is_disabled():
@@ -92,9 +92,9 @@ def test_terminal_growth_cannot_be_silently_replaced_by_inherited_engine_rules(o
 
 
 def test_delivery_rejects_result_or_request_drift_before_publishing():
-    request = dict(inputs=dict(ticker='SHSE:600519', condition='synthetic'))
+    request = dict(inputs=dict(ticker='600519.SH', condition='synthetic'))
     expected = value_digest(request)
-    result = dict(ticker='SHSE:600519', story_id='synthetic', value_per_share=12.)
+    result = dict(ticker='600519.SH', story_id='synthetic', value_per_share=12.)
     run = dict(run_id='same-run', snapshot=dict(sqlite_sha256='same-snapshot'))
     protocol = dict(frozen_sha256='same-freeze')
     model = dict(contract='coverage-company-research-result-v1', ticker=result['ticker'], story_id=result['story_id'],
@@ -117,19 +117,19 @@ def test_retry_reuses_only_identical_registered_company_report(tmp_path, monkeyp
     note = tmp_path/'note.json'
     note.write_text('{}')
     note.with_suffix('.md').write_text('同一份计算前研究正文。')
-    report = SimpleNamespace(tickers=['SHSE:600519'], run_ids=[])
+    report = SimpleNamespace(tickers=['600519.SH'], run_ids=[])
     monkeypatch.setattr(delivery, 'read_report', lambda _: report)
     def verified(report, field):
         selected = note if field == 'authored-note' else note.with_suffix('.md')
         return SimpleNamespace(sha256=delivery.digest(selected)), selected
     monkeypatch.setattr(delivery, 'verified_file', verified)
     result = dict(status='pending')
-    actual, model = delivery.company_report('existing', dict(ticker='SHSE:600519'), result,
+    actual, model = delivery.company_report('existing', dict(ticker='600519.SH'), result,
         None, None, None, None, dict(run_id='same-run'), note)
     assert actual is report and model is None
-    report.tickers = ['SZSE:300750']
+    report.tickers = ['300750.SZ']
     with pytest.raises(ValueError, match='身份或运行不一致'):
-        delivery.company_report('existing', dict(ticker='SHSE:600519'), result,
+        delivery.company_report('existing', dict(ticker='600519.SH'), result,
             None, None, None, None, dict(run_id='same-run'), note)
 
 
@@ -137,7 +137,7 @@ def test_generation_writes_complete_snapshot_without_activating_screen(tmp_path,
     from tools import coverage_research_delivery as delivery
     monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
     (tmp_path/'research').mkdir()
-    ticker, outside = 'SZSE:300866', 'SHSE:600000'
+    ticker, outside = '300866.SZ', '600000.SH'
     old_rows = [dict(ticker=t, report_id='previous', admission='not_calculated', close_date=None,
                     share_date=None, price_comparison_status='not_calculated',
                     price_comparison_reason='合成测试', mode=None, review_flags=[]) for t in (ticker, outside)]
@@ -164,7 +164,7 @@ def test_generation_writes_complete_snapshot_without_activating_screen(tmp_path,
     plan = SimpleNamespace(document=SimpleNamespace(
         scope={ticker: 'scope', outside: 'outside_financial_scope'}, stories=[SimpleNamespace(id='story')],
         evidence=[SimpleNamespace(id='analyst-batch-index', file='batch.json'),
-                  SimpleNamespace(id='szse-300866-analyst-judgment', kind='research_judgment', file='note.json')]))
+                  SimpleNamespace(id='300866-sz-analyst-judgment', kind='research_judgment', file='note.json')]))
     monkeypatch.setattr(delivery, 'load_dataset', lambda key: (bodies['index.json'], None, 'same'))
     monkeypatch.setattr(delivery, 'manifest_digest', lambda key: 'same')
     monkeypatch.setattr(delivery, 'read_json', lambda path: bodies[path.name])

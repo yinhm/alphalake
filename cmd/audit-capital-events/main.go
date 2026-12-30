@@ -48,8 +48,8 @@ type result struct {
 }
 
 func (w window) symbol() (string, error) {
-	prefix, code, _ := strings.Cut(w.Ticker, ":")
-	market := map[string]string{"SHSE": "sh", "SZSE": "sz"}[prefix]
+	code, prefix, _ := strings.Cut(w.Ticker, ".")
+	market := map[string]string{"SH": "sh", "SZ": "sz"}[prefix]
 	key, err := tdx.NormalizeSymbol(market + code)
 	if market == "" || err != nil {
 		return "", fmt.Errorf("invalid SH/SZ ticker: %s", w.Ticker)

@@ -23,7 +23,7 @@ def test_live_check_releases_own_session_even_when_value_differs(monkeypatch, mi
         stream.status = 204 if method=='DELETE' else 200
         return stream
     monkeypatch.setattr(delivery,'urlopen',respond)
-    row = dict(ticker='SZSE:300866',admission='ready',http_status=200,
+    row = dict(ticker='300866.SZ',admission='ready',http_status=200,
         diagnostic_sha256=delivery.value_digest(diagnostic),inputs_sha256=delivery.value_digest({}),
         unresolved_sha256=delivery.value_digest([]),final={'value_per_share':43 if mismatch=='final' else 42},
         economic_report_sha256=delivery.value_digest(delivery.economic_payload(result)))
@@ -33,7 +33,7 @@ def test_live_check_releases_own_session_even_when_value_differs(monkeypatch, mi
         with pytest.raises(ValueError,match='live valuation differs'):
             delivery.verify_web('http://localhost',summary)
     else:
-        assert delivery.verify_web('http://localhost',summary)==[dict(ticker='SZSE:300866',http_status=200)]
+        assert delivery.verify_web('http://localhost',summary)==[dict(ticker='300866.SZ',http_status=200)]
     assert [m for m,u in calls] == ['GET','POST','DELETE']
     assert calls[-1][1] == 'http://localhost/api/valuation/verification'
 
@@ -99,8 +99,8 @@ def test_snapshot_ignores_only_physical_metadata_and_detects_value_change(tmp_pa
     with sqlite3.connect(path) as conn:
         conn.executescript('CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT); CREATE TABLE companies(ticker TEXT PRIMARY KEY,value REAL);')
         conn.executemany('INSERT INTO metadata VALUES(?,?)', [('contract', delivery.CONTRACT), ('exported_at','before'), ('source_database_sha256','a'), ('information_as_of','2026-09-27')])
-        conn.execute("INSERT INTO companies VALUES('SZSE:300866',42)")
-        conn.execute('INSERT INTO metadata VALUES(?,?)',('input_context:SZSE:300866',json.dumps(dict(ticker='SZSE:300866',instrument_id=1))))
+        conn.execute("INSERT INTO companies VALUES('300866.SZ',42)")
+        conn.execute('INSERT INTO metadata VALUES(?,?)',('input_context:300866.SZ',json.dumps(dict(ticker='300866.SZ',instrument_id=1))))
     before = delivery.snapshot(path)
     with sqlite3.connect(path) as conn:
         conn.execute("UPDATE metadata SET value='after' WHERE key IN ('exported_at','source_database_sha256')")
@@ -112,11 +112,11 @@ def test_snapshot_ignores_only_physical_metadata_and_detects_value_change(tmp_pa
 
 
 def test_check_rejects_empty_universe_duplicate_or_ready_failure():
-    row = dict(ticker='SZSE:300866', admission='ready', http_status=200, final={'value_per_share':42})
-    delivery.validate_check(dict(companies=1, results=[row]), ['SZSE:300866'])
+    row = dict(ticker='300866.SZ', admission='ready', http_status=200, final={'value_per_share':42})
+    delivery.validate_check(dict(companies=1, results=[row]), ['300866.SZ'])
     for results in ([], [row, row], [row | {'http_status':422}], [row | {'final':{'value_per_share':float('nan')}}]):
         with pytest.raises(ValueError):
-            delivery.validate_check(dict(companies=len(results), results=results), ['SZSE:300866'])
+            delivery.validate_check(dict(companies=len(results), results=results), ['300866.SZ'])
 
 
 def test_cycle_publishes_replays_without_export_and_keeps_last_snapshot_on_source_failure(tmp_path, monkeypatch):
@@ -139,14 +139,14 @@ def test_cycle_publishes_replays_without_export_and_keeps_last_snapshot_on_sourc
             with sqlite3.connect(path) as conn:
                 conn.executescript('CREATE TABLE metadata(key TEXT,value TEXT); CREATE TABLE companies(ticker TEXT PRIMARY KEY,value REAL);')
                 conn.executemany('INSERT INTO metadata VALUES(?,?)', [('contract',delivery.CONTRACT), ('source_database_sha256',delivery.digest(database))])
-                conn.execute("INSERT INTO companies VALUES('SZSE:300866',42)")
-                conn.execute('INSERT INTO metadata VALUES(?,?)',('input_context:SZSE:300866',json.dumps(dict(ticker='SZSE:300866',instrument_id=1))))
+                conn.execute("INSERT INTO companies VALUES('300866.SZ',42)")
+                conn.execute('INSERT INTO metadata VALUES(?,?)',('input_context:300866.SZ',json.dumps(dict(ticker='300866.SZ',instrument_id=1))))
         elif log.stem.startswith('check-'):
             assert Path(command[command.index('--database')+1]).exists()
             output = Path(command[command.index('--output')+1]); output.mkdir()
             assert '--review-methodology' in command
             delivery.save(output/'summary.json', dict(companies=1, admission={'ready':1}, methodology={'economic_approval':'not_inferred'}, risk_free_rate=float(command[command.index('--risk-free-rate')+1]) if '--risk-free-rate' in command else None,
-                results=[dict(ticker='SZSE:300866', admission='ready', http_status=200, final={'value_per_share':42})]))
+                results=[dict(ticker='300866.SZ', admission='ready', http_status=200, final={'value_per_share':42})]))
         return 0
     monkeypatch.setattr(delivery, 'execute', execute)
     args = SimpleNamespace(database=database, alphalake=binary, output=target, code=['300866'], scope_file=None,
@@ -254,8 +254,8 @@ def test_partial_source_is_scoped_not_silently_completed(tmp_path):
 
 
 def test_comparison_distinguishes_evidence_refresh_from_new_value():
-    before = {'results':[{'ticker':'SZSE:300866','final':{'value_per_share':42},'diagnostic_sha256':'old'}]}
-    after = {'results':[{'ticker':'SZSE:300866','final':{'value_per_share':42},'diagnostic_sha256':'new'}]}
+    before = {'results':[{'ticker':'300866.SZ','final':{'value_per_share':42},'diagnostic_sha256':'old'}]}
+    after = {'results':[{'ticker':'300866.SZ','final':{'value_per_share':42},'diagnostic_sha256':'new'}]}
     assert delivery.compare_checks(before, after)[0]['changed_fields'] == ['diagnostic_sha256']
     assert delivery.compare_checks(before, after)[0]['before'] == {'diagnostic_sha256':'old'}
     assert delivery.compare_checks(before, after)[0]['after'] == {'diagnostic_sha256':'new'}
@@ -270,7 +270,7 @@ def test_freshness_keeps_quote_and_reference_dates_separate(tmp_path, reference_
         conn.executescript('CREATE TABLE metadata(key TEXT,value TEXT); CREATE TABLE reference_release(release_id,dataset,source_version,available_at,first_seen_at,sha256); CREATE TABLE reference_value(release_id,observation_date);')
         evidence = dict(share_period='2026-06-30', quote=dict(trade_date='2026-09-29',acquisition_started_at='2026-09-29T08:00:00Z',run_finished_at='2026-09-29T08:01:00Z'))
         evidence['status']='reported_share_price_proxy'
-        conn.execute('INSERT INTO metadata VALUES(?,?)',('input_context:SZSE:300866',json.dumps(dict(ticker='SZSE:300866',market=evidence))))
+        conn.execute('INSERT INTO metadata VALUES(?,?)',('input_context:300866.SZ',json.dumps(dict(ticker='300866.SZ',market=evidence))))
         conn.execute('INSERT INTO reference_release VALUES(1,?,?,?,?,?)',('beta','2026','2026-09-01T00:00:00Z','2026-08-31T00:00:00Z','hash'))
         conn.execute("INSERT INTO reference_value VALUES(1,'2026-01-05')")
         conn.execute('CREATE TABLE reference_wacc(singleton INTEGER PRIMARY KEY,packet_json TEXT NOT NULL)')
@@ -287,7 +287,7 @@ def test_freshness_keeps_quote_and_reference_dates_separate(tmp_path, reference_
     assert curve['observation_calendar_ages_days']==[21]
     with sqlite3.connect(path) as conn:
         evidence['quote']['trade_date']='2026-09-01'
-        conn.execute('UPDATE metadata SET value=?',(json.dumps(dict(ticker='SZSE:300866',market=evidence)),))
+        conn.execute('UPDATE metadata SET value=?',(json.dumps(dict(ticker='300866.SZ',market=evidence)),))
     with pytest.raises(ValueError,match='14-day'):
         delivery.freshness_report(path,'2026-09-30T10:00:00Z')
 
@@ -299,7 +299,7 @@ def test_online_sync_uses_reviewed_symbols_and_optional_filings(tmp_path, monkey
     target = tmp_path/'published.sqlite'
     with sqlite3.connect(target) as db:
         db.execute('CREATE TABLE companies(ticker TEXT)')
-        db.executemany('INSERT INTO companies VALUES(?)',[('SHSE:600519',),('SZSE:300866',)])
+        db.executemany('INSERT INTO companies VALUES(?)',[('600519.SH',),('300866.SZ',)])
     calls = []
     def execute(command, log, timeout):
         calls.append(command)
@@ -353,7 +353,7 @@ def test_partial_quote_receipt_keeps_failures_and_rejects_incomplete_or_all_fail
 def test_native_response_archive_preserves_bytes_and_retains_original_on_tampering(tmp_path, monkeypatch):
     directory=tmp_path/'candidate-check';directory.mkdir()
     delivery.save(directory/'summary.json',{'companies':1})
-    response=directory/'SZSE_300866.json';response.write_bytes(b'{"value":42}\n')
+    response=directory/'300866.SZ.json';response.write_bytes(b'{"value":42}\n')
     expected=delivery.digest(response)
     record=delivery.archive_check(directory)
     assert record['files'][response.name]==expected and not response.exists()
@@ -361,7 +361,7 @@ def test_native_response_archive_preserves_bytes_and_retains_original_on_tamperi
     assert json.loads((tmp_path/'candidate-check.archive.json').read_text())==record
     directory=tmp_path/'previous-check';directory.mkdir()
     delivery.save(directory/'summary.json',{'companies':1})
-    response=directory/'SZSE_300866.json';response.write_bytes(b'{"value":42}\n')
+    response=directory/'300866.SZ.json';response.write_bytes(b'{"value":42}\n')
     original_add=delivery.tarfile.TarFile.add
     def tamper(stream,path,**kwargs):
         if Path(path)==response: response.write_bytes(b'{"value":43}\n')
@@ -380,7 +380,7 @@ def test_published_scope_uses_current_snapshot_instead_of_stale_sample_file(tmp_
     with sqlite3.connect(target) as db:
         db.executescript('CREATE TABLE metadata(key TEXT,value TEXT);CREATE TABLE companies(ticker TEXT,company_name TEXT);')
         db.execute('INSERT INTO metadata VALUES(?,?)',('contract',delivery.CONTRACT))
-        for i,ticker in enumerate(['SZSE:300866','SHSE:600519','SHSE:600000'],1):
+        for i,ticker in enumerate(['300866.SZ','600519.SH','600000.SH'],1):
             db.execute('INSERT INTO companies VALUES(?,?)',(ticker,'sample'))
             db.execute('INSERT INTO metadata VALUES(?,?)',('input_context:'+ticker,json.dumps(dict(ticker=ticker,instrument_id=i))))
     state=workspace/'derived/system-delivery';state.mkdir(parents=True)
@@ -388,24 +388,24 @@ def test_published_scope_uses_current_snapshot_instead_of_stale_sample_file(tmp_
     monkeypatch.setattr(delivery.sys,'argv',['publish','--database',str(database),'--output',str(target),
         '--alphalake',str(binary),'--period','2026-06-30','--source-mode','local','--published-scope','--web-url','http://localhost'])
     def run(args,root):
-        assert args.code==['600000','600519','300866']  # 金融／缺项仍保留在原分母。
+        assert args.code==['300866','600000','600519']  # 金融／缺项仍保留在原分母。
         assert json.loads(args.scope_file.read_text()) == [
-            dict(instrument_id=i,ticker=t,name='sample') for i,t in [(3,'SHSE:600000'),(2,'SHSE:600519'),(1,'SZSE:300866')]]
+            dict(instrument_id=i,ticker=t,name='sample') for i,t in [(1,'300866.SZ'),(3,'600000.SH'),(2,'600519.SH')]]
         return 0
     monkeypatch.setattr(delivery,'run',run)
     assert delivery.main()==0
-    with sqlite3.connect(target) as db: db.execute("UPDATE companies SET ticker='BSE:920001' WHERE ticker='SHSE:600000'")
+    with sqlite3.connect(target) as db: db.execute("UPDATE companies SET ticker='BSE:920001' WHERE ticker='600000.SH'")
     with pytest.raises(SystemExit):delivery.main()
 
 
 def test_frozen_scope_rejects_unknown_and_repeated_canonical_ids():
     with sqlite3.connect(':memory:') as db:
         db.executescript('CREATE TABLE metadata(key TEXT,value TEXT);CREATE TABLE companies(ticker TEXT,company_name TEXT);')
-        db.execute("INSERT INTO companies VALUES('SZSE:300866','sample')")
+        db.execute("INSERT INTO companies VALUES('300866.SZ','sample')")
         with pytest.raises(ValueError,match='canonical security identity'):delivery.publication_scope(db)
-        db.execute('INSERT INTO metadata VALUES(?,?)',('input_context:SZSE:300866',json.dumps(dict(ticker='SZSE:300866',instrument_id=1))))
-        db.execute("INSERT INTO companies VALUES('SHSE:600519','another')")
-        db.execute('INSERT INTO metadata VALUES(?,?)',('input_context:SHSE:600519',json.dumps(dict(ticker='SHSE:600519',instrument_id=1))))
+        db.execute('INSERT INTO metadata VALUES(?,?)',('input_context:300866.SZ',json.dumps(dict(ticker='300866.SZ',instrument_id=1))))
+        db.execute("INSERT INTO companies VALUES('600519.SH','another')")
+        db.execute('INSERT INTO metadata VALUES(?,?)',('input_context:600519.SH',json.dumps(dict(ticker='600519.SH',instrument_id=1))))
         with pytest.raises(ValueError,match='unique'):delivery.publication_scope(db)
 
 

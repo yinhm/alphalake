@@ -24,8 +24,8 @@ workspace/research/<id>/
 ## 原文定位与版本核对
 
 ```bash
-./alphalake research report sources SHSE:688018 SZSE:300866
-./alphalake research report history SHSE:688018 SZSE:300866
+./alphalake research report sources 688018.SH 300866.SZ
+./alphalake research report history 688018.SH 300866.SZ
 ```
 
 两条命令只读，按规范证券 ID 一次查一组。默认取当前 Screen，可加 `--dataset <选股批次ID>`。`sources` 给出已关联的财报定位与核实的经营日历，不带前版的预测与估值。单家公司可改用 `--filing-id <原文登记ID>`。核对登记附件、官方 URL、归档路径、哈希与登记页码范围。仍须打开原文查公司、期间、合并范围和实际页码。未关联不代表无披露。首次研究先写经营判断，再查前版。
@@ -33,7 +33,7 @@ workspace/research/<id>/
 经营日历只收录经人工核对的公开事件，按证券、市场、渠道和年度事件名唯一。先核对来源、当地日期和关联范围，再用 `./alphalake research report record-event 事件.json --source 原始公告.html` 登记已有公告网页。JSON 只有以下字段，示例为合成格式。
 
 ```json
-{"ticker":"SZSE:000001","event":"summer-sale","venue":"store","market":"US","start":"2025-07-08","end":"2025-07-11","url":"https://example.org/sale","published_at":"2025-06-17T04:00:00Z","fetched_at":"2025-06-18T10:00:00Z","quote":"July 8 to July 11"}
+{"ticker":"000001.SZ","event":"summer-sale","venue":"store","market":"US","start":"2025-07-08","end":"2025-07-11","url":"https://example.org/sale","published_at":"2025-06-17T04:00:00Z","fetched_at":"2025-06-18T10:00:00Z","quote":"July 8 to July 11"}
 ```
 
 原始网页按内容去重，记录按摘要存于 `workspace/operating-evidence/`，重放幂等，同键冲突拒绝覆盖。同年度多场次用不同事件名。使用原始出处，禁止把分析、金额推断和前稿归档为事实。程序校验原文片段、摘要与时序，不能代替语义审核。日历只展示信息截止已公布且截至财务基期已结束的事件，晚取证单列 `acquired_later`，不主张严格历史可得。
@@ -67,7 +67,7 @@ workspace/research/<id>/
   "title": "安克创新初始覆盖",
   "summary": "增长、利润正常化与资本投入的三套条件；每股值沿6月末资本结构。",
   "kind": "initial_coverage",
-  "tickers": ["SZSE:300866"],
+  "tickers": ["300866.SZ"],
   "research_date": "2026-10-17",
   "financial_period": "2026-06-30",
   "information_as_of": "2026-10-17T04:07:50.458857+00:00",

@@ -8,7 +8,7 @@ from tests.test_cyclical_valuation import baseline
 
 
 def company(leaf, scope='nonfinancial_by_reference'):
-    return dict(ticker='SZSE:301308', scope=scope, industry_evidence=[
+    return dict(ticker='301308.SZ', scope=scope, industry_evidence=[
         dict(taxonomy_code='tdx_shenwan_industry', node_name=leaf),
         dict(taxonomy_code='damodaran_industry_2026', node_name='Computers/Peripherals')])
 
@@ -26,11 +26,11 @@ def test_macro_exposure_and_broad_technology_are_not_sufficient(leaf):
 
 
 def test_review_requires_identity_business_and_source_locator():
-    review = dict(ticker='SZSE:301308', expected_industry='集成电路设计', group='存储供需',
+    review = dict(ticker='301308.SZ', expected_industry='集成电路设计', group='存储供需',
         business_basis='已归档原文说明存储晶圆价格、采购成本滞后及盈利传导',
         source=dict(path='evidence.pdf', sha256='a'*64, url='https://issuer.example/report.pdf', pages=[41]))
     assert classify(company('集成电路设计'), review)['group'] == '存储供需'
-    for key, value in [('ticker', 'SHSE:603986'), ('expected_industry', '品牌消费电子'), ('source', {}), ('business_basis', '')]:
+    for key, value in [('ticker', '603986.SH'), ('expected_industry', '品牌消费电子'), ('source', {}), ('business_basis', '')]:
         changed = deepcopy(review); changed[key] = value
         with pytest.raises(ValueError, match='requires matching'):
             classify(company('集成电路设计'), changed)

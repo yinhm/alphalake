@@ -8,7 +8,7 @@ import sqlite3
 
 from engine.data_dictionary import CompanyValuationInput
 from data_sources.paths import workspace_path
-from data_sources.research_reports import catalog, file_digest, manifest_digest, read_report, verified_file
+from data_sources.research_reports import archive_symbols, catalog, file_digest, source_manifest, read_report, verified_file
 from data_sources.us_cn_hk_db import input_contexts
 from data_sources.valuation_results import ASSUMPTIONS, CONTRACT, load_dataset, read_json
 from tools.initial_coverage_report import model_review_flags
@@ -54,7 +54,7 @@ def candidates(seed):
                     '未计算研究登记不完整：' + report.id)
         elif report.id in frozen:
             binding = frozen.pop(report.id)
-            checked(binding['manifest_sha256'] == manifest_digest(report), '历史登记已变化：' + report.id)
+            checked(binding['manifest_sha256'] == source_manifest(report), '历史登记已变化：' + report.id)
             spec = binding['spec']
         else:
             continue
@@ -63,7 +63,7 @@ def candidates(seed):
             checked(filing.tickers == [ticker] and filing.financial_period == report.financial_period
                     and filing.status == 'complete' and filing.information_as_of and report.information_as_of
                     and filing.information_as_of <= report.information_as_of
-                    and manifest_digest(filing) == spec['filing_sha256'],
+                    and source_manifest(filing) == spec['filing_sha256'],
                     '原文研究与证券或基期不符：' + report.id)
             verified_file(filing, filing.report_file)
             evidence, _ = registered_json(filing, 'evidence')
@@ -199,7 +199,7 @@ def signals():
             checked(data['contract_version'] == 'earnings-guidance-context-v1', '预告契约不匹配')
             info['guidance'] = data['period']
             for item in data['observations']:
-                t = item['ticker']
+                t = archive_symbols(item['ticker'])
                 latest[t] = max(latest[t], item.get('announcement_date') or '')
         if (root/'macro-final.json').is_file():
             data, _ = read_json(root/'macro-final.json')
@@ -345,7 +345,9 @@ def projection():
     universe, signature = read_json(pointer)
     scope, digest = registered_json(read_report(universe['research_id']), 'scope')
     ids = {r['ticker']:r['instrument_id'] for r in scope}
-    checked(digest.sha256 == universe['scope_sha256'] and len(ids)==len(scope)==universe['formal_count']
+    checked(digest.sha256 == universe.get('source_scope_sha256', universe['scope_sha256'])
+            and file_digest(workspace_path(universe['scope_file'])) == universe['scope_sha256']
+            and scope == read_json(workspace_path(universe['scope_file']))[0] and len(ids)==len(scope)==universe['formal_count']
             and len(set(ids.values())) == len(ids), '固定覆盖范围不一致')
     base, _, source = load_dataset(universe['screen_dataset_id'])
     seed = {r['ticker']:r for r in base['rows']}

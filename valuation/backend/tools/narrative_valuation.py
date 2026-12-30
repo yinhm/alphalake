@@ -71,7 +71,7 @@ class OperatingYear(Record):
 class Story(Record):
     id: str = Field(pattern=r'^[a-z0-9][a-z0-9-]{0,79}$')
     revision: int = Field(ge=1)
-    ticker: str = Field(pattern=r'^(SHSE|SZSE):[0-9]{6}$')
+    ticker: str = Field(pattern=r'^[0-9]{6}\.(?:SH|SZ)$')
     baseline_evidence: str
     title: str = Field(min_length=1)
     narrative: str = Field(min_length=1)
@@ -184,7 +184,7 @@ def prepare(database, coverage, tickers, output):
         for ticker in tickers:
             response = client.post('/api/valuation/from-database', json=dict(ticker=ticker))
             body = response.json()
-            key = ticker.lower().replace(':', '-')
+            key = ticker.lower().replace('.', '-')
             path = output/(key+'-baseline.json')
             save(path, dict(ticker=ticker, http_status=response.status_code, body=body))
             evidence.append(dict(id=key+'-baseline', kind='snapshot_baseline',

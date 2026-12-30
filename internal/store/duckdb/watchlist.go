@@ -194,12 +194,12 @@ func coverageWatchlist(ctx context.Context, db *sql.DB, verify bool) ([]watchMem
 	var members []watchMember
 	core := 0
 	for _, m := range data.Formal {
-		if len(m.Ticker) != 11 || m.ID <= 0 || ids[m.Ticker] != m.ID {
+		if len(m.Ticker) != 9 || m.Ticker[6] != '.' || m.ID <= 0 || ids[m.Ticker] != m.ID {
 			return nil, fmt.Errorf("invalid formal member %s", m.Ticker)
 		}
 		delete(ids, m.Ticker)
-		prefix := map[string]string{"SHSE:": "sh", "SZSE:": "sz"}[m.Ticker[:5]]
-		if prefix == "" || !sixDigitCode.MatchString(m.Ticker[5:]) {
+		prefix := map[string]string{"SH": "sh", "SZ": "sz"}[m.Ticker[7:]]
+		if prefix == "" || !sixDigitCode.MatchString(m.Ticker[:6]) {
 			return nil, fmt.Errorf("invalid ticker %s", m.Ticker)
 		}
 		switch m.Pool {
@@ -209,7 +209,7 @@ func coverageWatchlist(ctx context.Context, db *sql.DB, verify bool) ([]watchMem
 		default:
 			return nil, fmt.Errorf("invalid tier %s", m.Pool)
 		}
-		members = append(members, watchMember{m.ID, prefix + m.Ticker[5:], m.Pool, map[string]string{"sh": "XSHG", "sz": "XSHE"}[prefix], "CNY"})
+		members = append(members, watchMember{m.ID, prefix + m.Ticker[:6], m.Pool, map[string]string{"sh": "XSHG", "sz": "XSHE"}[prefix], "CNY"})
 	}
 	if core != 400 {
 		return nil, fmt.Errorf("unexpected core count %d", core)

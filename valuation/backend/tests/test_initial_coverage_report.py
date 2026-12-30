@@ -41,7 +41,7 @@ def test_guidance_preserves_cumulative_period_metric_status_and_company_reasons(
 
 
 def test_post_period_capital_keeps_condition_value_but_suppresses_price_difference():
-    row = dict(ticker='SZSE:300866')
+    row = dict(ticker='300866.SZ')
     protocol = dict(company_context={row['ticker']: dict(
         price_comparison_status='unreconciled_post_period_capital_change',
         reason='财报期后现金、发行股数与索偿尚未成套衔接。')})
@@ -86,7 +86,7 @@ def test_same_period_observations_keep_actual_zero_and_do_not_create_forecast():
 
 
 def test_partial_company_has_known_business_and_missing_inputs_without_fake_dcf():
-    row = dict(ticker='SHSE:600000', name='合成公司', admission='outside_product_scope',
+    row = dict(ticker='600000.SH', name='合成公司', admission='outside_product_scope',
         financial_admission='ready', missing_fields=[], reason='outside_product_scope')
     protocol = dict(financial_report_period='2026-06-30', information_as_of='2026-10-20T15:00:00Z',
         frozen_at='2026-10-21T08:00:00Z')
@@ -103,10 +103,10 @@ def test_partial_company_has_known_business_and_missing_inputs_without_fake_dcf(
 def materials():
     protocol = dict(source_database_sha256='source', sqlite_sha256='sqlite', financial_report_period='2026-06-30',
         frozen_at='2026-10-21T08:00:00Z', information_as_of='2026-10-20T15:00:00Z',
-        reference_snapshot_id='references', companies=[dict(ticker='SHSE:600519')])
+        reference_snapshot_id='references', companies=[dict(ticker='600519.SH')])
     financial = dict(source_database_sha256='source', sqlite_sha256='sqlite', report_end='2026-06-30',
         research_information_as_of=protocol['frozen_at'], valuation_information_as_of=protocol['information_as_of'],
-        contract='initial-coverage-standard-facts-v2', company_offsets={'SHSE:600519': [0, 1]},
+        contract='initial-coverage-standard-facts-v2', company_offsets={'600519.SH': [0, 1]},
         companies_count=1, company_facts_file='financial-facts.jsonl', company_facts_sha256='facts', differences=[])
     collection = dict(protocol_sha256='protocol', records={})
     return protocol, financial, collection
@@ -114,7 +114,7 @@ def materials():
 
 def model_inputs():
     from engine.data_dictionary import CompanyValuationInput
-    return CompanyValuationInput(ticker='SHSE:600519', reporting_currency='CNY',
+    return CompanyValuationInput(ticker='600519.SH', reporting_currency='CNY',
         macro_inputs=dict(risk_free_rate=.03, equity_risk_premium=.06, tax_rate_marginal=.25),
         industry_data=dict(industry_name='合成测试', beta_u=.7)).model_dump(mode='json')
 
@@ -123,8 +123,8 @@ def model_inputs():
 def financial_materials(tmp_path, monkeypatch):
     protocol, financial, collection = materials()
     path = tmp_path/'financial-facts.jsonl'
-    path.write_text(json.dumps(dict(ticker='SHSE:600519', source_periods={}))+'\n')
-    financial['company_offsets']['SHSE:600519'] = [0, path.stat().st_size]
+    path.write_text(json.dumps(dict(ticker='600519.SH', source_periods={}))+'\n')
+    financial['company_offsets']['600519.SH'] = [0, path.stat().st_size]
     financial['company_facts_sha256'] = digest(path)
     monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
     return protocol, financial, collection
@@ -152,19 +152,19 @@ def test_stale_collection_or_truncated_financial_scope_is_not_treated_as_full_co
 
 def test_streamed_company_facts_reject_tampered_identity_or_truncated_rows(financial_materials):
     _, financial, _ = financial_materials
-    raw = json.dumps(dict(ticker='SHSE:600000', source_periods={})).encode()+b'\n'
-    financial['company_offsets']['SHSE:600519'] = [0, len(raw)]
+    raw = json.dumps(dict(ticker='600000.SH', source_periods={})).encode()+b'\n'
+    financial['company_offsets']['600519.SH'] = [0, len(raw)]
     with pytest.raises(ValueError, match='身份错配'):
-        company_facts(io.BytesIO(raw), financial, 'SHSE:600519')
+        company_facts(io.BytesIO(raw), financial, '600519.SH')
     with pytest.raises(ValueError, match='截断'):
-        company_facts(io.BytesIO(raw[:-1]), financial, 'SHSE:600519')
+        company_facts(io.BytesIO(raw[:-1]), financial, '600519.SH')
 
 
 @pytest.mark.parametrize('changed', ['ticker', 'admission', 'financial_input_snapshot'])
 def test_other_company_or_snapshot_model_is_rejected(changed):
     protocol, _, _ = materials()
     inputs = model_inputs()
-    row = dict(ticker='SHSE:600519', admission='ready', inputs_sha256=value_digest(inputs))
+    row = dict(ticker='600519.SH', admission='ready', inputs_sha256=value_digest(inputs))
     model = dict(contract='initial-coverage-calculation-v2', protocol_sha256='protocol', ticker=row['ticker'],
         admission='ready', financial_input_snapshot='sqlite', api_verified=True,
         request=dict(inputs=inputs), response=dict(ticker=row['ticker'], inputs=inputs, reference_snapshot=dict(id='references')))
@@ -178,7 +178,7 @@ def test_other_company_or_snapshot_model_is_rejected(changed):
 def test_unverified_api_or_different_reference_is_rejected():
     protocol, _, _ = materials()
     inputs = model_inputs()
-    row = dict(ticker='SHSE:600519', admission='ready', inputs_sha256=value_digest(inputs))
+    row = dict(ticker='600519.SH', admission='ready', inputs_sha256=value_digest(inputs))
     model = dict(contract='initial-coverage-calculation-v2', protocol_sha256='protocol', ticker=row['ticker'],
         admission='ready', financial_input_snapshot='sqlite', api_verified=False,
         request=dict(inputs=inputs), response=dict(ticker=row['ticker'], inputs=inputs, reference_snapshot=dict(id='references')))
@@ -193,10 +193,10 @@ def test_unverified_api_or_different_reference_is_rejected():
 def test_matching_top_level_identity_does_not_allow_another_company_payload():
     protocol, _, _ = materials()
     inputs = model_inputs()
-    row = dict(ticker='SHSE:600519', admission='ready', inputs_sha256=value_digest(inputs))
+    row = dict(ticker='600519.SH', admission='ready', inputs_sha256=value_digest(inputs))
     model = dict(contract='initial-coverage-calculation-v2', protocol_sha256='protocol', ticker=row['ticker'],
         admission='ready', financial_input_snapshot='sqlite', api_verified=True,
-        request=dict(inputs=inputs), response=dict(ticker='SHSE:600000', inputs=dict(ticker='SHSE:600000'),
+        request=dict(inputs=inputs), response=dict(ticker='600000.SH', inputs=dict(ticker='600000.SH'),
             reference_snapshot=dict(id='references')))
     with pytest.raises(ValueError, match='请求或响应身份'):
         verify_model(model, row, protocol, 'protocol')
@@ -229,7 +229,7 @@ def test_api_normalization_accepts_same_utc_instant_and_numbers_but_rejects_real
 
 
 def test_catalogue_paginates_every_security_and_does_not_fill_partial_values(tmp_path):
-    rows = [dict(ticker=f'SHSE:{600000+i}', name='合成公司'+str(i), url='/research/company-'+str(i),
+    rows = [dict(ticker=f'{600000+i}.SH', name='合成公司'+str(i), url='/research/company-'+str(i),
         admission='ready' if i % 2 else 'blocked_required_inputs', financial_admission='ready' if i % 2 else 'blocked',
         condition_value_cny_per_share=12 if i % 2 else None, close_cny=10, close_date='2026-10-20',
         descriptive_difference_pct=20 if i % 2 else None) for i in range(501)]
@@ -237,7 +237,7 @@ def test_catalogue_paginates_every_security_and_does_not_fill_partial_values(tmp
     assert [int(row[2]) for row in pages] == [250, 250, 1]
     rendered = '\n'.join(path.read_text() for _, _, path in files)
     assert rendered.count('](/research/company-') == 501
-    assert 'SHSE:600500' in rendered and '未取得' in rendered and '未比较' in rendered
+    assert '600500.SH' in rendered and '未取得' in rendered and '未比较' in rendered
     assert all(path.stat().st_size < 2*1024*1024 for _, _, path in files)
 
 
@@ -254,14 +254,14 @@ def test_protocol_resource_must_remain_inside_workspace(tmp_path, monkeypatch):
 
 def test_guidance_requires_explicit_frozen_source_and_rejects_scope_pollution(tmp_path, monkeypatch):
     monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
-    protocol = dict(companies=[dict(ticker='SHSE:600519'), dict(ticker='SZSE:300866')])
+    protocol = dict(companies=[dict(ticker='600519.SH'), dict(ticker='300866.SZ')])
     path = tmp_path/'guidance.json'
-    packet = dict(contract_version='earnings-guidance-context-v1', companies=[dict(ticker='SHSE:600519')],
-        observations=[dict(ticker='SHSE:600519')])
+    packet = dict(contract_version='earnings-guidance-context-v1', companies=[dict(ticker='600519.SH')],
+        observations=[dict(ticker='600519.SH')])
     path.write_text(json.dumps(packet))
     assert read_guidance(protocol) == dict(companies=[], observations=[])
     protocol['guidance_file'] = 'guidance.json'
-    assert read_guidance(protocol)['observations'] == [dict(ticker='SHSE:600519')]
+    assert read_guidance(protocol)['observations'] == [dict(ticker='600519.SH')]
     packet['observations'].append(dict(ticker='BSE:920001'))
     path.write_text(json.dumps(packet))
     with pytest.raises(ValueError, match='证券范围'):

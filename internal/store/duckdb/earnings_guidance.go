@@ -53,24 +53,24 @@ func ValidateGuidanceScope(ctx context.Context, db *sql.DB, scope []string, at t
 	filings := make([]domain.FilingObservation, 0, len(scope))
 	seen := map[string]bool{}
 	for _, ticker := range scope {
-		parts := strings.Split(ticker, ":")
-		if len(parts) != 2 || (parts[0] != "SHSE" && parts[0] != "SZSE") || !sixDigitProviderCode(parts[1]) || seen[ticker] {
+		parts := strings.Split(ticker, ".")
+		if len(parts) != 2 || (parts[1] != "SH" && parts[1] != "SZ") || !sixDigitProviderCode(parts[0]) || seen[ticker] {
 			return fmt.Errorf("invalid/duplicate guidance scope ticker %q", ticker)
 		}
 		seen[ticker] = true
-		filings = append(filings, domain.FilingObservation{ProviderCode: parts[1]})
+		filings = append(filings, domain.FilingObservation{ProviderCode: parts[0]})
 	}
 	ids, err := loadFilingIdentifiers(ctx, db, filings)
 	if err != nil {
 		return err
 	}
 	for _, ticker := range scope {
-		parts := strings.Split(ticker, ":")
+		parts := strings.Split(ticker, ".")
 		mic := "XSHG"
-		if parts[0] == "SZSE" {
+		if parts[1] == "SZ" {
 			mic = "XSHE"
 		}
-		id, _, err := resolveFilingInstrument(ids[parts[1]], parts[1], mic, at)
+		id, _, err := resolveFilingInstrument(ids[parts[0]], parts[0], mic, at)
 		if err != nil {
 			return err
 		}
@@ -78,8 +78,8 @@ func ValidateGuidanceScope(ctx context.Context, db *sql.DB, scope []string, at t
 			// 源标识关闭不删除既有范围；公告本身仍按其日期严格解析身份。
 			prefix, _ := filingExchangePrefix(mic)
 			known := map[int64]bool{}
-			for _, x := range ids[parts[1]] {
-				if x.symbol == prefix+parts[1] && (!x.from.Valid || !dateUTC(at).Before(x.from.Time)) {
+			for _, x := range ids[parts[0]] {
+				if x.symbol == prefix+parts[0] && (!x.from.Valid || !dateUTC(at).Before(x.from.Time)) {
 					known[x.id] = true
 				}
 			}

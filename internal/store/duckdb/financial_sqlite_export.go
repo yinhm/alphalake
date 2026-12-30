@@ -113,14 +113,14 @@ func ExportFinancialSQLiteRows(ctx context.Context, db *sql.DB, dir string, code
 		}
 		rows, ids, tickers := []string{}, map[int64]bool{}, map[string]bool{}
 		for _, security := range scope {
-			parts := strings.Split(security.Ticker, ":")
-			if len(parts) != 2 || (parts[0] != "SHSE" && parts[0] != "SZSE") || !sixDigitCode.MatchString(parts[1]) || security.InstrumentID <= 0 || security.Name == "" || ids[security.InstrumentID] || tickers[security.Ticker] {
+			parts := strings.Split(security.Ticker, ".")
+			if len(parts) != 2 || (parts[1] != "SH" && parts[1] != "SZ") || !sixDigitCode.MatchString(parts[0]) || security.InstrumentID <= 0 || security.Name == "" || ids[security.InstrumentID] || tickers[security.Ticker] {
 				return fmt.Errorf("invalid/duplicate frozen security identity")
 			}
 			ids[security.InstrumentID], tickers[security.Ticker] = true, true
-			symbol, mic := "sh"+parts[1], "XSHG"
-			if parts[0] == "SZSE" {
-				symbol, mic = "sz"+parts[1], "XSHE"
+			symbol, mic := "sh"+parts[0], "XSHG"
+			if parts[1] == "SZ" {
+				symbol, mic = "sz"+parts[0], "XSHE"
 			}
 			rows = append(rows, fmt.Sprintf("(%d,%s,%s,%s)", security.InstrumentID, duckdbStringLiteral(symbol), duckdbStringLiteral(mic), duckdbStringLiteral(security.Name)))
 		}

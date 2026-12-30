@@ -29,7 +29,7 @@ def projection(end):
 
 def audit(connection, facts, tickers, end):
     if (not tickers or len(set(tickers)) != len(tickers)
-            or any(not re.fullmatch(r'(?:SHSE|SZSE):[0-9]{6}',t) for t in tickers)):
+            or any(not re.fullmatch(r'[0-9]{6}\.(?:SH|SZ)',t) for t in tickers)):
         raise ValueError('unique SH/SZ tickers required')
     marks = ','.join('?' for _ in tickers)
     companies = {r['ticker']:dict(r) for r in connection.execute(

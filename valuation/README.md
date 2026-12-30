@@ -157,7 +157,7 @@ cd Investment_Valuation_Agent
 (cd frontend && npm run dev)
 ```
 
-Open `http://localhost:5173/`. Search a ticker (try `Tencent`, `AAPL`, `SEHK:992` for Lenovo, `SHSE:600519` for Moutai). Click **⚡ Value from Database**. Full DCF in under a second.
+Open `http://localhost:5173/`. Search a ticker (try `Tencent`, `AAPL`, `SEHK:992` for Lenovo, `600519.SH` for Moutai). Click **⚡ Value from Database**. Full DCF in under a second.
 
 **For tickers outside the shipped dataset** (emerging-market single names, rare OTC, new IPOs): download the pre-filled data-fetch template, run it through your own data provider (Capital IQ / Bloomberg / FactSet / manual), drop the filled file back on the upload screen. The [`docs/DATA_FETCH_SCHEMA.md`](docs/DATA_FETCH_SCHEMA.md) spec documents the expected columns.
 

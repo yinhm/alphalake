@@ -33,7 +33,7 @@ function Editor({value,region,set,submitted}:{value:Balance;submitted:boolean;re
         first!==undefined?'与第 '+(first+1)+' 行重复，请合并数量':undefined
       return <div key={i} className="pf-position">
       <div className="pf-position-title"><b>持仓 {i+1}</b>
-        {validSymbol(code)&&<span>{code.startsWith('HK.')?'港股':(code.startsWith('sh')?'沪市':'深市')+(unit(code)==='份'?'场内基金':'股票')} · {code} · {code.startsWith('HK.')?'HKD':'CNY'}</span>}
+        {validSymbol(code)&&<span>{code.endsWith('.HK')?'港股':(code.endsWith('.SH')?'沪市':'深市')+(unit(code)==='份'?'场内基金':'股票')} · {code} · {code.endsWith('.HK')?'HKD':'CNY'}</span>}
       </div>
       <div className="pf-inline">
         <Field label="证券代码" submitted={submitted} error={issue} required aria-label={'证券代码 '+(i+1)}
@@ -42,7 +42,7 @@ function Editor({value,region,set,submitted}:{value:Balance;submitted:boolean;re
         <Field label={qty} submitted={submitted} error={/^[1-9]\d{0,11}$/.test(p.shares)?undefined:'请填 1 至 12 位正整数，不填手数'}
           required aria-label={qty+' '+(i+1)} inputMode="numeric" placeholder={'按'+unit(code)+'填写'} value={p.shares} onChange={e=>update(i,{shares:e.target.value})}/>
         <div className="pf-route"><small>持有渠道</small><b>{route(region,p.symbol)}</b></div>
-        <button type="button" onClick={()=>update(i,{cost:p.cost?null:{currency:symbol(p.symbol).startsWith('HK')?'HKD':'CNY',unit_amount:''}})}>{p.cost?'移除成本':'记录成本'}</button>
+        <button type="button" onClick={()=>update(i,{cost:p.cost?null:{currency:symbol(p.symbol).endsWith('.HK')?'HKD':'CNY',unit_amount:''}})}>{p.cost?'移除成本':'记录成本'}</button>
         <button type="button" aria-label={'移除持仓 '+(i+1)} onClick={()=>set({...value,positions:positions.filter((_,k)=>k!==i)})}><Trash2 size={16}/></button>
       </div>
       {p.cost&&<div className="pf-inline">

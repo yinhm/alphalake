@@ -33,16 +33,16 @@ def sample():
     conn.close()
 
 
-@pytest.mark.parametrize("ticker", ["SZSE:300866", "SZSE:002032", "SHSE:600519"])
+@pytest.mark.parametrize("ticker", ["300866.SZ", "002032.SZ", "600519.SH"])
 def test_standard_ebit_is_not_replaced_by_sample_policy(sample, ticker):
     sample.execute("UPDATE companies SET ticker=?", (ticker,))
     sample.execute("UPDATE financials_annual SET ticker=?", (ticker,))
     sample.execute("UPDATE financials_quarterly SET ticker=?", (ticker,))
     sample.execute("UPDATE financials_ttm SET ticker=?", (ticker,))
-    context = json.loads(sample.execute("SELECT value FROM metadata WHERE key='input_context:SZSE:300866'").fetchone()[0])
+    context = json.loads(sample.execute("SELECT value FROM metadata WHERE key='input_context:300866.SZ'").fetchone()[0])
     context['ticker'] = ticker
     context['input_sha256'] = db.input_signature(sample,ticker,context)
-    sample.execute("UPDATE metadata SET key=?,value=? WHERE key='input_context:SZSE:300866'",('input_context:'+ticker,json.dumps(context)))
+    sample.execute("UPDATE metadata SET key=?,value=? WHERE key='input_context:300866.SZ'",('input_context:'+ticker,json.dumps(context)))
     raw = db.fetch_company(sample, ticker)
     assert raw['financials_annual'][0]['ebit'] == 440
     assert raw['financials_quarterly'][0]['ebit'] == 110
@@ -60,15 +60,15 @@ def test_standard_ebit_is_not_replaced_by_sample_policy(sample, ticker):
 
 
 def test_standard_missing_and_conflicting_ebit_still_block(sample):
-    context = json.loads(sample.execute("SELECT value FROM metadata WHERE key='input_context:SZSE:300866'").fetchone()[0])
+    context = json.loads(sample.execute("SELECT value FROM metadata WHERE key='input_context:300866.SZ'").fetchone()[0])
     sample.execute('UPDATE financials_ttm SET ebit=NULL')
-    context['input_sha256'] = db.input_signature(sample,'SZSE:300866',context)
-    sample.execute("UPDATE metadata SET value=? WHERE key='input_context:SZSE:300866'",(json.dumps(context),))
-    gate = db.native_compatibility(sample,'SZSE:300866')
+    context['input_sha256'] = db.input_signature(sample,'300866.SZ',context)
+    sample.execute("UPDATE metadata SET value=? WHERE key='input_context:300866.SZ'",(json.dumps(context),))
+    gate = db.native_compatibility(sample,'300866.SZ')
     assert any(r['field']=='ebit' for r in gate['required_missing'])
     sample.execute('UPDATE financials_ttm SET ebit=440')
     context['exceptions'].append(dict(series='ttm',offset=0,field='ebit',period='2026-06-30',status='source_record_conflict'))
-    context['input_sha256'] = db.input_signature(sample,'SZSE:300866',context)
-    sample.execute("UPDATE metadata SET value=? WHERE key='input_context:SZSE:300866'",(json.dumps(context),))
-    gate = db.native_compatibility(sample,'SZSE:300866')
+    context['input_sha256'] = db.input_signature(sample,'300866.SZ',context)
+    sample.execute("UPDATE metadata SET value=? WHERE key='input_context:300866.SZ'",(json.dumps(context),))
+    gate = db.native_compatibility(sample,'300866.SZ')
     assert any(r['field']=='ebit' and r['status']=='source_record_conflict' for r in gate['required_missing'])

@@ -420,7 +420,7 @@ def _initialize_native_cny_financing(inputs, store, risk_free_rate):
     from data_sources.alphalake_wacc import ReferenceSnapshot
     from data_sources.valuation_scope import FINANCIAL_INDUSTRIES
     if (inputs.reporting_currency!='CNY' or inputs.stock_price_currency!='CNY'
-            or not inputs.ticker.startswith(('SHSE:', 'SZSE:'))
+            or not inputs.ticker.endswith(('.SH', '.SZ'))
             or inputs.industry_data.industry_name in FINANCIAL_INDUSTRIES):
         return {}, []
     refs=ReferenceSnapshot.model_validate(store.wacc_references)

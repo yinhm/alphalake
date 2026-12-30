@@ -114,7 +114,7 @@ def test_cny_source_financing_rebases_debt_and_preserves_explicit_rf(monkeypatch
     run_full_valuation(inputs)
     before=inputs.model_dump()
     assert _initialize_native_cny_financing(inputs,store,None)==({},[])
-    inputs.ticker='SZSE:300866'
+    inputs.ticker='300866.SZ'
     inputs.reporting_currency=inputs.stock_price_currency='CNY'
     gov=Decimal(next(r['value'] for r in refs['yield_curve'] if r['tenor_months']==120))
     sovereign=Decimal(next(r['value'] for r in refs['country_risk'] if (r['subject_code'],r['metric_code'])==('CN','sovereign_default_spread')))
