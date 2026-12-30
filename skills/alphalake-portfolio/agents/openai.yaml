@@ -1,0 +1,4 @@
+interface:
+  display_name: "AlphaLake 组合体检"
+  short_description: "复盘私有账户的实际收益、跨市场风险、持仓经营与决策依据"
+  default_prompt: "使用 $alphalake-portfolio 对当前组合进行月度复盘，区分实盘和历史情景。"

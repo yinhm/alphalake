@@ -11,6 +11,7 @@
 | 理解数据库与数据分层 | [架构](docs/design.md) |
 | 更新数据并发布网页快照 | [同步、验收与发布](docs/guides/system-delivery.md) |
 | 独立导出SQLite、核对输入 | [导出契约](docs/guides/valuation-sqlite-export.md) |
+| 私有组合体检、月报与调仓复盘 | [组合体检 Skill](skills/alphalake-portfolio/SKILL.md) |
 | 用Agent检查数据、手工刷新与发布 | [数据维护Skill](skills/alphalake/SKILL.md) |
 | 查询、刷新及研究宏观统计 | [来源与口径](docs/guides/macro-data.md)、[阅读与历史](docs/guides/macro-pages.md)、[宏观到投资](docs/guides/macro-investment.md)（网页`/macro`） |
 | 阅读研究报告、登记新的交付 | [研究平台与交付契约](docs/guides/research-delivery.md)（网页`/research`） |
@@ -47,7 +48,7 @@ PYTHONPATH=valuation/backend .venv/bin/python -m pytest -q valuation/backend/tes
 ```bash
 ALPHALAKE_SKILL_DIR="${CODEX_HOME:-$HOME/.codex}/skills"
 mkdir -p "$ALPHALAKE_SKILL_DIR"
-for ALPHALAKE_SKILL_NAME in alphalake alphalake-valuation alphalake-coverage alphalake-dcf alphalake-quarterly-review; do
+for ALPHALAKE_SKILL_NAME in alphalake alphalake-valuation alphalake-coverage alphalake-dcf alphalake-quarterly-review alphalake-portfolio; do
   ln -s "$PWD/skills/$ALPHALAKE_SKILL_NAME" "$ALPHALAKE_SKILL_DIR/$ALPHALAKE_SKILL_NAME"
 done
 ```
