@@ -9,6 +9,7 @@ from pydantic import Field
 from application import ledger as l, portfolio as p
 from application import portfolio_analysis as analysis
 from application.store import connect
+from application import portfolio_compare as compare
 
 
 class Period(p.Day):
@@ -164,11 +165,21 @@ def performance(owner, pid, req, *, save=True):
         current, state, updated = period_data(db, owner, pid, req)
         if p.digest([sorted(current), state, updated]) != frozen:
             p.fail('流水或成员发生变化，请重新计算', 409)
+        quotes = p.quotes(dict(prices=body.get('prices') or []))
+        def holdings(ledger):
+            totals = defaultdict(int)
+            for a in ids:
+                for s, pos in ledger[a]['positions'].items():
+                    totals[s] += int(pos['shares'])
+            return totals
+
+        initial = holdings(books)
         actions = {}
         pending = iter(e for e in body.get('actions') or [] if p.check_shares(e))
         action = next(pending, None)
         flows, base, points = defaultdict(D), {}, []
         names = {a['id']: a['alias'] for a in p.members(db, owner, pid, req.day)}
+        hold = compare.simulate(body, ids, state, changes, names)
         daily = []
         traded = D(0)
         nav = D(1)
@@ -270,8 +281,16 @@ def performance(owner, pid, req, *, save=True):
         if stats:
             avg = sum(D(r['total']) for r in points) / count
             stats['turnover'] = p.money(50 * traded / avg) if avg and traded is not None else None
+        final = holdings(books)
+        archive = [dict(symbol=s, name=(quotes.get(s) or {}).get('name') or s,
+                        initial=initial[s], final=final[s]) for s in sorted(symbols)]
         return dict(
+            archive=archive,
+            actions=[e for e in body.get('actions') or [] if e['action_date'] > req.start],
+            intervals=compare.intervals(points),
             points=points,
+            hold=hold,
+            difference=compare.difference(attr, hold),
             net=p.money(net),
             profit=profit,
             attribution=attr,

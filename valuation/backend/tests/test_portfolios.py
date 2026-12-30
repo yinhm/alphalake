@@ -541,6 +541,7 @@ def test_performance_flows_benchmarks_and_partial(demo, monkeypatch):
     last = result['points'][-1]
     assert last['total']=='1271.00' and last['incoming']=='180.00' and last['outgoing']=='9.00'
     assert result['profit']=='100.00' and result['twr']=='8.47'
+    assert result['hold']['total']==last['total'] and result['hold']['twr']==result['twr']
     assert sum(x['amount'] for x in result['attribution']['rows'])==100
     assert len(result['attribution']['rows'])==1
     assert last['sh000300']=='1.00' and last['hkHSI']=='12.50'
@@ -1225,3 +1226,69 @@ def test_v9_symbol_upgrade(local, demo):
     assert value(pid) == before
     with pytest.raises(ValidationError):
         p.Holding(symbol='HKEX:00700', shares='1')
+
+
+def test_hold_vs_sale(demo, monkeypatch):
+    pid, batch = demo
+    a, b = [r.id for r in batch.accounts]
+    s = '600941.SH'
+    end = '2026-12-30'
+    post(pid, entry(a,'opening','a'), entry(b,'opening','b'),
+         entry(a,'deposit','cash',currency='CNY',amount='1000'),
+         entry(a,'buy','start',symbol=s,shares=100,price='10'),
+         entry(a,'sell','cut',NEXT,symbol=s,shares=50,price='12',fee='2'))
+    hist = [dict(day=d,fx=None,prices={s:dict(close=q,instrument_id=1,tradeday=True)})
+            for d,q in [(DAY,10),(NEXT,12),(end,11)]]
+    body = dict(history=hist, actions=[])
+    monkeypatch.setattr(p,'market',lambda *args,**kwargs:body)
+    def run():
+        return perf.performance(OWNER,pid,perf.Period(start=DAY,day=end),save=False)
+    r = run()
+    assert r['points'][-1]['total']=='1148.00' and r['hold']['total']=='1100.00'
+    assert r['hold']['twr']=='10.00' and r['twr']=='14.80'
+    assert r['difference'][0]['parts']=={'价差':50,'税费':-2}
+    assert r['difference'][0]['points']==pytest.approx(4.8)
+    assert r['hold']['drawdown']==pytest.approx(-100/12)
+    hist[-1]['prices'][s]['close'] = None
+    assert run()['hold']['gap'].startswith(end)
+    hist[-1]['prices'][s]['close'] = 11
+    body['actions'] = [dict(action_date=end,symbol=s,action_type='scale',scale_factor=2)]
+    assert run()['hold']['total']=='2200.00'
+
+
+def test_entitlement_before_sale(demo, monkeypatch):
+    pid, batch = demo
+    a, b = [r.id for r in batch.accounts]
+    s, end = '600941.SH','2026-12-30'
+    post(pid, entry(a,'opening','a'), entry(b,'opening','b'),
+         entry(a,'deposit','cash',currency='CNY',amount='1000'),
+         entry(a,'buy','start',symbol=s,shares=100,price='10'),
+         entry(a,'sell','exit',NEXT,symbol=s,shares=100,price='9'))
+    post(pid,
+         entry(a,'dividend','div',end,symbol=s,currency='CNY',amount='100',tax='10'))
+    hist = [dict(day=d,fx=None,prices={s:dict(close=q,instrument_id=1,tradeday=True)})
+            for d,q in [(DAY,10),(NEXT,9),(end,10)]]
+    event = dict(action_date=NEXT,symbol=s,action_type='distribution',cash_dividend_per_10=10,payable_date=end)
+    body = dict(history=hist,actions=[event])
+    monkeypatch.setattr(p,'market',lambda *args,**kwargs:body)
+    def run():
+        return perf.performance(OWNER,pid,perf.Period(start=DAY,day=end),save=False)
+    r = run()
+    assert r['hold']['total']=='1090.00' and r['profit']=='-10.00'
+    assert r['archive'][0]['final']==0 and r['difference'][0]['amount']==-100
+    assert r['intervals']['episodes'][0]['recovery'] is None
+    event['action_date']=end
+    assert '股息数量' in run()['hold']['gap']
+
+
+def test_rolling_and_recovery():
+    from datetime import date, timedelta
+    from application.portfolio_compare import intervals
+    points = [dict(day=str(date(2025,1,1)+timedelta(days=i)),session=True,nav=str(n))
+              for i,n in enumerate([1,.75,.8,1,1.1]+[1.1]*59)]
+    stats = intervals(points)
+    assert stats['episodes']==[dict(start='2025-01-01',bottom='2025-01-02',recovery='2025-01-04',drop=-25,fall=1,duration=3)]
+    assert [w['count'] for w in stats['windows']]==[43,1]
+    assert points[-1]['rolling']==pytest.approx(10) and points[-1]['rolling_vol']>0
+    points[1]['nav']=None
+    assert intervals(points) is None
