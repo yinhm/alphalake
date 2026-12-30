@@ -4,7 +4,7 @@ requested AS (
 ), securities AS (
  SELECT instrument_id,symbol,provider AS price_source,list_code
  FROM classification.watchlist
- WHERE $2 IS NULL AND (list_code,provider) IN (('coverage_500','tdx'),('portfolio_funds','tdx'),('southbound_100','futu'))
+ WHERE $2 IS NULL AND (list_code,provider) IN (('coverage_500','tdx'),('portfolio_funds','tdx'),('southbound_100','futu'),('portfolio_hk','futu'))
  UNION ALL
  SELECT DISTINCT d.instrument_id,r.symbol,d.provider,coalesce(w.list_code,'outside')
  FROM requested r JOIN core.instrument_identifier d ON d.identifier_value=r.symbol
@@ -27,10 +27,10 @@ requested AS (
  FROM market.trading_calendar,asof_day
  WHERE source='hkex' AND trade_date<=pricing_day GROUP BY exchange_mic
 ), recent AS (
- SELECT instrument_id,source AS price_source,max(trade_date) AS price_date,
- arg_max_null(version_id,trade_date) AS price_version,arg_max_null(close,trade_date) AS last_close,arg_max_null(volume,trade_date) AS volume
+ SELECT instrument_id,source AS price_source,min(trade_date) AS first_price_date,max(trade_date) AS price_date,
+ arg_max_null(version_id,trade_date) AS price_version,arg_max_null(close,trade_date) AS last_close
  FROM market.ohlcv_daily,asof_day
- WHERE history_synced AND trade_date<=pricing_day AND instrument_id IN (SELECT instrument_id FROM securities)
+ WHERE history_synced AND close>0 AND volume IS DISTINCT FROM 0 AND trade_date<=pricing_day AND instrument_id IN (SELECT instrument_id FROM securities)
  GROUP BY instrument_id,source
 ), hkd AS (
  SELECT fixing_date,age_days,status,value,release_id FROM market.fx_rates_for_dates($1,$1) WHERE base_currency='HKD'
@@ -45,16 +45,19 @@ requested AS (
  s.price_source,m.market_open,m.expected_date,
  CASE WHEN i.exchange_mic='XHKG' THEN sb.is_open END AS southbound_open,
  max(p.price_date) OVER (PARTITION BY s.list_code,i.exchange_mic,s.price_source) AS latest_peer_date,
- p.price_version,p.price_date,pricing_day-p.price_date AS price_age_days,p.last_close,
- CASE WHEN m.market_open IS NULL THEN 'calendar_missing'
-      WHEN i.list_date>pricing_day THEN 'before_listing'
+ p.price_version,p.price_date,
+ CASE WHEN s.list_code IN ('portfolio_hk','southbound_100','portfolio_funds','coverage_500') AND $2 IS NOT NULL AND p.first_price_date IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM core.instrument_identifier x WHERE x.provider=s.price_source
+    AND x.identifier_type='symbol' AND x.identifier_value=s.symbol AND x.instrument_id<>s.instrument_id)
+ THEN greatest(p.first_price_date,i.list_date,(SELECT max(x.valid_from) FROM core.instrument_identifier x
+     WHERE x.provider=s.price_source AND x.identifier_type='symbol' AND x.identifier_value=s.symbol
+       AND x.instrument_id=s.instrument_id AND x.is_primary AND (x.valid_from IS NULL OR x.valid_from<=pricing_day))) END AS verified_from,pricing_day-p.price_date AS price_age_days,p.last_close,
+ CASE WHEN i.list_date>pricing_day THEN 'before_listing'
       WHEN i.delist_date<=pricing_day THEN 'delisted'
       WHEN p.price_date IS NULL THEN 'no_history'
-      WHEN m.expected_date IS NULL THEN 'calendar_missing'
+      WHEN m.market_open IS NULL OR m.expected_date IS NULL THEN 'last_available'
       WHEN p.price_date>m.expected_date THEN 'calendar_conflict'
-      WHEN p.price_date<m.expected_date THEN 'open_day_missing'
-      WHEN p.last_close IS NULL OR p.last_close<=0 THEN 'invalid_close'
-      WHEN p.volume=0 THEN 'zero_volume'
+      WHEN p.price_date<m.expected_date THEN 'last_available'
       WHEN m.market_open THEN 'same_day' ELSE 'closed_carried' END AS price_status,
  CASE i.currency WHEN 'CNY' THEN 'identity' WHEN 'HKD' THEN f.status ELSE 'unsupported' END AS fx_status,
  CASE i.currency WHEN 'CNY' THEN pricing_day WHEN 'HKD' THEN f.fixing_date END AS fx_date,
@@ -67,7 +70,7 @@ requested AS (
  LEFT JOIN market.trading_calendar sb ON sb.trade_date=pricing_day AND sb.exchange_mic='XHKG' AND sb.source='hkex_southbound'
  CROSS JOIN hkd f
 ), valued AS (
- SELECT *,CASE WHEN price_status IN ('same_day','closed_carried') THEN last_close END AS close
+ SELECT *,CASE WHEN price_status IN ('same_day','closed_carried','last_available') THEN last_close END AS close
  FROM prices
 ), results AS (
  SELECT *,CASE WHEN list_code<>'benchmark' THEN close*fx_cny END AS close_cny FROM valued

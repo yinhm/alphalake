@@ -86,11 +86,11 @@ func TestPortfolioMarket(t *testing.T) {
 	a := query("2024-02-09", "sh600600")
 	h := query("2024-02-09", "HK.00168")
 	if a["price_status"] != "closed_carried" || a["close_cny"] != 10.0 || a["price_date"] != "2024-02-08" || a["company_id"] != h["company_id"] ||
-		h["price_status"] != "open_day_missing" || h["close"] != nil || h["last_close"] != 12.0 || h["southbound_open"] != false {
+		h["price_status"] != "last_available" || h["close"] != 12.0 || h["last_close"] != 12.0 || h["southbound_open"] != false {
 		t.Fatal(a, h)
 	}
-	for date, status := range map[string]string{"2024-02-10": "open_day_missing", "2024-02-19": "zero_volume", "2024-02-20": "calendar_missing"} {
-		if p := query(date, "HK.00168"); p["price_status"] != status || p["close_cny"] != nil {
+	for _, date := range []string{"2024-02-10", "2024-02-19", "2024-02-20"} {
+		if p := query(date, "HK.00168"); p["price_status"] != "last_available" || p["price_date"] != "2024-02-08" || p["close"] != 12.0 || p["close_cny"] != nil {
 			t.Fatal(p)
 		}
 	}

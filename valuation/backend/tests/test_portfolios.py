@@ -797,3 +797,30 @@ def test_fund_positions_and_untracked_warnings(demo, monkeypatch):
     batch.digest = None
     warnings = p.confirm(OWNER,pid,batch)['summary'][0]['warnings']
     assert len(warnings)==1 and 'sz160000' in warnings[0] and '暂不计价' in warnings[0]
+
+
+def test_latest_price_and_later_identity_are_view_only(demo, monkeypatch):
+    pid, r = demo
+    def unknown(*args):
+        body = prices(*args)
+        body['prices'] = body['prices'][:-1]
+        return body
+    monkeypatch.setattr(p, 'market', unknown)
+    confirm(pid, r)
+    assert value(pid)['total'] is None
+
+    def delayed(*args):
+        body = prices(*args)
+        body['prices'][-1].update(verified_from=first, price_status='last_available',
+                                 price_date='2026-12-24')
+        return body
+
+    monkeypatch.setattr(p, 'market', delayed)
+    first = DAY
+    v = value(pid)
+    assert v['total'] == '255284.62'
+    assert next(line for line in v['lines'] if line['symbol'] == 'HK.00700')['price_date'] == '2026-12-24'
+    first = NEXT
+    assert value(pid)['total'] is None
+    with store.connect() as db:
+        assert db.execute("SELECT instrument_id FROM position WHERE ticker='HKEX:00700'").fetchone()[0] is None

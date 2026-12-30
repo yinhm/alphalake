@@ -340,6 +340,8 @@ def confirm(owner, pid, req):
                 if not pos['instrument_id']:
                     reason = PRICE_ERRORS.get(q['price_status']) if q else '未匹配到唯一的证券身份'
                     warnings.append(f'{code} · {reason}。请核对代码、市场和日期，保存后暂不计价。')
+                elif q['price_status'] == 'last_available':
+                    warnings.append(f"{code} · 未取得所选日有效报价，按 {q['price_date']} 收盘价估算。")
                 elif q['price_status'] not in ('same_day', 'closed_carried'):
                     reason = PRICE_ERRORS.get(q['price_status'], '缺报价')
                     warnings.append(f'{code} · {reason}。可保存持仓，补齐当日行情后刷新。')
@@ -512,12 +514,14 @@ def holdings(day, accounts, body):
             q = prices.get(s) or {}
             code = ticker(s)
             issue = None
-            if not p['instrument_id'] or q.get('instrument_id') != p['instrument_id']:
+            # 补采后只在代码全程唯一、追踪身份覆盖原确认日时为视图补配。绝不改写原持仓。
+            resolved = not p['instrument_id'] and q.get('verified_from') and q['verified_from'] <= snap['as_of']
+            if not resolved and (not p['instrument_id'] or q.get('instrument_id') != p['instrument_id']):
                 issue = '证券身份待核，请核实后重新确认'
                 q = {}
             elif any(e['symbol'] == s and e['action_date'] > p.get('verified_day', snap['as_of']) and e['check_shares'] for e in events):
                 issue = '期间公司行动，须重新确认股数'
-            elif q['price_status'] not in ('same_day', 'closed_carried') or not q['close']:
+            elif q['price_status'] not in ('same_day', 'closed_carried', 'last_available') or not q['close']:
                 issue = PRICE_ERRORS.get(q['price_status'], '缺报价')
             elif not q['fx_cny']:
                 issue = '缺汇率'

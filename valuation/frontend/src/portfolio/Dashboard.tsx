@@ -26,7 +26,7 @@ function Holding({p}:{p:Line}){
       {cost&&<p>{cost.basis==='remaining'?'剩余仓位':'券商摊薄'} · 每{unit(p.ticker)} {cost.unit_amount} {cost.currency} · 合计 {fmt(cost.amount)} {cost.currency} · {cost.fees?'含费':'不含费'} · {cost.source}
         {p.cost_delta!=null&&' · 原币未实现差额 '+fmt(p.cost_delta)}</p>}
     </div>
-    <small>{p.issuer&&<>{p.price_source?.toUpperCase()} {p.price_date??'无价格'} {p.price_status==='closed_carried'?'休市沿用':''} {p.price_version?' #'+p.price_version:''}<br/></>}
+    <small>{p.issuer&&<>{p.price_source?.toUpperCase()} {p.price_date??'无价格'} {p.price_status==='closed_carried'?'休市沿用':p.price_status==='last_available'?'沿用最近收盘价':''} {p.price_version?' #'+p.price_version:''}<br/></>}
       {p.currency==='HKD'?'SAFE '+(p.fx_date??'无汇率'):p.currency==='CNY'?'人民币原币':'身份待核'} · {pct(p.weight)}</small>
   </div>
 }
@@ -114,7 +114,7 @@ function Holdings({v}:{v:View}){
             </span></span>
             <span className="pf-extra">{account?(account.date?count:'—'):merged?g.codes.length+' 只证券':lines.length?fmt(quantity,cash?2:0)+(isFund(first.ticker)?' 份':''):'—'}</span>
             <span className="pf-extra">{account?g.codes[0]:merged?'分股类计价':cash?'—':price?<>{Number(price.close)} {price.currency}
-              {price.price_status==='closed_carried'&&<small>沿用 {price.price_date}</small>}</>:'—'}</span>
+              {price.price_date&&price.price_date!==v.pricing_date&&<small>沿用 {price.price_date}</small>}</>:'—'}</span>
             <b>{g.issue&&g.amount!==null&&<small>已知</small>}{fmt(g.amount)}</b>
             {account?<span>{sources[account.source]}</span>:<span className="pf-weight">
               {g.weight!=null&&<span className="pf-track" aria-hidden="true">
@@ -251,11 +251,12 @@ export default function Dashboard(props:Props){
   const [tab,setTab]=useState(0)
   const main=v.issuers.find(g=>!g.unlinked&&!g.issue)
   const alert=v.limits.filter(l=>l.over)
+  const priorPrices=v.lines.filter(l=>!l.issue&&l.price_status==='last_available')
   const carried=v.accounts.filter(a=>a.source==='carried')
   const review=v.securities.find(g=>['C','D'].includes(v.research[g.key]?.grade))
   return <>
     <section className="pf-summary">
-      <div><span>{v.total===null?'已定价部分':carried.length?'估算总资产':'总资产'} · CNY</span>
+      <div><span>{v.total===null?'已定价部分':carried.length||priorPrices.length?'估算总资产':'总资产'} · CNY</span>
         <strong>{v.total==null&&v.known==null?'—':'¥'+fmt(v.total??v.known)}</strong>
         <small>{v.pricing_date} · {v.accounts.length} 个账户</small></div>
       <div><span>证券市值（元）</span><b>{fmt(v.stock_total)}</b><small>{v.securities.length} 只证券</small></div>
@@ -263,6 +264,7 @@ export default function Dashboard(props:Props){
       <div><span>港元计价占比</span><b>{pct(v.hkd)}</b><small>含港元现金</small></div>
       <div><span>港元兑人民币</span><b>{v.fx.value?Number(v.fx.value):'—'}</b><small>{v.fx.fixing_date??'缺汇率'} {v.fx.age_days>0?'沿用 '+v.fx.age_days+' 天':''}</small></div>
     </section>
+    {!!priorPrices.length&&<p className="pf-note">{new Set(priorPrices.map(l=>l.ticker)).size} 只证券沿用最近有效收盘价 · {[...new Set(priorPrices.map(l=>l.price_date))].sort().join('、')}。展开持仓查看各自报价日期。</p>}
     {!!carried.length&&<p className="pf-note">按最近确认的持仓数量和现金估算 · {carried.map(a=>a.alias+'（'+a.date+'）').join('、')}。如有变动，请核对持仓或登记交易。</p>}
     {v.total===null&&<div className="pf-alert"><AlertTriangle size={16}/> {v.missing.join('、')} {v.issues>0&&v.issues+' 行无法计价。'} 完整资产、权重和压力结果留空。</div>}
     {(review||alert.length>0)&&<div className="pf-signals">
