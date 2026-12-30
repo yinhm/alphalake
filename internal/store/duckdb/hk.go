@@ -166,11 +166,8 @@ func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock
 				if out.Replayed {
 					return nil
 				}
-				var artifact int64
-				if e := c.QueryRowContext(ctx, `INSERT INTO meta.artifact(source,dataset,source_locator,fetched_at,sha256,content_length,media_type,local_path,parser_version,ingest_run_id)
- VALUES ('futu',?,?,?,?,?,'application/json',?,'futu-hk-v1',?)
- ON CONFLICT(source,dataset,source_locator,sha256) DO UPDATE SET sha256=excluded.sha256 RETURNING artifact_id`,
-					p.Kind, "HK."+p.Code+"/"+p.Kind+"/"+p.RequestSHA256, p.Retrieved, p.SHA256, p.Size, p.File(), out.Run).Scan(&artifact); e != nil {
+				artifact, e := saveHKPage(ctx, c, p, out.Run)
+				if e != nil {
 					return e
 				}
 				var payload string
@@ -333,4 +330,15 @@ func CurrentReportSources(ctx context.Context, db *sql.DB, symbol string, period
 		return nil, sql.ErrNoRows
 	}
 	return out, nil
+}
+
+func saveHKPage(ctx context.Context, c *sql.Conn, p futu.Page, run int64) (int64, error) {
+	var artifact int64
+	if e := c.QueryRowContext(ctx, `INSERT INTO meta.artifact(source,dataset,source_locator,fetched_at,sha256,content_length,media_type,local_path,parser_version,ingest_run_id)
+ VALUES ('futu',?,?,?,?,?,'application/json',?,'futu-hk-v1',?)
+ ON CONFLICT(source,dataset,source_locator,sha256) DO UPDATE SET sha256=excluded.sha256 RETURNING artifact_id`,
+		p.Kind, "HK."+p.Code+"/"+p.Kind+"/"+p.RequestSHA256, p.Retrieved, p.SHA256, p.Size, p.File(), run).Scan(&artifact); e != nil {
+		return 0, e
+	}
+	return artifact, nil
 }

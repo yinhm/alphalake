@@ -209,6 +209,9 @@ type response struct {
 // Walk the same requests online and offline, including the exact page cursors.
 func walk(s Stock, start, end string, pricesOnly bool, read func(kind, path string) ([]byte, error)) error {
 	for _, kind := range []string{"daily", "rehab", "income", "balance", "cashflow"} {
+		if start == "" && (kind == "daily" || kind == "rehab") {
+			continue
+		}
 		if pricesOnly && kind == "income" {
 			break
 		}
@@ -280,6 +283,10 @@ func fetchPage(ctx context.Context, root, code, kind, path string) (Page, []byte
 	if err != nil {
 		return Page{}, nil, err
 	}
+	return archivePage(root, code, kind, path, raw)
+}
+func archivePage(root, code, kind, path string, raw []byte) (Page, []byte, error) {
+	var err error
 	p := Page{code, kind, digest(raw), digest([]byte(path)), time.Now().UTC(), len(raw)}
 	var b bytes.Buffer
 	z := gzip.NewWriter(&b)
@@ -547,4 +554,64 @@ func DecimalPayload(raw []byte, kind string) (string, error) {
 	}
 	data, err := json.Marshal(records)
 	return string(data), err
+}
+
+// Fundamentals reuses the fixed list's archived statements. Only portfolio additions
+// need a separate statement fetch. A single snapshot covers both lists.
+func Fundamentals(ctx context.Context, root string, stocks []Stock) ([]Page, map[string]int64, error) {
+	codes := make([]string, 0, len(stocks))
+	for _, s := range stocks {
+		codes = append(codes, "HK."+s.Code)
+	}
+	body, _ := json.Marshal(map[string][]string{"code_list": codes})
+	raw, err := quoteRequest(ctx, http.DefaultTransport, "snapshot", string(body))
+	if err != nil {
+		return nil, nil, err
+	}
+	var snapshot struct {
+		Data struct {
+			Rows []struct {
+				Code   string
+				Shares *int64 `json:"issued_shares"`
+			} `json:"snapshot_list"`
+		}
+	}
+	if err = json.Unmarshal(raw, &snapshot); err != nil {
+		return nil, nil, err
+	}
+	shares := map[string]int64{}
+	for _, r := range snapshot.Data.Rows {
+		if _, ok := shares[r.Code]; ok {
+			return nil, nil, errors.New("重复股本快照")
+		}
+		shares[r.Code] = 0
+		if r.Shares != nil && *r.Shares > 0 {
+			shares[r.Code] = *r.Shares
+		}
+	}
+	if len(shares) != len(codes) {
+		return nil, nil, errors.New("快照范围不一致")
+	}
+	for _, code := range codes {
+		if _, ok := shares[code]; !ok {
+			return nil, nil, errors.New("快照证券不匹配")
+		}
+	}
+	p, _, err := archivePage(root, "tracking", "snapshot", string(body), raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	pages := []Page{p}
+	tick := time.NewTicker(1100 * time.Millisecond)
+	defer tick.Stop()
+	for _, s := range stocks {
+		if s.Sector == PortfolioSector {
+			more, e := fetch(ctx, root, s, "", "", false, tick.C)
+			if e != nil {
+				return nil, nil, fmt.Errorf("HK.%s: %w", s.Code, e)
+			}
+			pages = append(pages, more...)
+		}
+	}
+	return pages, shares, nil
 }

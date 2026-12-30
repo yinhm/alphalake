@@ -117,3 +117,19 @@ func TestRejectBadCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestSignedSnapshot(t *testing.T) {
+	pub := credentials(t)
+	const body = `{"code_list":["HK.00700"]}`
+	_, err := quoteRequest(t.Context(), roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		raw, e := io.ReadAll(r.Body)
+		sig, err := base64.StdEncoding.DecodeString(r.Header.Get("Authorization"))
+		if err != nil || e != nil || string(raw) != body || r.Method != "POST" || !ed25519.Verify(pub, []byte(r.Header.Get("X-Timestamp")+"\nPOST\n/api/v1.0/quote/snapshot\n\n"+digest(raw)), sig) {
+			t.Fatal("invalid snapshot signature")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ret_code":0}`))}, nil
+	}), "snapshot", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+}

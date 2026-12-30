@@ -12,8 +12,13 @@ import (
 //go:embed futu_stage.sql
 var futuStageSQL string
 
+//go:embed futu_reports.sql
+var futuReportsSQL string
+
 //go:embed futu_publish.sql
-var futuPublishSQL string
+var futuActionsSQL string
+
+var futuPublishSQL = futuReportsSQL + futuActionsSQL
 
 // UpgradeMarketModel only runs on an unpublished, checkpointed copy.
 func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {

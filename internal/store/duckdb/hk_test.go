@@ -205,14 +205,14 @@ func TestMarketModelFiscalIdentityAndRevisions(t *testing.T) {
  INSERT INTO market.corporate_action(instrument_id,action_date,action_type,source_category,source) VALUES(1,'2024-01-01','distribution',1,'tdx');`)
 	const report = `INSERT INTO hk_reports VALUES(1,'income','2024-09-30',5,2025,'2025/Q6','USD','IAS','NORMAL_HK',NULL,
  [{'field_id':45,'display_name':'Net Profit','value_type':'amount','data':1.01},
- {'field_id':999,'display_name':'Other','value_type':'amount','data':88}],7,1,1);`
+ {'field_id':51,'display_name':'Net Income to Parent Company','value_type':'amount','data':0.88}],7,1,1);`
 	const actions = `INSERT INTO hk_actions VALUES
  (1,'2024-01-02',['SPLIT'],'anchor',NULL,0.125,-2.3125,2,0,10,1),
  (1,'2024-04-10',['DIVIDEND'],'first',1.25,0.25,-2.3125,2,2.5,10,1),
  (1,'2025-03-12',['SPLIT'],'second',NULL,0.25,-2,4,2.5,10,1),
  (1,'2025-03-13',['SPLIT'],'after final bar',NULL,0.5,-2,8,2.5,10,1);`
 	exec(futuStageSQL + report + actions + `INSERT INTO hk_reports SELECT * REPLACE(1 AS period_type,'2025/Q1' AS period_text,2 AS report_index) FROM hk_reports;` + futuPublishSQL)
-	verify(`SELECT count(*)=2 AND count(DISTINCT fiscal_period)=2 AND bool_and(fiscal_year=2025 AND currency='USD' AND quote_currency='HKD' AND net_income_ytd=1.01 AND field_count=2 AND announcement_time IS NULL AND revenue_cumulative IS NULL) FROM fundamental.report WHERE instrument_id=1`)
+	verify(`SELECT count(*)=2 AND count(DISTINCT fiscal_period)=2 AND bool_and(fiscal_year=2025 AND currency='USD' AND quote_currency='HKD' AND net_income_ytd=1.01 AND net_income_parent_ytd=0.88 AND field_count=2 AND announcement_time IS NULL AND revenue_cumulative IS NULL) FROM fundamental.report WHERE instrument_id=1`)
 	verify(`SELECT count(*)=1 AND min(currency)='CNY' AND min(fiscal_period)='9M' AND min(net_income_ytd)=51 AND count(revenue_cumulative)=0 FROM fundamental.report WHERE instrument_id=2`)
 	verify(`SELECT count(*)=0 FROM fundamental.financial_observations('HK.00700',NULL,NULL,NULL)`)
 	verify(`SELECT count(*)=1 AND min(unit)='USD/share' FROM fundamental.fields_in('USD') WHERE canonical_field=(SELECT min(canonical_field) FROM fundamental.field WHERE value_kind='per_share')`)

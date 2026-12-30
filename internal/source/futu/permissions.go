@@ -41,7 +41,7 @@ func privateFile(path string) ([]byte, error) {
 	return raw, nil
 }
 
-func signGET(req *http.Request) error {
+func sign(req *http.Request, body string) error {
 	raw, err := privateFile(configPath)
 	if err != nil {
 		return err
@@ -66,8 +66,10 @@ func signGET(req *http.Request) error {
 		return errors.New(keyPath + " 需要有效的 Ed25519 私钥")
 	}
 	ts := strconv.FormatInt(time.Now().UnixMilli(), 10)
-	// 空查询串和空请求体各占一行，最后的换行参与签名。
-	message := strings.Join([]string{ts, req.Method, req.URL.EscapedPath(), req.URL.RawQuery, ""}, "\n")
+	if body != "" {
+		body = digest([]byte(body))
+	}
+	message := strings.Join([]string{ts, req.Method, req.URL.EscapedPath(), req.URL.RawQuery, body}, "\n")
 	req.Header.Set("X-Api-Key", cfg.AppKey)
 	req.Header.Set("X-Timestamp", ts)
 	req.Header.Set("X-Nonce", rand.Text())
@@ -133,12 +135,25 @@ func permissions(ctx context.Context, transport http.RoundTripper) (Permissions,
 }
 
 func quote(ctx context.Context, transport http.RoundTripper, route string) ([]byte, error) {
+	return quoteRequest(ctx, transport, route, "")
+}
+
+func quoteRequest(ctx context.Context, transport http.RoundTripper, route, body string) ([]byte, error) {
+	method := http.MethodGet
+	if body != "" {
+		method = http.MethodPost
+	}
 	for attempt := 0; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://webapi.futunn.com/api/v1.0/quote/"+route, nil)
+		req, err := http.NewRequestWithContext(ctx, method, "https://webapi.futunn.com/api/v1.0/quote/"+route, strings.NewReader(body))
 		if err != nil {
 			return nil, err
 		}
-		if err := signGET(req); err != nil {
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		} else {
+			req.Body = nil
+		}
+		if err := sign(req, body); err != nil {
 			return nil, err
 		}
 		client := http.Client{
