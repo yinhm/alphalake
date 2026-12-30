@@ -324,3 +324,33 @@
 .pf-field-error {color:#a02e22;font-size:12px;line-height:1.5}
 .pf-position:has(.pf-field-error) {border-left:3px solid #b64030;padding-left:10px}
 .pf-accounts input {scroll-margin-block:70px}
+
+.pf-nav,.pf-tabs {flex-wrap:wrap}
+.pf-decision {margin:16px 0}
+.pf-decision textarea {resize:vertical;font:inherit;padding:8px;min-height:76px;width:100%;color:var(--ink);border:1px solid #bdcbd8;border-radius:4px}
+.pf-decision button {margin:10px 10px 0 0}
+.pf-config,.pf-months {display:flex;align-items:end;gap:12px;flex-wrap:wrap;max-width:100%}
+.pf-config details {max-width:520px;min-width:0}
+.pf-config input[type=number] {width:105px}
+.pf-months {gap:3px;margin-bottom:18px}
+.pf-months div {padding:5px 10px;font-size:12px;text-align:right;border-radius:3px}
+.pf-months b {display:block;font-size:14px}
+.pf-meter {display:block;min-width:100px;padding:4px 8px}
+.pf-matrix :is(th,td) {padding:5px;font-size:12px;border:1px solid white}
+.pf-matrix th:first-child {position:sticky;left:0;background:#eef3f7;text-align:left}
+.pf-water {position:relative;height:12px;background:#eef3f7;min-width:80px}
+.pf-water i {position:absolute;top:0;bottom:0}
+.pf-cascade {display:grid;grid-template-columns:42px minmax(80px,1fr) auto;align-items:center;gap:10px;margin:12px 0}
+.pf-cascade b {text-align:right;min-width:88px}
+.pf-facts {grid-template-columns:repeat(auto-fit,minmax(114px,1fr))}
+.pf-facts strong {font-size:19px}
+.pf-facts div:last-child {grid-column:auto}
+.pf .pf-preview {overflow-wrap:anywhere}
+.pf .pf-weight:has(small) {flex-wrap:wrap}
+.pf .pf-weight small {flex-basis:100%;text-align:right;white-space:normal}
+@media(max-width:600px){
+ .pf-nav[aria-label="组合分析"] {display:grid;grid-template-columns:repeat(3,1fr)}
+ .pf-config {width:100%;align-items:start;flex-direction:column}
+ .pf-decision select {max-width:100%}
+ .pf-cascade {gap:5px;font-size:12px}
+}

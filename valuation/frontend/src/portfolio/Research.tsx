@@ -1,0 +1,105 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { fmt,pct,symbol,type Detail,type View,type Activity } from './types'
+import type { Props } from './Dashboard'
+
+const labels={pe:'PE',pb:'PB',roe:'ROE',roic:'ROIC 代理',dividend:'已记录股息率',fcf:'经营净现减购建 / 市值',
+  growth:'收入同比',profit:'营业利润同比',cash:'经营现金流同比',capex:'购建支出同比',margin:'营业利润率',prior_margin:'同期利润率',netDebt:'净债务 / 市值'}
+type Key=keyof typeof labels
+type Snapshot={rows:({code:string;name:string;date:string;price:number;weight:string;period?:string}&Partial<Record<Key,number|null>>)[]
+  summary:Partial<Record<Key| 'matched_margin',{value:number|null;coverage:number|null}>>;warning:string|null}
+const show=(key:Key,x?:number|null)=>key==='pe'||key==='pb'?x==null?'—':fmt(x)+'×':pct(x)
+const rate=(x:number|null)=>x==null?'—':pct(x*100)
+export function Fundamentals({view:v,pid,api,run}:Props){
+  const [data,update]=useState<Snapshot>()
+  const [mode,setMode]=useState(0)
+  const keys:Key[]=mode===0?['pe','pb','roe','roic','dividend','fcf']:['growth','profit','margin','prior_margin','cash','capex','netDebt']
+  return <section className="pf-panel">
+    <div className="pf-row"><div className="pf-tabs">
+      {['基本面','经营变化','研究估值'].map((x,i)=><button key={x} aria-pressed={i===mode} onClick={()=>setMode(i)}>{x}</button>)}
+    </div>
+    {mode!==2&&<button className="pf-primary" onClick={()=>run(async()=>update(await api<Snapshot>('/'+pid+'/fundamentals?day='+v.pricing_date)))}>{data?'更新分析':'读取持仓财务'}</button>}</div>
+    {mode===2?<><div className="pf-scroll"><table>
+      <thead><tr>{['证券','仓位','报告日','条件价值 / 元','同版价差','首年增长','首年利润率','WACC','永续增长'].map(k=><th key={k}>{k}</th>)}</tr></thead>
+      <tbody>{v.securities.map(g=>{
+        const r=v.research[g.key],a=r?.assumptions??{}
+        return <tr key={g.key}><td>{g.name}<small>{g.key}</small></td><td>{pct(g.weight)}</td>
+          {r?<><td><Link to={'/research/'+r.report_id}>{r.date}</Link></td>
+            <td>{fmt(r.condition)}<small>{r.historical?'历史研究':r.grade==='C'?'条件待核':r.grade==='B'?'代理口径':r.status}</small></td>
+            <td>{pct(r.difference)}</td>{['first_year_growth_rate','first_year_adjusted_margin_rate','initial_wacc_rate','terminal_growth_rate'].map(k=><td key={k}>{rate(a[k])}</td>)}</>:<td colSpan={7}>无对应股类的估值</td>}</tr>
+      })}</tbody></table></div><small>条件价值沿用对应报告。同版可比占证券市值 {pct(v.comparable)}，港股不套用 A 股结果。</small></>:
+    !data?<p>按 {v.pricing_date} 持仓与价格读取可用财报，展示组合指标及各自覆盖的证券市值比例。</p>:<>
+      {data.warning&&<p className="pf-alert">{data.warning}</p>}
+      <div className="pf-metrics pf-facts">{keys.map(k=>{
+        const s=data.summary[mode===1&&k==='margin'?'matched_margin':k]
+        return <div key={k}><small>{labels[k]}</small><strong>{show(k,s?.value)}</strong><small>覆盖 {pct(s?.coverage)}</small></div>
+      })}</div>
+      <div className="pf-scroll"><table><thead><tr><th>持仓 · 不含基金</th><th>仓位</th><th>原币价</th><th>报告期</th>
+        {keys.map(k=><th key={k}>{labels[k]}</th>)}</tr></thead>
+        <tbody>{data.rows.map(r=><tr key={r.code}><td>{r.period?<Link to={'/stock/'+r.code}>{r.name}</Link>:r.name}<small>{r.code}</small></td>
+          <td>{pct(r.weight)}</td><td>{fmt(r.price)}<small>{r.date}</small></td><td>{r.period??'—'}</td>
+          {keys.map(k=><td key={k}>{show(k,r[k])}</td>)}</tr>)}</tbody></table></div>
+      <small>最近可用 TTM，按当前持股占报告期总股本比例汇总分子、分母。覆盖率按证券市值计。持股比例固定，变化对照上年同期，组合利润率限两期可比样本。缺项或分母非正留空。</small>
+      <details><summary>指标口径与适用范围</summary><p>财务限沪深非金融企业。PE 用归母净利润，PB 用期末归母权益，ROE 用期初期末平均归母权益。负利润参与组合合计。股本按期末数，未调整期后变动。</p>
+        <p>ROIC 为同报告期估值快照的 EBIT 按有效税率税后化，除以一年前股东权益、少数股权与债务之和减现金类资产。未作研发资本化。净债务为债务减现金类资产。经营现金净额减购建支出未调整融资影响，不能代替估值 FCFF。</p>
+        <p>股息率只计近 365 日可核同币现金分派条款，含特别股息，按原币收盘价折算。没有记录不填零，不代表账户实收或未来派息。</p></details>
+    </>}
+  </section>
+}
+
+function subjects(v:View){
+  const options=[...v.issuers,...v.securities,...v.cash].map(g=>({...g,label:g.name+' · '+(v.issuers.includes(g)?'发行人':g.key)}))
+  for(const x of v.exited??[]){
+    const key=(x.symbol.startsWith('HK.')?'HKEX:':x.symbol.startsWith('sh')?'SHSE:':'SZSE:')+x.symbol.replace(/^(sh|sz|HK\.)/,'')
+    options.push({key,name:x.name??key,label:(x.name??key)+' · 已清仓',weight:v.total==null?null:'0',amount:'0',issue:null,fund:false,codes:[key]})
+  }
+  for(const d of v.decisions??[]) if(!options.some(g=>g.key===d.subject))
+    options.push({key:d.subject,label:d.name+' · 已离仓',name:d.name,weight:v.total==null?null:'0',amount:'0',issue:null,fund:false,codes:[d.subject]})
+  return options
+}
+
+export function Decisions({view:v,api,run,pid,refresh}:Props){
+  const options=subjects(v)
+  const [selected,select]=useState(options[0]?.key)
+  const [action,choose]=useState('设置目标')
+  const [entries,setEntries]=useState<Activity[]>()
+  const [filter,setFilter]=useState('')
+  const item=options.find(g=>g.key===selected)
+  const path='/'+pid
+  const goals=options.filter(g=>v.targets?.[g.key]!=null)
+  return <section className="pf-panel">
+    <h2>目标与调仓</h2>
+    <p>目标按证券或发行人独立设置，偏离为当前仓位减目标。目标不改变观察上限，也不产生交易。</p>
+    {!!goals.length&&<div className="pf-scroll"><table><thead><tr><th>对象</th><th>当前</th><th>目标</th><th>偏离（百分点）</th></tr></thead>
+      <tbody>{goals.map(g=><tr key={g.key}><td>{g.label}</td><td>{pct(g.weight)}</td><td>{pct(v.targets[g.key]/100)}</td>
+        <td>{g.weight==null?'—':fmt(Number(g.weight)-v.targets[g.key]/100)}</td></tr>)}</tbody></table></div>}
+    {item&&<form className="pf-decision" onSubmit={e=>{
+      e.preventDefault()
+      const form=e.currentTarget,d=new FormData(form),t=d.get('target')
+      run(async()=>{
+        await api(path+'/decisions',{day:v.pricing_date,digest:v.digest,subject:selected,action,target_bp:t?Math.round(Number(t)*100):null,
+          reason:d.get('why'),invalidation:d.get('when'),report_id:d.get('report')||null,entries:d.getAll('entries').map(Number)})
+        form.reset();select(options[0]?.key);choose('设置目标')
+        await refresh()
+      })
+    }}>
+      <div className="pf-inline">
+        <label>决策对象<select value={selected} onChange={e=>select(e.target.value)}>{options.map(g=><option key={g.key} value={g.key}>{g.label}</option>)}</select></label>
+        <label>决策<select value={action} onChange={e=>choose(e.target.value)}>{['设置目标','撤销目标','建仓','增持','减持','清仓','持有','复盘'].map(x=><option key={x}>{x}</option>)}</select></label>
+        {action!=='撤销目标'&&<label>目标仓位 (%)<input name="target" type="number" min="0" max="100" step=".01" required={action==='设置目标'} placeholder="留空不调整"/></label>}
+        <label>研究依据<select name="report" key={selected}><option value="">不关联</option>{item.codes.map(c=>v.research[c]&&<option key={c} value={v.research[c].report_id}>{c} · {v.research[c].date}</option>)}</select></label>
+      </div>
+      <div className="pf-grid"><label>决策理由<textarea name="why" maxLength={1000} required/></label><label>复核条件或反证<textarea name="when" maxLength={500}/></label></div>
+      {!entries?<button type="button" onClick={()=>run(async()=>setEntries((await api<Detail>(path+'?day='+v.pricing_date)).ledger.entries))}>关联已有成交</button>:
+        <div key={selected}>{entries.filter(e=>!e.voided_at&&e.symbol&&['buy','sell'].includes(e.kind)&&item.codes.some(c=>symbol(c)===e.symbol)).map(e=>
+          <label className="pf-inline" key={e.id}><input type="checkbox" name="entries" value={e.id}/>{e.day} {v.accounts.find(a=>a.id===e.account_id)?.alias} {e.symbol} {e.kind==='buy'?'买入':'卖出'} {e.shares} × {e.price}</label>)}<small>仅列该对象截至当日的有效买卖，可跨账户选择。</small></div>}
+      <button className="pf-primary">保存决策</button>
+    </form>}
+    <div className="pf-row"><h3>决策档案</h3><input type="search" aria-label="搜索决策" placeholder="证券、理由或复核条件" value={filter} onChange={e=>setFilter(e.target.value)}/></div>
+    {(v.decisions??[]).filter(d=>[d.name,d.subject,d.reason,d.invalidation,d.action].join(' ').includes(filter)).map(d=>
+      <article key={d.id} className="pf-preview"><b>{d.day} {d.name} · {d.action}</b> 决策日 {pct(d.weight)} · 当前 {pct(d.current_weight)} {d.target_bp!=null&&' → 目标 '+pct(d.target_bp/100)}
+        <p>{d.reason}</p>{d.invalidation&&<p>复核条件 {d.invalidation}</p>}{d.report_id&&<Link to={'/research/'+d.report_id}>当时的研究</Link>}
+        {d.entries.map(e=><small key={e.id}>{e.day} {e.alias} {e.symbol} {e.kind==='buy'?'买入':'卖出'} {e.shares} × {e.price} {e.voided_at?'已撤销':''}</small>)}</article>)}
+    {!v.decisions?.length&&<p>暂无决策记录。</p>}
+  </section>
+}

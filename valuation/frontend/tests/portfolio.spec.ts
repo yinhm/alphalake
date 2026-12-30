@@ -29,6 +29,13 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
     }
     if(!path) return route.fulfill({json:catalog});
     const day=new URL(request.url()).searchParams.get('day')
+    if(path==='/p/risk')return route.fulfill({json:{count:60,window:60,rows:[{name:'样本风险',key:'test',weight:100,risk:100,stress:100,vol:13}],
+      effective:1,pairs:[],full:[[1]],calm:[[1]],stress:[[1]],pressure:12}})
+    if(path==='/p/fundamentals')return route.fulfill({json:{summary:{pb:{value:1.23,coverage:32.25}},rows:[]}})
+    if(path==='/p/decisions'){
+      expect(request.postDataJSON()).toMatchObject({action:'设置目标',target_bp:2000,reason:'复盘验证'})
+      return route.fulfill({json:{id:1}})
+    }
     expect(path).toBe('/p/view')
     expect(request.method()).toBe('GET')
     const missing=day==='2026-12-29'
@@ -72,6 +79,18 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await expect(page.locator('.pf-rail .pf-stat')).toHaveCount(2)
   await expect(page.locator('.pf-table summary')).toHaveCount(2)
   await expect(page.locator('.pf-signals button')).toHaveText(['持仓样本 高于观察线 2.25 个百分点'])
+  const openTab=async(name:string)=>page.getByRole('button',{name,exact:true}).click()
+  await openTab('风险与试算')
+  await openTab('计算风险')
+  await expect(page.locator('.pf-matrix')).toContainText('样本风险')
+  await openTab('压力期')
+  await openTab('基本面与估值')
+  await openTab('读取持仓财务')
+  await expect(page.locator('.pf-facts')).toContainText('1.23×')
+  await openTab('目标与调仓')
+  await page.getByLabel('目标仓位 (%)').fill('20')
+  await page.getByLabel('决策理由').fill('复盘验证')
+  await openTab('保存决策')
   await page.getByRole('button',{name:'研究复核',exact:true}).click()
   await expect(page.locator('.pf-review').first()).toContainText('计算版本变化')
   await page.getByRole('button',{name:'持仓总览',exact:true}).click()
@@ -149,7 +168,8 @@ test('交易入账后持仓自动反映账面余额，收益按指定日期单�
     if(path==='/main/performance'){
       expect(req.postDataJSON()).toEqual({start:account.start_date,day})
       return route.fulfill({json:{points:[account.start_date,day].map(d=>({day:d,issues:[],total:'600',twr:'0',sh000300:null,hkHSI:null,nav:'1'})),
-        net:'500',profit:'0',xirr:'0',twr:'0'}})
+        attribution:{rows:[{ticker:'现金',name:'现金',kind:'汇兑',amount:0,points:0}],curve:[{day,汇兑:0}]},
+        stats:{stages:[],sessions:2,monthly:{'2026-12':0},duration:0},net:'500',profit:'0',xirr:'0',twr:'0'}})
     }
     throw Error('unexpected private path '+path)
   })
@@ -168,7 +188,9 @@ test('交易入账后持仓自动反映账面余额，收益按指定日期单�
   await expect(page.locator('.pf-summary')).toContainText('600.00')
   await click('收益分析')
   await click('计算至 '+day)
-  await expect(page.locator('.pf-metrics')).toContainText('0.00%')
+  await expect(page.locator('.pf-metrics').first()).toContainText('0.00%')
+  await click('收益归因')
+  await expect(page.getByText('盈亏构成 · 元')).toBeVisible()
   await click('单位净值')
   await expect(page.getByText('净值 1.0000')).toBeVisible()
   await page.setViewportSize({width:320,height:750})

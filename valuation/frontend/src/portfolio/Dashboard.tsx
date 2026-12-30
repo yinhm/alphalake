@@ -1,9 +1,11 @@
+import { Diagnostics } from "./Diagnostics"
+import { Decisions, Fundamentals } from "./Research"
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, ArrowUpRight, ChevronDown, Search } from 'lucide-react'
 import { isFund, unit, channels, sources, fmt, pct, type Api, type Line, type Run, type View } from './types'
 
-type Props = {view:View;pid:string;api:Api;run:Run;refresh:()=>Promise<void>}
+export type Props = {view:View;pid:string;api:Api;run:Run;refresh:()=>Promise<void>}
 const market:Record<string,string>={XHKG:'香港',CN_A:'A股'}
 const grade:Record<string,string>={A:'已核对',B:'代理比较',C:'待核条件',D:'无主值'}
 const modeNames=['发行人','证券','账户']
@@ -107,6 +109,7 @@ function Holdings({v}:{v:View}){
         const merged=mode===0&&g.codes.length>1
         const account=mode===2?v.accounts.find(a=>a.id===g.key):null
         const limit=v.limits.find(l=>l.subject===g.key)
+        const target=v.targets?.[g.key]
         const split=merged&&lines.length>0&&lines.every(l=>l.weight!=null)
         const parts=split?lines.map(p=>({code:p.ticker,value:p.weight})).sort((a,b)=>venue(a.code).localeCompare(venue(b.code))):[{code:g.codes[0],value:g.weight}]
         const price=lines.find(l=>!l.issue&&l.close)
@@ -125,7 +128,7 @@ function Holdings({v}:{v:View}){
             </span></span>
             <span className="pf-extra">{account?(account.date?count:'—'):merged?g.codes.length+' 只证券':lines.length?fmt(quantity,cash?2:0)+(isFund(first.ticker)?' 份':''):'—'}</span>
             <span className="pf-extra">{account?g.codes[0]:merged?'分股类计价':cash?'—':price?<>{Number(price.close)} {price.currency}
-              {price.price_date&&price.price_date!==v.pricing_date&&<small>沿用 {price.price_date}</small>}</>:'—'}</span>
+              {price.change!=null&&<small>日涨跌 {pct(price.change)}</small>}{price.price_date&&price.price_date!==v.pricing_date&&<small>沿用 {price.price_date}</small>}</>:'—'}</span>
             <b>{g.issue&&g.amount!==null&&<small>已知</small>}{fmt(g.amount)}</b>
             {account?<span>{sources[account.source]}</span>:<span className="pf-weight">
               {g.weight!=null&&<span className="pf-track" aria-hidden="true">
@@ -133,6 +136,8 @@ function Holdings({v}:{v:View}){
                 {limit&&<span style={{left:limit.max_bp/100+'%'}}/>}
               </span>}
               {pct(g.weight)}
+              {mode===1&&v.daily?.contribution[g.key]!=null&&<small>贡献 {v.daily.contribution[g.key]}pp</small>}
+              {target!=null&&<small>目标 {pct(target/100)} {g.weight!=null&&"· 偏离 "+fmt(Number(g.weight)-target/100)+"pp"}</small>}
             </span>}
           </summary>
           {lines.map(p=><Holding key={p.account_id+p.ticker} p={p}/>)}
@@ -270,7 +275,7 @@ export default function Dashboard(props:Props){
       <div><span>{v.total===null?'已定价部分':carried.length||priorPrices.length?'估算总资产':'总资产'} · CNY</span>
         <strong>{v.total==null&&v.known==null?'—':'¥'+fmt(v.total??v.known)}</strong>
         <small>{v.pricing_date} · {v.accounts.length} 个账户</small></div>
-      <div><span>证券市值（元）</span><b>{fmt(v.stock_total)}</b><small>{v.securities.length} 只证券</small></div>
+      <div><span>当日盈亏（元）</span><b>{fmt(v.daily?.profit)}</b><small>{v.daily?pct(v.daily.change):"缺可比期初或行情"}</small></div>
       <div><span>最大发行人仓位</span><b>{pct(main?.weight)}</b><small>{main?.name??(v.total===null?'待完整计价':'暂无股票持仓')}</small></div>
       <div><span>港元计价占比</span><b>{pct(v.hkd)}</b><small>含港元现金</small></div>
       <div><span>港元兑人民币</span><b>{v.fx.value?Number(v.fx.value):'—'}</b><small>{v.fx.fixing_date??'缺汇率'} {v.fx.age_days>0?'沿用 '+v.fx.age_days+' 天':''}</small></div>
@@ -281,8 +286,9 @@ export default function Dashboard(props:Props){
     {alert.length>0&&<div className="pf-signals">
       {alert.map(l=><button key={l.id} onClick={()=>setTab(1)}><AlertTriangle size={14}/>{l.name} 高于观察线 {l.points} 个百分点</button>)}
     </div>}
-    <nav className="pf-nav" aria-label="组合分析">{['持仓总览','风险与试算','变化与事件','研究复核'].map((name,i)=>
+    <nav className="pf-nav" aria-label="组合分析">{['持仓总览','风险与试算','变化与事件','研究复核','基本面与估值','目标与调仓'].map((name,i)=>
       <button key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}>{name}</button>)}</nav>
-    {tab===0?<Holdings v={v}/>:tab===1?<Risk {...props}/>:tab===2?<Changes v={v}/>:<Review v={v}/>}
+    {tab===1&&<Diagnostics {...props}/>}
+    {tab===0?<Holdings v={v}/>:tab===1?<Risk {...props}/>:tab===2?<Changes v={v}/>:tab===3?<Review v={v}/>:tab===4?<Fundamentals {...props}/>:<Decisions {...props}/>}
   </>
 }
