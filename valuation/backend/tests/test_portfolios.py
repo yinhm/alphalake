@@ -1169,3 +1169,42 @@ def test_hk_fiscal_ttm_currency_and_incomplete_reports(demo):
     assert x['pe'] is None and x['margin'] == 20 and 'margin' not in summary
     data[0]['source_layout'] = 'BANK_HK'
     assert 'pe' not in result()[0]
+
+
+def test_hk_capital_periods_loss_and_units(demo):
+    from application import portfolio_analysis as analysis
+    pid, batch = demo
+    confirm(pid, batch)
+    v = value(pid)
+    for line in v['lines']:
+        line['instrument_type'] = 'equity'
+    rows = []
+    for year, period, end in [(2026, 'H1', '2026-06-30'), (2025, 'FY', '2025-12-31'),
+                              (2025, 'H1', '2025-06-30'), (2024, 'FY', '2024-12-31')]:
+        common = dict(symbol='HK.00700', instrument_id=4, fiscal_year=year, fiscal_period=period,
+                      report_period=end, currency='USD', fx='7', total_shares=1000,
+                      effective_date=DAY, source_layout='NORMAL_HK', accounting_standards='UAS')
+        rows.extend([
+            dict(common, statement_type='income', income=120, sales=800, op=200, pretax=120, tax=30),
+            dict(common, statement_type='balance', equity=850, total_equity=900, cash=100, disclosed_debt=200),
+            dict(common, statement_type='cashflow', ocf=500 if year==2026 else 100,
+                 fixed_flow=None if period=='H1' else -30, intangible_flow=-10),
+        ])
+    def read():
+        result = analysis.fundamentals(v, dict(reports=rows))
+        return next(r for r in result['rows'] if r['code']=='HKEX:00700'), result['summary']
+
+    r, summary = read()
+    size = 1000 * 351.8 * 0.85507 / 7
+    assert r['roic'] == 15 and r['netDebt'] == pytest.approx(10000 / size)
+    assert r['fcf'] == pytest.approx(6000 / size) and r['capex_period']=='2025-12-31'
+    assert r['cashflow_period']=='2026-06-30' and not r['fixed_only']
+    assert summary['roic']['value'] == 15
+    rows[0]['pretax'] = -20
+    rows[5]['intangible_flow'] = None
+    r, _ = read()
+    assert r['roic'] is None and r['roic_gap']=='税前利润非正'
+    assert r['fixed_only'] and r['fcf'] == pytest.approx(7000 / size)
+    for row in rows:
+        row['disclosed_debt'] = None
+    assert read()[0]['netDebt'] is None

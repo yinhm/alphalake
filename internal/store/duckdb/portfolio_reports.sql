@@ -14,6 +14,11 @@ WITH wanted AS (
  SELECT w.instrument_id,w.symbol,w.mainland_id,s.report_period,c.fiscal_year,c.fiscal_period,c.statement_type,
  c.accounting_standards,c.currency,c.source_layout,s.net_income_parent_ytd AS income,s.equity_parent AS equity,
  s.total_operating_revenue AS sales,s.operating_profit_cumulative AS op,s.operating_cash_flow_cumulative AS ocf,
+ s.fixed_asset_purchase_cash_flow AS fixed_flow,s.intangible_asset_purchase_cash_flow AS intangible_flow,
+ s.profit_before_tax AS pretax,s.income_tax_expense AS tax,s.total_equity,s.cash_and_cash_equivalents AS cash,
+ list_sum([s.short_term_borrowings,s.current_bank_loans_and_overdrafts,s.other_current_loans,
+           s.current_lease_liabilities,s.long_term_bank_loans,s.other_noncurrent_loans,
+           s.lease_liabilities,s.convertible_notes_and_bonds,s.issued_debt_instruments]) AS disclosed_debt,
  k.total_shares,k.effective_date,CASE WHEN c.currency='CNY' THEN '1' ELSE f.value END AS fx
  FROM fundamental.report_context c JOIN fundamental.statement_snapshot s USING(source_record_id)
  JOIN wanted w USING(instrument_id)

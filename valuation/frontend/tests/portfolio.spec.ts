@@ -31,7 +31,7 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
     const day=new URL(request.url()).searchParams.get('day')
     if(path==='/p/risk')return route.fulfill({json:{count:60,window:60,rows:[{name:'样本风险',key:'test',weight:100,risk:100,stress:100,vol:13}],
       effective:1,pairs:[],full:[[1]],calm:[[1]],stress:[[1]],pressure:12}})
-    if(path==='/p/fundamentals')return route.fulfill({json:{summary:{pb:{value:1.23,coverage:32.25}},rows:[{code:'HKEX:00700',name:'腾讯控股',period:'2026-09-30',currency:'CNY',balance_period:'2026-06-30',cashflow_period:'2026-06-30',earnings:123,pe:18} ]}})
+    if(path==='/p/fundamentals')return route.fulfill({json:{summary:{pb:{value:1.23,coverage:32.25}},rows:[{code:'HKEX:00700',name:'腾讯控股',period:'2026-09-30',currency:'CNY',balance_period:'2026-06-30',cashflow_period:'2026-06-30',earnings:123,pe:18,capex_period:'2026-06-30',fixed_only:true,roic_gap:'税前利润非正'} ]}})
     if(path==='/p/decisions'){
       expect(request.postDataJSON()).toMatchObject({action:'设置目标',target_bp:2000,reason:'复盘验证'})
       return route.fulfill({json:{id:1}})
@@ -89,6 +89,8 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await openTab('读取持仓财务')
   await expect(page.locator('.pf-facts')).toContainText('1.23×')
   await expect(page.locator('.pf-scroll')).toContainText('富途 · CNY')
+  await expect(page.locator('.pf-scroll')).toContainText('仅固定资产 2026-06-30')
+  await expect(page.locator('.pf-scroll')).toContainText('税前利润非正')
   await expect(page.locator('.pf-scroll')).toContainText('权益 2026-06-30')
   await expect(page.locator('a[href*="HKEX:"]')).toHaveCount(0)
   await openTab('经营变化')

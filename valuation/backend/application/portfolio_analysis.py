@@ -367,12 +367,12 @@ def hk_history(rows, result):
     by_key = {(r['statement_type'], r['fiscal_year'], r['fiscal_period']): r for r in rows}
 
     def ttm(r, key):
-        n = r[key]
+        n = r.get(key)
         if n is None or r['fiscal_period'] == 'FY':
             return n
         t, y = r['statement_type'], r['fiscal_year'] - 1
         fy, prior = by_key.get((t, y, 'FY')), by_key.get((t, y, r['fiscal_period']))
-        if not fy or not prior or None in (fy[key], prior[key], r['accounting_standards']):
+        if not fy or not prior or None in (fy.get(key), prior.get(key), r['accounting_standards']):
             return None
         if not fy['accounting_standards'] == prior['accounting_standards'] == r['accounting_standards']:
             return None
@@ -384,6 +384,13 @@ def hk_history(rows, result):
             return None
         return n + fy[key] - prior[key]
 
+    def previous(r):
+        prev = by_key.get((r['statement_type'], r['fiscal_year'] - 1, r['fiscal_period']))
+        if prev and (prev['accounting_standards'] != r['accounting_standards']
+                     or prev['report_period'] != str(int(r['report_period'][:4]) - 1) + r['report_period'][4:]):
+            prev = None
+        return prev
+
     history = {}
     latest = {}
     for r in rows:
@@ -393,10 +400,7 @@ def hk_history(rows, result):
             continue
         latest[kind] = r
         result[kind + '_period'] = end
-        prev = by_key.get((kind, r['fiscal_year'] - 1, r['fiscal_period']))
-        if prev and (prev['accounting_standards'] != r['accounting_standards']
-                     or prev['report_period'] != str(int(end[:4]) - 1) + end[4:]):
-            prev = None
+        prev = previous(r)
         for offset, row in enumerate((r, prev)):
             if not row:
                 continue
@@ -409,6 +413,60 @@ def hk_history(rows, result):
                 item[5] = ttm(row, 'ocf')
     if not history:
         return {}
+    # 单独选取最近可复算购建支出的期间，不能用更新一期的经营现金流相减。
+    cutoff = str(int(current['report_period'][:4]) - 1) + current['report_period'][4:]
+    for r in rows:
+        if r['statement_type'] != 'cashflow' or r['report_period'] <= cutoff:
+            continue
+        fixed = ttm(r, 'fixed_flow')
+        if fixed is None or fixed > 0:
+            continue
+        intangible = ttm(r, 'intangible_flow')
+        if intangible is not None and intangible > 0:
+            continue
+        capex = -fixed if intangible is None else -fixed - intangible
+        result.update(capex_period=r['report_period'], fixed_only=intangible is None)
+        history[0][6] = capex
+        prev = previous(r)
+        result['_matched_ocf'] = ttm(r, 'ocf')
+        if prev:
+            history.setdefault(1, [None] * 7)
+            old_fixed = ttm(prev, 'fixed_flow')
+            old_intangible = ttm(prev, 'intangible_flow')
+            if old_fixed is not None and old_fixed <= 0:
+                if intangible is None:
+                    history[1][6] = -old_fixed
+                elif old_intangible is not None and old_intangible <= 0:
+                    history[1][6] = -old_fixed - old_intangible
+        break
+    # 债务是报表明确列出的融资项目合计，不用总负债替代有息债务。
+    debt = capital_base = nopat = None
+    for r in rows:
+        if r['statement_type'] != 'balance' or r['report_period'] <= cutoff:
+            continue
+        if r.get('cash') is None or r.get('disclosed_debt') is None:
+            continue
+        debt = r['disclosed_debt'] - r['cash']
+        result['debt_period'] = r['report_period']
+        opening = previous(r)
+        inc = by_key.get(('income', r['fiscal_year'], r['fiscal_period']))
+        if not inc or not opening or inc['report_period'] != r['report_period']:
+            break
+        if not inc['accounting_standards'] or inc['accounting_standards'] != r['accounting_standards']:
+            break
+        if None in (opening['total_equity'], opening['cash'], opening['disclosed_debt']):
+            break
+        base = opening['total_equity'] + opening['disclosed_debt'] - opening['cash']
+        op, pretax, tax = (ttm(inc, k) for k in ('op', 'pretax', 'tax'))
+        if base > 0 and None not in (op, pretax, tax) and pretax > 0 and 0 <= tax <= pretax:
+            nopat, capital_base = op * (1 - D(tax) / pretax), base
+            result['roic_period'] = r['report_period']
+        elif pretax is not None and pretax <= 0:
+            result['roic_gap'] = '税前利润非正'
+        else:
+            result['roic_gap'] = '期初资本或有效税率不可用'
+        break
+    result['_capital'] = nopat, capital_base, debt
     if not current['total_shares'] or not current['fx']:
         result['gap'] = '缺发行股数或汇率'
     elif history[0][1] is None:
@@ -431,6 +489,7 @@ def fundamentals(v, body):
     capital = capital_data(day)
     lines = {r['ticker']: r for r in v['lines'] if r['issuer'] and not r['issue']}
     records = {}
+    mainland_codes = {}
     warning = None
     try:
         with pages.snapshot() as (db, _):
@@ -447,6 +506,7 @@ def fundamentals(v, body):
                     if len(matches) != 1:
                         continue
                     target = matches[0][0]
+                    mainland_codes[code] = target
                 data = db.execute(
                     """SELECT f.report_period,f.total_shares,f.net_income_parent_ttm,
                     f.equity_parent,f.revenue_ttm,f.operating_profit_ttm,f.operating_cash_flow_ttm,
@@ -515,6 +575,8 @@ def fundamentals(v, body):
                 history = {k: (data[0]['total_shares'], *r[1:]) for k, r in mainland.items() if k <= end}
                 result.update(balance_period=end, cashflow_period=end, mainland=True)
                 result.pop('gap', None)
+                for key in ('capex_period', 'fixed_only', '_matched_ocf', '_capital', 'debt_period', 'roic_period'):
+                    result.pop(key, None)
         if not history:
             continue
         end = next(iter(history))
@@ -522,13 +584,16 @@ def fundamentals(v, body):
         portion = qty * fx / shares if shares and shares > 0 and fx > 0 else None
         size = amount / portion if portion else None
         prior = history.get(str(int(end[:4]) - 1) + end[4:])
+        matched_ocf = result.pop('_matched_ocf', ocf)
+        if capex is not None:
+            result['purchases'] = float(capex / 10**8)
         result.update(
             period=end,
             earnings=float(income / 10**8) if income is not None else None,
             pe=field('pe', size, income, 1),
             pb=field('pb', size, equity, 1),
             margin=field('margin', op, sales),
-            fcf=field('fcf', ocf - capex if None not in (ocf, capex) else None, size),
+            fcf=field('fcf', matched_ocf - capex if None not in (matched_ocf, capex) else None, size),
         )
         if prior:
             _, _, eq, s0, o0, c0, k0 = prior
@@ -542,10 +607,21 @@ def fundamentals(v, body):
                 result['prior_margin'] = ratio(o0, s0)
                 field('matched_margin', op, sales)
                 field('prior_margin', o0, s0)
-        if size and code in capital and capital[code][0] == end:
-            _, nopat, base, debt = capital[code]
-            result['roic'] = field('roic', nopat, base)
-            result['netDebt'] = field('netDebt', debt, size / D(10**6))
+        issuer = mainland_codes[code] if result.get('mainland') else code
+        if issuer in capital and capital[issuer][0] == end:
+            _, nopat, base, debt = capital[issuer]
+            # 原生快照金额为百万，富途为报表原币。组合合计前统一到元。
+            nopat, base, debt = (n * 10**6 if n is not None else None for n in (nopat, base, debt))
+        elif '_capital' in result:
+            nopat, base, debt = result.pop('_capital')
+        else:
+            continue
+        if base is not None and nopat is not None:
+            result.update(nopat=float(nopat / 10**8), invested=float(base / 10**8))
+        if debt is not None:
+            result['net_debt_amount'] = float(debt / 10**8)
+        result['roic'] = field('roic', nopat, base)
+        result['netDebt'] = field('netDebt', debt, size)
     summary = {
         k: dict(
             value=ratio(n, d, 1 if k in ('pe', 'pb') else 100),
