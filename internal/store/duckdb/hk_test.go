@@ -41,9 +41,11 @@ func TestHKTracking(t *testing.T) {
 			data := `"report_list":[{"date_time":1767110400000,"financial_type":7,"fiscal_year":2025,"period_text":"2025/FY","currency_code":"` + currency + `","accounting_standards":"IAS","structure_name":"NORMAL_HK","auditor_report":null,"item_list":[{"field_id":1,"display_name":"Total Revenue","value_type":"amount","data":12345678910.57}]}]`
 			if kind == "balance" {
 				data = strings.Replace(data, "Total Revenue", "Total Assets", 1)
+				data = strings.Replace(data, "10.57}", `10.57},{"field_id":71,"display_name":"Other Loans: Current Liabilities","value_type":"amount","data":23.45}`, 1)
 			}
 			if kind == "cashflow" {
 				data = strings.Replace(data, "Total Revenue", "Operating Cash Flow", 1)
+				data = strings.Replace(data, "10.57}", `10.57},{"field_id":71,"display_name":"Purchase of Fixed Assets","value_type":"amount","data":-1.23}`, 1)
 			}
 			if kind == "daily" {
 				path = "history-kline?autype=0&end=" + batch.End + "&ktype=2&start=" + batch.Start
@@ -84,7 +86,7 @@ func TestHKTracking(t *testing.T) {
 		}
 	}
 	checkTerms()
-	if e = db.QueryRow(`SELECT count(*)=3 AND bool_and(report_period=DATE '2025-12-31' AND currency='CNY' AND quote_currency='HKD' AND coalesce(total_operating_revenue,total_assets,operating_cash_flow_cumulative)=12345678910.57) FROM fundamental.report`).Scan(&ok); e != nil || !ok {
+	if e = db.QueryRow(`SELECT count(*)=3 AND min(fixed_asset_purchase_cash_flow)=-1.23 AND min(other_current_loans)=23.45 AND bool_and(report_period=DATE '2025-12-31' AND currency='CNY' AND quote_currency='HKD' AND coalesce(total_operating_revenue,total_assets,operating_cash_flow_cumulative)=12345678910.57) FROM fundamental.report`).Scan(&ok); e != nil || !ok {
 		t.Fatal(ok, e)
 	}
 	end := time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC)

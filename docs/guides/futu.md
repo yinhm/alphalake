@@ -50,7 +50,7 @@ git check-ignore config/futu.json config/futu.key
 
 ## 组合基本面
 
-明确维护港股基本面时，在已同步追踪范围的主库副本运行 `./alphalake futu sync-fundamentals <db> YYYY-MM-DD`，日期取香港今天。固定池三表由 `sync-hk` 更新，首次运行从当前报表指向的原件复核哈希并补映射归母净利润和归母权益。此命令只联网取组合增补股的三表及两组合计 103 只的[富途快照](https://open.futunn.com/api/quote/realtime/market-snapshot.md)，不请求历史 K 线。快照使用 `issued_shares`，记录取得日，不能倒填早期股本。返回有效股本数。重跑会重新查询，原始版本留在归档中。核对三表、股本日期、原有数据及组合读数后再切换。
+明确维护港股基本面时，在已同步追踪范围的主库副本运行 `./alphalake futu sync-fundamentals <db> YYYY-MM-DD`，日期取香港今天。固定池三表由 `sync-hk` 更新，归母和资本分项在三表同步或升级时物化。此命令只联网取组合增补股的三表及两组合计 103 只的[富途快照](https://open.futunn.com/api/quote/realtime/market-snapshot.md)，不请求历史 K 线。快照使用 `issued_shares`，记录取得日，不能倒填早期股本。返回有效股本数。重跑会重新查询，原始版本留在归档中。核对三表、股本日期、原有数据及组合读数后再切换。
 
 组合按需从主库读取，遵循[组合口径](../portfolio-design.md)。不把财报取得日期当成公告日期，不启用港股 DCF。
 
@@ -96,7 +96,7 @@ ORDER BY w.symbol,r.fiscal_year,r.source_record_id;
 
 ## 升级
 
-schema61 至 67 先停写，确认无 WAL。在受限服务内使用新程序和未占用的候选路径。schema67 升到 schema68 时在公司行动表增加分派明细列，按现行名单和已绑定原件离线重验，保留原采集日期。原件损坏或既有匹配缺少明细时回滚。schema66 及更早版本还安装汇率查询宏及补证列，首次补证用上面的命令。schema65 及更早版本还更新[财务查询](financial-storage-redesign-20260925.md#历史补齐与共享血缘)和版本记录。schema64 及更早版本还会升级[日线存储](valuation-quote-window.md#日线存储维护)。schema63 及更早版本已有港股时必须带上原始归档，程序逐页验证原件。
+schema61 至 68 先停写，确认无 WAL。在受限服务内使用新程序和未占用的候选路径。升级到 schema69 会按已登记原件校验哈希并重建现行富途财报，新增九个跨市场分项列，复用五个既有字段。购建现金流保留原始正负号。此前 schema67 升到 schema68 时在公司行动表增加分派明细列，按现行名单和已绑定原件离线重验，保留原采集日期。原件损坏或既有匹配缺少明细时回滚。schema66 及更早版本还安装汇率查询宏及补证列，首次补证用上面的命令。schema65 及更早版本还更新[财务查询](financial-storage-redesign-20260925.md#历史补齐与共享血缘)和版本记录。schema64 及更早版本还会升级[日线存储](valuation-quote-window.md#日线存储维护)。schema63 及更早版本已有港股时必须带上原始归档，程序逐页验证原件。
 
 ```bash
 export ALPHALAKE_WORKSPACE="$PWD/workspace"

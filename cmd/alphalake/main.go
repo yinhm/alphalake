@@ -74,7 +74,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "  import-coverage-watchlist <db>")
 	fmt.Fprintln(os.Stderr, "  import-portfolio-funds <db> | import-portfolio-equities <db>")
 	fmt.Fprintln(os.Stderr, "  compact-database <current-db> <new-candidate-db>")
-	fmt.Fprintln(os.Stderr, "  upgrade-market-model <schema61-67-source-db> <new-candidate-db>")
+	fmt.Fprintln(os.Stderr, "  upgrade-market-model <schema61-68-source-db> <new-candidate-db>")
 	fmt.Fprintln(os.Stderr, `  lixinger <hk/company|hk/industry|hk/index 及子路径，或 macro/currency-exchange-rate> --params '<JSON>'`)
 	fmt.Fprintln(os.Stderr, `    例: alphalake lixinger hk/company --params '{"stockCodes":["00700"]}' (只读，凭据见 config/lixinger.json)`)
 	fmt.Fprintln(os.Stderr, "  financial-statements <db-path> <code> --period YYYY-MM-DD --as-of RFC3339 [--include-evidence]")

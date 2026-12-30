@@ -8,10 +8,18 @@ import (
 	"strings"
 )
 
-const SchemaVersion = 68
+const SchemaVersion = 69
 
 //go:embed cross_market.sql
-var crossMarketSQL string
+var crossMarketDDL string
+
+//go:embed report_view.sql
+var reportViewSQL string
+
+//go:embed capital_fields.sql
+var capitalFieldsSQL string
+
+var crossMarketSQL = crossMarketDDL + reportViewSQL
 
 //go:embed tracking_status.sql
 var trackingStatusSQL string
@@ -100,6 +108,9 @@ func Initialize(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if _, err := insertCapitalHistory(ctx, tx); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, capitalFieldsSQL); err != nil {
 		return err
 	}
 	fields, err := loadSnapshotFields(ctx, tx)

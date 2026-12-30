@@ -1,10 +1,3 @@
-INSERT INTO fundamental.provider_field(source,provider_field,canonical_field,display_name,unit,value_kind,period_basis,zero_policy,notes)
-SELECT 'futu',p.code,p.field,p.label,f.unit,f.value_kind,f.period_basis,'allow','parent shareholders'
-FROM (VALUES ('NORMAL_HK/income/51','net_income_parent_ytd','Net Income to Parent Company'),
-             ('NORMAL_HK/balance/110','equity_parent','Stockholders'' Equity')) p(code,field,label)
-JOIN fundamental.field f ON f.canonical_field=p.field AND f.value_kind='monetary'
-ON CONFLICT DO NOTHING;
-
 -- Revisions replace a fiscal statement, never a different period ending the same day.
 CREATE TEMP TABLE _reports AS
 SELECT r.* EXCLUDE(items),len(items) AS field_count,r.artifact_id*65536+report_index AS id,
@@ -60,6 +53,11 @@ FROM _reports r LEFT JOIN (
     PIVOT _amounts ON canonical_field IN (
         total_operating_revenue,revenue_cumulative,cost_of_revenue,operating_profit_cumulative,net_income_ytd,net_income_parent_ytd,equity_parent,
         total_assets,current_assets,noncurrent_assets,total_liabilities,current_liabilities,noncurrent_liabilities,
+        cash_and_cash_equivalents,short_term_borrowings,current_bank_loans_and_overdrafts,
+        other_current_loans,current_lease_liabilities,long_term_bank_loans,
+        other_noncurrent_loans,lease_liabilities,convertible_notes_and_bonds,
+        issued_debt_instruments,profit_before_tax,income_tax_expense,
+        fixed_asset_purchase_cash_flow,intangible_asset_purchase_cash_flow,
         total_equity,operating_cash_flow_cumulative,investing_cash_flow_cumulative,financing_cash_flow_cumulative
     ) USING first(amount)
 ) v USING(id);

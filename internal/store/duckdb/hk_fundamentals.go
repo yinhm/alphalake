@@ -63,24 +63,6 @@ func SyncHKFundamentals(ctx context.Context, db *sql.DB, day string) (int, error
 		if _, e := c.ExecContext(ctx, futuStageSQL); e != nil {
 			return e
 		}
-		var backfill bool
-		if e := c.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM meta.ingest_run WHERE source='futu' AND dataset='hk_fundamentals' AND status='completed')`).Scan(&backfill); e != nil {
-			return e
-		}
-		if backfill {
-			if e := stageFutuArchives(ctx, c, root, `SELECT s.instrument_id,substr(l.provider_code,4),r.statement_type,l.artifact_id,a.sha256,a.content_length,a.local_path,min(s.ingest_run_id)
-FROM fundamental.report_context r JOIN fundamental.statement_snapshot s USING(source_record_id)
-JOIN fundamental.source_record l USING(source_record_id) JOIN meta.artifact a USING(artifact_id)
-JOIN classification.watchlist w ON w.instrument_id=s.instrument_id AND w.list_code='southbound_100'
-WHERE a.source='futu' AND r.statement_type IN ('income','balance') GROUP BY ALL`, stageReportsSQL); e != nil {
-				return e
-			}
-			if _, e := c.ExecContext(ctx, `DELETE FROM hk_reports h WHERE NOT EXISTS(SELECT 1 FROM fundamental.report_context r WHERE r.source_record_id=h.artifact_id*65536+h.report_index);
-DELETE FROM fundamental.statement_snapshot WHERE source_record_id IN (SELECT artifact_id*65536+report_index FROM hk_reports);
-DELETE FROM fundamental.report_context WHERE source_record_id IN (SELECT artifact_id*65536+report_index FROM hk_reports);`); e != nil {
-				return e
-			}
-		}
 		for _, p := range pages {
 			a, e := saveHKPage(ctx, c, p, run)
 			if e != nil {

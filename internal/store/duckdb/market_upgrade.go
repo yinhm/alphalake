@@ -27,20 +27,32 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if v < 61 || v >= SchemaVersion {
-		return fmt.Errorf("market upgrade requires schema61 through 67, got %d", v)
+		return fmt.Errorf("market upgrade requires schema61 through 68, got %d", v)
 	}
-	var root string
-	if v < 64 {
-		root, err = FinancialArchiveRoot(ctx, db)
-		if err != nil {
-			return err
-		}
+	root, err := FinancialArchiveRoot(ctx, db)
+	if err != nil {
+		return err
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, capitalFieldsSQL); err != nil {
+		return err
+	}
+	fields, err := loadSnapshotFields(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, f := range fields {
+		switch f.Name {
+		case "current_bank_loans_and_overdrafts", "other_current_loans", "current_lease_liabilities", "long_term_bank_loans", "other_noncurrent_loans", "convertible_notes_and_bonds", "issued_debt_instruments", "fixed_asset_purchase_cash_flow", "intangible_asset_purchase_cash_flow":
+			if _, err = tx.ExecContext(ctx, `ALTER TABLE fundamental.statement_snapshot ADD COLUMN IF NOT EXISTS `+f.Name+` DECIMAL(38,10)`); err != nil {
+				return err
+			}
+		}
+	}
 	// DuckDB cannot ALTER the table after a migration has already updated its rows.
 	if v < 64 {
 		if err = upgradeActionTerms(ctx, tx, v, root); err != nil {
@@ -53,7 +65,7 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 		if err = rematchDividendArchives(ctx, tx); err != nil {
 			return fmt.Errorf("replay dividend archives: %w", err)
 		}
-	} else {
+	} else if v < 67 {
 		if _, err = tx.ExecContext(ctx, distributionSQL); err != nil {
 			return fmt.Errorf("upgrade distribution columns: %w", err)
 		}
@@ -71,19 +83,21 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("rebuild daily storage: %w", err)
 		}
 	}
+	if v >= 63 {
+		if _, err = tx.ExecContext(ctx, reportViewSQL); err != nil {
+			return err
+		}
+	}
+	queries, err := snapshotObservationQueries(fields)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, queries+financialQueriesSQL); err != nil {
+		return err
+	}
 	if v < 66 {
-		// Replace only the stored macros. Preserve the installed field catalogue and all facts.
-		fields, err := loadSnapshotFields(ctx, tx)
-		if err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO meta.schema_version(version,description) VALUES(66,'Resolved statement diagnostics and report-scoped field lineage')`); err != nil {
 			return err
-		}
-		queries, err := snapshotObservationQueries(fields)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, queries+financialQueriesSQL+`
-  INSERT INTO meta.schema_version(version,description) VALUES(66,'Resolved statement diagnostics and report-scoped field lineage')`); err != nil {
-			return fmt.Errorf("upgrade statement queries: %w", err)
 		}
 	}
 	if v < 67 {
@@ -91,7 +105,17 @@ func UpgradeMarketModel(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("upgrade distribution and FX terms: %w", err)
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO meta.schema_version(version,description) VALUES(68,'Declared cash dividend components')`); err != nil {
+	if v < 68 {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO meta.schema_version(version,description) VALUES(68,'Declared cash dividend components')`); err != nil {
+			return err
+		}
+	}
+	if v >= 63 {
+		if err = rebuildReportCapital(ctx, tx, root); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO meta.schema_version(version,description) VALUES(69,'Cross-market borrowing and investment cash flow components')`); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -292,5 +316,25 @@ func applyFutuActionTerms(ctx context.Context, tx snapshotDB, root string) error
             bonus_or_split_per_10=bonus,scale_factor=scale
         FROM _terms t WHERE c.source='futu' AND c.instrument_id=t.instrument_id AND c.artifact_id=t.artifact_id AND c.action_date=t.day;
         DROP TABLE _terms; DROP MACRO _shares;`)
+	return err
+}
+
+func rebuildReportCapital(ctx context.Context, tx *sql.Tx, root string) error {
+	if _, err := tx.ExecContext(ctx, futuStageSQL); err != nil {
+		return err
+	}
+	if e := stageFutuArchives(ctx, tx, root, `SELECT s.instrument_id,substr(l.provider_code,4),r.statement_type,l.artifact_id,a.sha256,a.content_length,a.local_path,min(s.ingest_run_id)
+FROM fundamental.report_context r JOIN fundamental.statement_snapshot s USING(source_record_id)
+JOIN fundamental.source_record l USING(source_record_id) JOIN meta.artifact a USING(artifact_id)
+WHERE a.source='futu' GROUP BY ALL`, stageReportsSQL); e != nil {
+		return e
+	}
+	if _, e := tx.ExecContext(ctx, `DELETE FROM hk_reports h WHERE NOT EXISTS(SELECT 1 FROM fundamental.report_context r WHERE r.source_record_id=h.artifact_id*65536+h.report_index);
+DELETE FROM fundamental.statement_snapshot WHERE source_record_id IN (SELECT artifact_id*65536+report_index FROM hk_reports);
+DELETE FROM fundamental.report_context WHERE source_record_id IN (SELECT artifact_id*65536+report_index FROM hk_reports);`); e != nil {
+		return e
+	}
+
+	_, err := tx.ExecContext(ctx, futuReportsSQL)
 	return err
 }
