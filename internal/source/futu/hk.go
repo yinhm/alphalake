@@ -50,7 +50,7 @@ func PriceUniverse(root string) ([]Stock, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, code := range []string{"00668"} {
+	for _, code := range []string{"00668", "02400", "09658"} {
 		if eligible[code] == "" {
 			return nil, fmt.Errorf("港股组合增补不合格或重复 %s", code)
 		}
@@ -325,7 +325,7 @@ func fetch(ctx context.Context, root string, s Stock, start, end string, pricesO
 }
 
 func (b Batch) StartFor(s Stock) string {
-	if b.PricesOnly && s.Sector == PortfolioSector && b.Bootstrap {
+	if b.PricesOnly && s.Sector == PortfolioSector && (b.Bootstrap || b.Backfill[s.Code]) {
 		return Since
 	}
 	return b.Start
@@ -358,8 +358,9 @@ func (b Batch) Replay(root string, s Stock, consume func(Page, []byte) error) er
 }
 
 type Batch struct {
-	Bootstrap     bool `json:",omitempty"`
-	PricesOnly    bool `json:",omitempty"`
+	Backfill      map[string]bool `json:",omitempty"`
+	Bootstrap     bool            `json:",omitempty"`
+	PricesOnly    bool            `json:",omitempty"`
 	Start, End    string
 	Before, After Quota
 	Pages         map[string][]Page
@@ -372,7 +373,7 @@ func (q Quota) check(pending int) error {
 	return nil
 }
 
-func Acquire(ctx context.Context, root, start, end string, stocks []Stock, pricesOnly, bootstrap bool, log io.Writer) (Batch, error) {
+func Acquire(ctx context.Context, root, start, end string, stocks []Stock, pricesOnly, bootstrap bool, additions map[string]bool, log io.Writer) (Batch, error) {
 	var err error
 	for _, d := range []string{start, end} {
 		if _, err = time.Parse(time.DateOnly, d); err != nil {
@@ -401,6 +402,14 @@ func Acquire(ctx context.Context, root, start, end string, stocks []Stock, price
 		}
 	} else if !os.IsNotExist(err) {
 		return Batch{}, err
+	}
+	if !batch.Bootstrap && len(additions) > 0 {
+		if batch.Backfill == nil {
+			batch.Backfill = map[string]bool{}
+		}
+		for code := range additions {
+			batch.Backfill[code] = true
+		}
 	}
 	jobs := make(chan Stock, len(stocks))
 	for _, s := range stocks {

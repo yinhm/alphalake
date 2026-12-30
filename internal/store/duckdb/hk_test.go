@@ -70,7 +70,7 @@ func TestHKTracking(t *testing.T) {
 		}
 	}
 	makeBatch("CNY")
-	a, e := publishHK(ctx, db, root, stocks, batch, "")
+	a, e := publishHK(ctx, db, root, stocks, batch, "", nil)
 	if e != nil || a.Stocks != 1 || a.Actions != 1 || a.Daily != 1 || a.Excluded != 1 || a.Statements != 3 {
 		t.Fatal(a, e)
 	}
@@ -95,21 +95,21 @@ func TestHKTracking(t *testing.T) {
 	if e = db.QueryRow("SELECT checkpoint_after FROM meta.ingest_run WHERE ingest_run_id=?", a.Run).Scan(&last); e != nil {
 		t.Fatal(e)
 	}
-	replay, e := publishHK(ctx, db, root, stocks, batch, last)
+	replay, e := publishHK(ctx, db, root, stocks, batch, last, nil)
 	if e != nil || !replay.Replayed || replay.Run != a.Run {
 		t.Fatal(replay, e)
 	}
 	batch.Start = batch.End
 	batch.End = "2026-12-29"
 	makeBatch("bad")
-	if _, e = publishHK(ctx, db, root, stocks, batch, last); e == nil || !strings.Contains(e.Error(), "Constraint") {
+	if _, e = publishHK(ctx, db, root, stocks, batch, last, nil); e == nil || !strings.Contains(e.Error(), "Constraint") {
 		t.Fatal(e)
 	}
 	if e = db.QueryRow(`SELECT count(*)=1 AND min(ingest_run_id)=? FROM market.quote_evidence`, a.Run).Scan(&ok); e != nil || !ok {
 		t.Fatal(ok, e)
 	}
 	makeBatch("CNY")
-	if _, e = publishHK(ctx, db, root, stocks, batch, last); e != nil {
+	if _, e = publishHK(ctx, db, root, stocks, batch, last, nil); e != nil {
 		t.Fatal(e)
 	}
 	if e = db.QueryRow(`SELECT count(*)=2 AND (SELECT count(*)=1 FROM market.ohlcv_daily) AND (SELECT count(*)=3 FROM fundamental.report) FROM market.quote_evidence`).Scan(&ok); e != nil || !ok {
@@ -118,12 +118,21 @@ func TestHKTracking(t *testing.T) {
 	priceBatch := batch
 	priceBatch.PricesOnly = true
 	priceBatch.Pages = map[string][]futu.Page{"00700": batch.Pages["00700"][:2]}
-	result, err := publishHK(ctx, db, root, stocks, priceBatch, "")
+	result, err := publishHK(ctx, db, root, stocks, priceBatch, "", nil)
 	if err != nil || result.Stocks != 1 || result.Excluded != 1 {
 		t.Fatal(result, err)
 	}
 	if err = db.QueryRow("SELECT history_synced AND (SELECT count(*)=3 FROM fundamental.report) FROM market.ohlcv_daily").Scan(&ok); err != nil || !ok {
 		t.Fatal(err, ok)
+	}
+	if err := db.QueryRow("SELECT checkpoint_after FROM meta.ingest_run WHERE ingest_run_id=?", result.Run).Scan(&last); err != nil {
+		t.Fatal(err)
+	}
+	changed := priceBatch
+	changed.Pages = map[string][]futu.Page{"00700": batch.Pages["00700"][:1], "02400": {}}
+	extended := append(stocks, futu.Stock{Code: "02400", Sector: futu.PortfolioSector})
+	if _, err := publishHK(ctx, db, root, extended, changed, last, map[string]bool{"02400": true}); err == nil || !strings.Contains(err.Error(), "同日归档变更") {
+		t.Fatal("accepted changed prior pages during extension", err)
 	}
 	if checkHKCutoff(ctx, db, "2026-12-28") == nil {
 		t.Fatal("accepted stale action history")

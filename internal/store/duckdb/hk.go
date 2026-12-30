@@ -47,7 +47,7 @@ func SyncHKTracking(ctx context.Context, db *sql.DB, end string, pricesOnly bool
 		return HKResult{}, err
 	}
 	var last string
-	err = db.QueryRowContext(ctx, `SELECT coalesce(max(checkpoint_after),'') FROM meta.ingest_run
+	err = db.QueryRowContext(ctx, `SELECT coalesce(arg_max(checkpoint_after,ingest_run_id),'') FROM meta.ingest_run
  WHERE source='futu' AND dataset=? AND status='completed'`, dataset).Scan(&last)
 	if err != nil {
 		return HKResult{}, err
@@ -68,11 +68,26 @@ func SyncHKTracking(ctx context.Context, db *sql.DB, end string, pricesOnly bool
 			start = parts[1]
 		}
 	}
-	batch, err := futu.Acquire(ctx, root, start, end, stocks, pricesOnly, pricesOnly && last == "", log)
+	added := map[string]bool{}
+	if pricesOnly && last != "" {
+		for _, s := range stocks {
+			if s.Sector != futu.PortfolioSector {
+				continue
+			}
+			var tracked bool
+			if err = db.QueryRowContext(ctx, "SELECT EXISTS(FROM classification.watchlist WHERE provider='futu' AND list_code='portfolio_hk' AND symbol=?)", "HK."+s.Code).Scan(&tracked); err != nil {
+				return HKResult{}, err
+			}
+			if !tracked {
+				added[s.Code] = true
+			}
+		}
+	}
+	batch, err := futu.Acquire(ctx, root, start, end, stocks, pricesOnly, pricesOnly && last == "", added, log)
 	if err != nil {
 		return HKResult{}, err
 	}
-	return publishHK(ctx, db, root, stocks, batch, last)
+	return publishHK(ctx, db, root, stocks, batch, last, added)
 }
 
 // The two receipts advance independently, but both replace the same action histories.
@@ -87,7 +102,7 @@ func checkHKCutoff(ctx context.Context, db snapshotDB, end string) error {
 	return nil
 }
 
-func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock, b futu.Batch, last string) (HKResult, error) {
+func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock, b futu.Batch, last string, added map[string]bool) (HKResult, error) {
 	dataset := hkDataset(b.PricesOnly)
 	out := HKResult{Quota: b.After}
 	if len(stocks) == 0 || len(stocks) != len(b.Pages) {
@@ -100,7 +115,17 @@ func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock
 	key := fmt.Sprintf("%s:%s:%x", b.End, b.Start, sha256.Sum256(raw))
 	out.Replayed = last == key
 	if last != "" && strings.HasPrefix(last, b.End+":") && !out.Replayed {
-		return out, errors.New("同日归档变更，需复核后重建")
+		// A same-day extension must reproduce the entire prior receipt without the new symbols.
+		prior := make(map[string][]futu.Page)
+		for code, pages := range b.Pages {
+			if !added[code] {
+				prior[code] = pages
+			}
+		}
+		previous, err := json.Marshal(prior)
+		if err != nil || !b.PricesOnly || len(added) == 0 || last != fmt.Sprintf("%s:%s:%x", b.End, b.Start, sha256.Sum256(previous)) {
+			return out, errors.New("同日归档变更，需复核后重建")
+		}
 	}
 	if !out.Replayed {
 		out.Run, err = StartIngestRun(ctx, db, "futu", dataset, &last)
@@ -113,7 +138,7 @@ func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock
 			return err
 		}
 		var current string
-		if e := c.QueryRowContext(ctx, `SELECT coalesce(max(checkpoint_after),'')
+		if e := c.QueryRowContext(ctx, `SELECT coalesce(arg_max(checkpoint_after,ingest_run_id),'')
  FROM meta.ingest_run WHERE source='futu' AND dataset=? AND status='completed'`, dataset).Scan(&current); e != nil {
 			return e
 		}

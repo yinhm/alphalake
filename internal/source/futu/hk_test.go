@@ -136,4 +136,8 @@ func TestPortfolioPriceWindow(t *testing.T) {
 	if b.StartFor(stock) != b.Start {
 		t.Fatal("repeated full download")
 	}
+	b.Backfill = map[string]bool{"02400": true}
+	if b.StartFor(stock) != b.Start || b.StartFor(Stock{Code: "02400", Sector: PortfolioSector}) != Since {
+		t.Fatal("added stock should get its own history")
+	}
 }

@@ -41,7 +41,7 @@ git check-ignore config/futu.json config/futu.key
 ./alphalake futu sync-hk workspace/alphalake.duckdb 2026-12-28
 ```
 
-仅更新组合价格时，用 `./alphalake futu sync-prices workspace/alphalake.duckdb YYYY-MM-DD`。按同一冻结名单核实固定 100 只和单独获批的 `portfolio_hk`（HK.00668），仅采日线与公司行动。首轮固定池从最早的已有行情截止日重叠，增补股从 2016 年开始取可用历史。按两个名单分别核对 `market.tracking_status.history_through` 和实际收盘价。用 [组合市场同步](../portfolio-market-data-spec.md#4-组合交易日与指定日期价格)核对 A/H 关联。两种同步独立留收据，共享行情和事件，禁止回退截止日。统计中的报表数含库内既有记录。
+仅更新组合价格时，用 `./alphalake futu sync-prices workspace/alphalake.duckdb YYYY-MM-DD`。按同一冻结名单核实固定 100 只和单独获批的 `portfolio_hk`（HK.00668、HK.02400、HK.09658），仅采日线与公司行动。首轮固定池从最早的已有行情截止日重叠，每只增补股首次加入时从 2016 年开始取可用历史，后续增量刷新。同日增补只允许追加已批准的新代码，去掉新增部分后的旧收据摘要须与已发布批次一致。按两个名单分别核对 `market.tracking_status.history_through` 和实际收盘价。用 [组合市场同步](../portfolio-market-data-spec.md#4-组合交易日与指定日期价格)核对 A/H 关联。两种同步独立留收据，共享行情和事件，禁止回退截止日。统计中的报表数含库内既有记录。
 
 - [富途历史 K 线](https://open.futunn.com/zh-cn/api/qa/quote)的标准池与实时订阅分开。命令只报总量、已用、预留和可用数量，不输出账户和明细。按未成功股票数保守预检可用余额，未抵扣可能已占额度的代码。财报限频另行退避。
 - 首轮从 2016 年开始，次轮日线从上次截止日重叠一天，财报及复权事件重新核对。收据以起止日命名。中断后同日期重跑只补未完成证券。已完成的同日批次会验证全部原件、请求摘要与分页链，不再联网或增加数据版本。此时输出的额度是原收据值。另查实时余额用 `futu quota`。
