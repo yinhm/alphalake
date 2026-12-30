@@ -39,7 +39,9 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
     const issuers=missing?[row]:[{...row,codes:[row.key,mainland.key]}];
     return route.fulfill({json:{pricing_date:day,total:missing?null:'31005.85',accounts:[{...account,source:missing?'carried':'confirmed'}],known:null,lines:missing?[]:[{account_id:'a',ticker:row.key,issuer:row.key,symbol:'HK.00941',
       price_status:'last_available',price_date:'2026-12-24',close:'79.20',currency:'HKD',quantity:'310'}],issuers,
-      securities,cash:[],markets:missing?[]:[{...mainland,key:'CN_A'},{...securities[1],key:'XHKG'}],issues:missing?1:0,missing:[],fx:{},events:[],research:{},limits:[],benchmarks:[]}});
+      securities,cash:[],markets:missing?[]:[{...mainland,key:'CN_A'},{...securities[1],key:'XHKG'}],issues:missing?1:0,missing:[],fx:{},events:[],benchmarks:[],
+      research:missing?{}:{[mainland.key]:{grade:'C',reason:'计算版本变化',report_id:'sample'}},
+      limits:missing?[]:[{id:1,subject:mainland.key,name:mainland.name,over:true,max_bp:3000,points:'2.25'}]}});
   });
   await page.setViewportSize({width:390,height:850});
   await page.goto('/portfolio');
@@ -69,6 +71,10 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await expect(page.locator('.pf-donut')).toHaveCSS('background-image',/conic-gradient/)
   await expect(page.locator('.pf-rail .pf-stat')).toHaveCount(2)
   await expect(page.locator('.pf-table summary')).toHaveCount(2)
+  await expect(page.locator('.pf-signals button')).toHaveText(['持仓样本 高于观察线 2.25 个百分点'])
+  await page.getByRole('button',{name:'研究复核',exact:true}).click()
+  await expect(page.locator('.pf-review').first()).toContainText('计算版本变化')
+  await page.getByRole('button',{name:'持仓总览',exact:true}).click()
   await page.getByRole('button',{name:'发行人',exact:true}).click()
   const row=page.locator('.pf-table summary');
   await expect(row).toBeVisible();

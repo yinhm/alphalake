@@ -265,7 +265,6 @@ export default function Dashboard(props:Props){
   const alert=v.limits.filter(l=>l.over)
   const priorPrices=v.lines.filter(l=>!l.issue&&l.price_status==='last_available')
   const carried=v.accounts.filter(a=>a.source==='carried')
-  const review=v.securities.find(g=>['C','D'].includes(v.research[g.key]?.grade))
   return <>
     <section className="pf-summary">
       <div><span>{v.total===null?'已定价部分':carried.length||priorPrices.length?'估算总资产':'总资产'} · CNY</span>
@@ -279,9 +278,8 @@ export default function Dashboard(props:Props){
     {!!priorPrices.length&&<p className="pf-note">{new Set(priorPrices.map(l=>l.ticker)).size} 只证券沿用最近有效收盘价 · {[...new Set(priorPrices.map(l=>l.price_date))].sort().join('、')}。展开持仓查看各自报价日期。</p>}
     {!!carried.length&&<p className="pf-note">按最近确认的持仓数量和现金估算 · {carried.map(a=>a.alias+'（'+a.date+'）').join('、')}。如有变动，请核对持仓或登记交易。</p>}
     {v.total===null&&<div className="pf-alert"><AlertTriangle size={16}/> {v.missing.join('、')} {v.issues>0&&v.issues+' 行无法计价。'} 完整资产、权重和压力结果留空。</div>}
-    {(review||alert.length>0)&&<div className="pf-signals">
+    {alert.length>0&&<div className="pf-signals">
       {alert.map(l=><button key={l.id} onClick={()=>setTab(1)}><AlertTriangle size={14}/>{l.name} 高于观察线 {l.points} 个百分点</button>)}
-      {review&&<button onClick={()=>setTab(3)}>复核 {review.name} {pct(review.weight)}，{grade[v.research[review.key].grade]}</button>}
     </div>}
     <nav className="pf-nav" aria-label="组合分析">{['持仓总览','风险与试算','变化与事件','研究复核'].map((name,i)=>
       <button key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}>{name}</button>)}</nav>
