@@ -31,6 +31,36 @@ type Stock struct{ Code, Name, Sector string }
 
 // Universe freezes eligibility at selection, not at every subsequent trade date.
 func Universe(root string) ([]Stock, error) {
+	eligible, err := eligibleStocks(root)
+	if err != nil {
+		return nil, err
+	}
+	return selectStocks(selection, eligible)
+}
+
+// Portfolio-only additions are verified against the same signed-off membership file.
+const PortfolioSector = "组合增补"
+
+func PriceUniverse(root string) ([]Stock, error) {
+	eligible, err := eligibleStocks(root)
+	if err != nil {
+		return nil, err
+	}
+	stocks, err := selectStocks(selection, eligible)
+	if err != nil {
+		return nil, err
+	}
+	for _, code := range []string{"00668"} {
+		if eligible[code] == "" {
+			return nil, fmt.Errorf("港股组合增补不合格或重复 %s", code)
+		}
+		stocks = append(stocks, Stock{code, eligible[code], PortfolioSector})
+		delete(eligible, code)
+	}
+	return stocks, nil
+}
+
+func eligibleStocks(root string) (map[string]string, error) {
 	raw, err := os.ReadFile(filepath.Join(root, MembershipFile))
 	if err != nil {
 		return nil, err
@@ -61,7 +91,7 @@ func Universe(root string) ([]Stock, error) {
 			eligible[r.Code] = name
 		}
 	}
-	return selectStocks(selection, eligible)
+	return eligible, nil
 }
 
 func selectStocks(groups string, eligible map[string]string) ([]Stock, error) {
@@ -177,8 +207,11 @@ type response struct {
 }
 
 // Walk the same requests online and offline, including the exact page cursors.
-func walk(s Stock, start, end string, read func(kind, path string) ([]byte, error)) error {
+func walk(s Stock, start, end string, pricesOnly bool, read func(kind, path string) ([]byte, error)) error {
 	for _, kind := range []string{"daily", "rehab", "income", "balance", "cashflow"} {
+		if pricesOnly && kind == "income" {
+			break
+		}
 		route := "HK." + s.Code + "/"
 		params := url.Values{}
 		switch kind {
@@ -270,9 +303,9 @@ func fetchPage(ctx context.Context, root, code, kind, path string) (Page, []byte
 	return p, raw, nil
 }
 
-func fetch(ctx context.Context, root string, s Stock, start, end string, tick <-chan time.Time) ([]Page, error) {
+func fetch(ctx context.Context, root string, s Stock, start, end string, pricesOnly bool, tick <-chan time.Time) ([]Page, error) {
 	var pages []Page
-	err := walk(s, start, end, func(kind, path string) ([]byte, error) {
+	err := walk(s, start, end, pricesOnly, func(kind, path string) ([]byte, error) {
 		if strings.Contains(path, "/financials/") {
 			select {
 			case <-ctx.Done():
@@ -291,9 +324,16 @@ func fetch(ctx context.Context, root string, s Stock, start, end string, tick <-
 	return pages, err
 }
 
+func (b Batch) StartFor(s Stock) string {
+	if b.PricesOnly && s.Sector == PortfolioSector && b.Bootstrap {
+		return Since
+	}
+	return b.Start
+}
+
 func (b Batch) Replay(root string, s Stock, consume func(Page, []byte) error) error {
 	pages := b.Pages[s.Code]
-	err := walk(s, b.Start, b.End, func(kind, path string) ([]byte, error) {
+	err := walk(s, b.StartFor(s), b.End, b.PricesOnly, func(kind, path string) ([]byte, error) {
 		if len(pages) == 0 {
 			return nil, errors.New("缺少响应页")
 		}
@@ -318,6 +358,8 @@ func (b Batch) Replay(root string, s Stock, consume func(Page, []byte) error) er
 }
 
 type Batch struct {
+	Bootstrap     bool `json:",omitempty"`
+	PricesOnly    bool `json:",omitempty"`
 	Start, End    string
 	Before, After Quota
 	Pages         map[string][]Page
@@ -330,11 +372,8 @@ func (q Quota) check(pending int) error {
 	return nil
 }
 
-func Acquire(ctx context.Context, root, start, end string, log io.Writer) (Batch, error) {
-	stocks, err := Universe(root)
-	if err != nil {
-		return Batch{}, err
-	}
+func Acquire(ctx context.Context, root, start, end string, stocks []Stock, pricesOnly, bootstrap bool, log io.Writer) (Batch, error) {
+	var err error
 	for _, d := range []string{start, end} {
 		if _, err = time.Parse(time.DateOnly, d); err != nil {
 			return Batch{}, err
@@ -345,16 +384,19 @@ func Acquire(ctx context.Context, root, start, end string, log io.Writer) (Batch
 		return Batch{}, errors.New("需指定2016年以来已收盘的港股日期（香港时间17点后可取当日）")
 	}
 	dir := filepath.Join(root, "derived", "hk-tracking")
+	if pricesOnly {
+		dir = filepath.Join(dir, "prices")
+	}
 	for _, d := range []string{dir, filepath.Join(root, "futu")} {
 		if err = os.MkdirAll(d, 0700); err != nil {
 			return Batch{}, err
 		}
 	}
 	file := filepath.Join(dir, start+"_"+end+".json")
-	batch := Batch{Start: start, End: end, Pages: make(map[string][]Page)}
+	batch := Batch{Bootstrap: bootstrap, PricesOnly: pricesOnly, Start: start, End: end, Pages: make(map[string][]Page)}
 	raw, err := os.ReadFile(file)
 	if err == nil {
-		if json.Unmarshal(raw, &batch) != nil || batch.Start != start || batch.End != end || batch.Pages == nil {
+		if json.Unmarshal(raw, &batch) != nil || (bootstrap && !batch.Bootstrap) || batch.PricesOnly != pricesOnly || batch.Start != start || batch.End != end || batch.Pages == nil {
 			return Batch{}, errors.New("港股采集收据不匹配")
 		}
 	} else if !os.IsNotExist(err) {
@@ -399,7 +441,7 @@ func Acquire(ctx context.Context, root, start, end string, log io.Writer) (Batch
 	for range min(4, pending) {
 		go func() {
 			for s := range jobs {
-				p, e := fetch(ctx, root, s, start, end, tick.C)
+				p, e := fetch(ctx, root, s, batch.StartFor(s), end, pricesOnly, tick.C)
 				results <- result{s.Code, p, e}
 			}
 		}()
@@ -421,7 +463,7 @@ func Acquire(ctx context.Context, root, start, end string, log io.Writer) (Batch
 		if err = save(); err != nil {
 			return Batch{}, err
 		}
-		fmt.Fprintf(log, "HK.%s %d/100\n", r.code, len(batch.Pages))
+		fmt.Fprintf(log, "HK.%s %d/%d\n", r.code, len(batch.Pages), len(stocks))
 	}
 	batch.After, err = HistoryQuota(ctx)
 	if err != nil {
@@ -430,8 +472,8 @@ func Acquire(ctx context.Context, root, start, end string, log io.Writer) (Batch
 	if err = save(); err != nil {
 		return Batch{}, err
 	}
-	if len(batch.Pages) != 100 {
-		return Batch{}, fmt.Errorf("仅完成 %d/100，按原日期重试", len(batch.Pages))
+	if len(batch.Pages) != len(stocks) {
+		return Batch{}, fmt.Errorf("仅完成 %d/%d，按原日期重试", len(batch.Pages), len(stocks))
 	}
 	return batch, nil
 }

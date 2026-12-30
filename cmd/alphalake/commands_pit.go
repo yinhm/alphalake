@@ -53,7 +53,7 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 			}
 			return true, json.NewEncoder(os.Stdout).Encode(q)
 		}
-		if len(args) == 4 && (args[1] == "sync-hk" || args[1] == "sync-dividends") {
+		if len(args) == 4 && (args[1] == "sync-hk" || args[1] == "sync-prices" || args[1] == "sync-dividends") {
 			if _, err := os.Stat(args[2]); err != nil {
 				return true, err
 			}
@@ -68,14 +68,14 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 				}
 				return true, json.NewEncoder(os.Stdout).Encode(result)
 			}
-			result, syncErr := duckstore.SyncHKTracking(ctx, db, args[3], os.Stderr)
+			result, syncErr := duckstore.SyncHKTracking(ctx, db, args[3], args[1] == "sync-prices", os.Stderr)
 			if err = errors.Join(syncErr, db.Close()); err != nil {
 				return true, err
 			}
 			return true, json.NewEncoder(os.Stdout).Encode(result)
 		}
 		if len(args) != 2 || args[1] != "permissions" {
-			return true, usageError("futu permissions | quota | sync-hk <db> <YYYY-MM-DD> | sync-dividends <db> <coverage_500|southbound_100>")
+			return true, usageError("futu permissions | quota | sync-prices <db> <YYYY-MM-DD> | sync-hk <db> <YYYY-MM-DD> | sync-dividends <db> <coverage_500|southbound_100>")
 		}
 		permissions, err := futu.QuotePermissions(ctx)
 		if err != nil {

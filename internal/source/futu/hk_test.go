@@ -105,7 +105,7 @@ func TestHKPageChain(t *testing.T) {
 		b.Pages[s.Code] = append(b.Pages[s.Code], p)
 		return raw, writeFile(filepath.Join(root, p.File()), buf.Bytes())
 	}
-	if err := walk(s, b.Start, b.End, read); err != nil {
+	if err := walk(s, b.Start, b.End, false, read); err != nil {
 		t.Fatal(err)
 	}
 	check := func() error { return b.Replay(root, s, func(Page, []byte) error { return nil }) }
@@ -123,5 +123,17 @@ func TestHKPageChain(t *testing.T) {
 	}
 	if check() == nil {
 		t.Fatal("corrupt archive")
+	}
+}
+
+func TestPortfolioPriceWindow(t *testing.T) {
+	b := Batch{Start: "2026-12-28", PricesOnly: true, Bootstrap: true}
+	stock := Stock{Code: "00668", Sector: PortfolioSector}
+	if b.StartFor(stock) != Since || b.StartFor(Stock{Code: "00700"}) != b.Start {
+		t.Fatal("missing first history")
+	}
+	b.Bootstrap = false
+	if b.StartFor(stock) != b.Start {
+		t.Fatal("repeated full download")
 	}
 }

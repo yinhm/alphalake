@@ -53,7 +53,7 @@ func PublishPortfolio(ctx context.Context, db *sql.DB, run int64, s portfolio.Sn
 		}
 
 		r.Pairs = map[string]string{}
-		rows, err := c.QueryContext(ctx, `SELECT symbol FROM classification.watchlist WHERE list_code='southbound_100' AND provider='futu' ORDER BY symbol`)
+		rows, err := c.QueryContext(ctx, `SELECT symbol FROM classification.watchlist WHERE list_code IN ('southbound_100','portfolio_hk') AND provider='futu' ORDER BY symbol`)
 		if err != nil {
 			return err
 		}

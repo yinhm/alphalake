@@ -90,7 +90,7 @@ func trackSouthbound(ctx context.Context, tx snapshotDB, root string, stocks []f
 	if err != nil {
 		return nil, err
 	}
-	var members []watchMember
+	var members, extra []watchMember
 	for _, s := range stocks {
 		symbol := domain.Identifier{Provider: "futu", Type: "symbol", Value: "HK." + s.Code}
 		id, _, found, e := resolveInstrumentIdentifierTx(ctx, tx, symbol)
@@ -104,11 +104,21 @@ func trackSouthbound(ctx context.Context, tx snapshotDB, root string, stocks []f
 			}
 		}
 		ids[s.Code] = id
-		members = append(members, watchMember{id, symbol.Value, s.Sector, "XHKG", "HKD"})
+		m := watchMember{id, symbol.Value, s.Sector, "XHKG", "HKD"}
+		if s.Sector == futu.PortfolioSector {
+			extra = append(extra, m)
+		} else {
+			members = append(members, m)
+		}
 	}
 	raw, err := os.ReadFile(filepath.Join(root, futu.MembershipFile))
 	if err != nil {
 		return nil, err
+	}
+	if len(extra) > 0 {
+		if err = projectWatchlist(ctx, tx, run, "portfolio_hk", "组合港股", "futu", day, futu.MembershipFile, raw, extra, replay); err != nil {
+			return nil, err
+		}
 	}
 	return ids, projectWatchlist(ctx, tx, run, "southbound_100", "港股通追踪", "futu", day, futu.MembershipFile, raw, members, replay)
 }

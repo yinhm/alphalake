@@ -68,6 +68,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, "usage: alphalake <command> [args] [--include-bse] (default: Shanghai/Shenzhen)")
 	fmt.Fprintln(os.Stderr, "commands:")
 	fmt.Fprintln(os.Stderr, "  futu sync-dividends <db> <coverage_500|southbound_100>")
+	fmt.Fprintln(os.Stderr, "  futu sync-prices <db> <YYYY-MM-DD> (港股通固定池及组合增补，仅行情及公司行动)")
 	fmt.Fprintln(os.Stderr, "  futu permissions | quota | sync-hk <db> <YYYY-MM-DD> (港股通固定100只)")
 	fmt.Fprintln(os.Stderr, "  import-coverage-watchlist <db>")
 	fmt.Fprintln(os.Stderr, "  import-portfolio-funds <db>")

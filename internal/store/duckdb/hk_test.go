@@ -115,6 +115,19 @@ func TestHKTracking(t *testing.T) {
 	if e = db.QueryRow(`SELECT count(*)=2 AND (SELECT count(*)=1 FROM market.ohlcv_daily) AND (SELECT count(*)=3 FROM fundamental.report) FROM market.quote_evidence`).Scan(&ok); e != nil || !ok {
 		t.Fatal(ok, e)
 	}
+	priceBatch := batch
+	priceBatch.PricesOnly = true
+	priceBatch.Pages = map[string][]futu.Page{"00700": batch.Pages["00700"][:2]}
+	result, err := publishHK(ctx, db, root, stocks, priceBatch, "")
+	if err != nil || result.Stocks != 1 || result.Excluded != 1 {
+		t.Fatal(result, err)
+	}
+	if err = db.QueryRow("SELECT history_synced AND (SELECT count(*)=3 FROM fundamental.report) FROM market.ohlcv_daily").Scan(&ok); err != nil || !ok {
+		t.Fatal(err, ok)
+	}
+	if checkHKCutoff(ctx, db, "2026-12-28") == nil {
+		t.Fatal("accepted stale action history")
+	}
 	if _, err := db.Exec(removeActionTerms + `UPDATE meta.schema_version SET version=63;
         UPDATE market.corporate_action SET rights_price=NULL,rights_per_10=NULL,bonus_or_split_per_10=NULL`); err != nil {
 		t.Fatal(err)
