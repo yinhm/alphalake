@@ -89,7 +89,7 @@ function Holdings({v}:{v:View}){
     return [g.name,...codes,...lines.flatMap(p=>[p.name,p.symbol,p.alias])].join(' ').toLowerCase().includes(query)
   })
   return <div className="pf-book">
-    <section className="pf-panel pf-table">
+    <section className="pf-panel pf-table" data-quotes={mode!==2}>
       <div className="pf-row pf-tools">
         <div className="pf-tabs" role="group" aria-label="持仓分组">
           {modeNames.map((name,i)=><button key={name} aria-pressed={i===mode} onClick={()=>setMode(i)}>{name}</button>)}
@@ -98,8 +98,9 @@ function Holdings({v}:{v:View}){
       </div>
       <div className="pf-line pf-caption">
         <span>{modeNames[mode]}{query?'（'+matches.length+'）':''}</span>
-        <span className="pf-extra">{mode===2?'证券数':'数量 / 余额'}</span>
+        <span className="pf-extra">{mode===2?'证券数':'数量'}</span>
         <span className="pf-extra">{mode===2?'持仓日期':'收盘价（原币）'}</span>
+        {mode!==2&&<span className="pf-move">日涨幅</span>}
         <span>金额（元）</span><span>{mode===2?'持仓依据':'占总资产'}</span>
       </div>
       {matches.map(g=>{
@@ -113,6 +114,7 @@ function Holdings({v}:{v:View}){
         const split=merged&&lines.length>0&&lines.every(l=>l.weight!=null)
         const parts=split?lines.map(p=>({code:p.ticker,value:p.weight})).sort((a,b)=>venue(a.code).localeCompare(venue(b.code))):[{code:g.codes[0],value:g.weight}]
         const price=lines.find(l=>!l.issue&&l.close)
+        const move=merged||cash?null:price?.change
         const count=account?new Set(lines.filter(l=>l.issuer).map(l=>l.ticker)).size:null
         const quantity=lines.reduce((n,l)=>n+Number(l.quantity),0)
         return <details key={mode+g.key} open={g.issue?true:undefined}>
@@ -123,12 +125,13 @@ function Holdings({v}:{v:View}){
               {g.issue&&<em>{g.issue}</em>}
               {limit?.over&&<em>超限</em>}
               <small>{account?account.date:cash?first?.currency:g.codes.join(' / ')}
-                {mode===1&&!cash&&lines.length>0&&<span className="pf-compact-qty"> · {fmt(quantity,0)} {unit(g.key)}</span>}
+                {mode===1&&!cash&&lines.length>0&&<span className="pf-compact-qty"> · {fmt(quantity,0)}</span>}
               </small>
             </span></span>
-            <span className="pf-extra">{account?(account.date?count:'—'):merged?g.codes.length+' 只证券':lines.length?fmt(quantity,cash?2:0)+(isFund(first.ticker)?' 份':''):'—'}</span>
+            <span className="pf-extra">{account?(account.date?count:'—'):merged||cash?'—':lines.length?fmt(quantity,0):'—'}</span>
             <span className="pf-extra">{account?g.codes[0]:merged?'分股类计价':cash?'—':price?<>{Number(price.close)} {price.currency}
-              {price.change!=null&&<small>日涨跌 {pct(price.change)}</small>}{price.price_date&&price.price_date!==v.pricing_date&&<small>沿用 {price.price_date}</small>}</>:'—'}</span>
+              {price.price_date&&price.price_date!==v.pricing_date&&<small>沿用 {price.price_date}</small>}</>:'—'}</span>
+            {mode!==2&&<span className="pf-move" data-direction={Math.sign(Number(move??0))}>{Number(move)>0?'+':''}{pct(move)}</span>}
             <b>{g.issue&&g.amount!==null&&<small>已知</small>}{fmt(g.amount)}</b>
             {account?<span>{sources[account.source]}</span>:<span className="pf-weight">
               {g.weight!=null&&<span className="pf-track" aria-hidden="true">

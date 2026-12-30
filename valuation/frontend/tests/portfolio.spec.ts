@@ -45,7 +45,8 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
     const securities=missing?[row]:[mainland,{...row,amount:'21005.85',weight:'67.75'}];
     const issuers=missing?[row]:[{...row,codes:[row.key,mainland.key]}];
     return route.fulfill({json:{pricing_date:day,total:missing?null:'31005.85',accounts:[{...account,source:missing?'carried':'confirmed'}],known:null,lines:missing?[]:[{account_id:'a',ticker:row.key,issuer:row.key,symbol:'HK.00941',
-      price_status:'last_available',price_date:'2026-12-24',close:'79.20',currency:'HKD',quantity:'310'}],issuers,
+      price_status:'last_available',price_date:'2026-12-24',close:'79.20',currency:'HKD',quantity:'310'},
+      {account_id:'a',ticker:mainland.key,issuer:row.key,symbol:'sh600941',price_status:'same_day',price_date:day,close:'100',currency:'CNY',quantity:'100',change:'1.25'}],issuers,
       securities,cash:[],markets:missing?[]:[{...mainland,key:'CN_A'},{...securities[1],key:'XHKG'}],issues:missing?1:0,missing:[],fx:{},events:[],benchmarks:[],
       research:missing?{}:{[mainland.key]:{grade:'C',reason:'计算版本变化',report_id:'sample'}},
       limits:missing?[]:[{id:1,subject:mainland.key,name:mainland.name,over:true,max_bp:3000,points:'2.25'}]}});
@@ -114,6 +115,9 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   for(const width of [1366, 920, 390, 320]){
     await page.setViewportSize({width,height:850});
     await expect(row.first()).toBeVisible();
+    await expect(page.locator('.pf-caption .pf-move')).toHaveText('日涨幅')
+    await expect(row.locator('.pf-move')).toHaveText(['+1.25%','—'])
+    if(width>820)await expect(row.first().locator('.pf-extra').first()).toHaveText('100')
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }
   expect(await page.locator('main').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
