@@ -8,7 +8,16 @@ from data_sources.paths import workspace_path
 from knowledge.schema import DDL as KB_DDL
 
 APP_ID = 0x414C414B
-VERSION = 4
+VERSION = 5
+ACCOUNT_DDL = """
+CREATE TABLE account (
+    owner_id TEXT NOT NULL, id TEXT NOT NULL, portfolio_id TEXT NOT NULL, alias TEXT NOT NULL,
+    region TEXT CHECK(region IN ('mainland','hongkong')),
+    start_date TEXT NOT NULL, end_date TEXT CHECK(end_date>start_date),
+    PRIMARY KEY(owner_id,id), UNIQUE(owner_id,portfolio_id,alias),
+    FOREIGN KEY(owner_id,portfolio_id) REFERENCES portfolio
+);
+"""
 LEDGER_DDL = """
 CREATE TABLE account_entry (
     id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, account_id TEXT NOT NULL, target_id TEXT,
@@ -35,7 +44,6 @@ ALTER TABLE position ADD COLUMN instrument_id INTEGER;
 ALTER TABLE position ADD COLUMN channel TEXT;
 ALTER TABLE position ADD COLUMN cost TEXT;
 CREATE UNIQUE INDEX portfolio_name ON portfolio(owner_id,name);
-CREATE UNIQUE INDEX account_alias ON account(owner_id,alias);
 CREATE TABLE portfolio_view (
     owner_id TEXT NOT NULL, portfolio_id TEXT NOT NULL, version INTEGER NOT NULL,
     pricing_date TEXT NOT NULL, mode TEXT NOT NULL, created_at TEXT NOT NULL,
@@ -101,17 +109,7 @@ CREATE TABLE portfolio (
     owner_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
     PRIMARY KEY(owner_id,id)
 );
-CREATE TABLE account (
-    owner_id TEXT NOT NULL, id TEXT NOT NULL, alias TEXT NOT NULL,
-    PRIMARY KEY(owner_id,id)
-);
-CREATE TABLE portfolio_account (
-    owner_id TEXT NOT NULL, portfolio_id TEXT NOT NULL, account_id TEXT NOT NULL,
-    start_date TEXT NOT NULL, end_date TEXT CHECK(end_date>start_date),
-    PRIMARY KEY(owner_id,portfolio_id,account_id,start_date),
-    FOREIGN KEY(owner_id,portfolio_id) REFERENCES portfolio,
-    FOREIGN KEY(owner_id,account_id) REFERENCES account
-);
+{ACCOUNT_DDL}
 CREATE TABLE account_snapshot (
     id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, account_id TEXT NOT NULL, as_of TEXT NOT NULL,
     revision INTEGER NOT NULL CHECK(revision>0), confirmed_at TEXT NOT NULL, source_sha256 TEXT NOT NULL,

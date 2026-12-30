@@ -157,10 +157,22 @@ def detail(request: Request, pid: str, day: str):
         return p.detail(db, request.scope['portfolio_owner'], pid, day)
 
 
-@router.post('/{pid}/members')
-def member(request: Request, pid: str, data: p.Member):
+@router.post('/{pid}/accounts')
+def add_account(request: Request, pid: str, data: p.NewAccount):
     with connect(write=True) as db:
-        return p.membership(db, request.scope['portfolio_owner'], pid, data)
+        return p.add_account(db, request.scope['portfolio_owner'], pid, data)
+
+
+@router.post('/{pid}/accounts/{aid}')
+def edit_account(request: Request, pid: str, aid: str, data: p.AccountEdit):
+    with connect(write=True) as db:
+        return p.edit_account(db, request.scope['portfolio_owner'], pid, aid, data)
+
+
+@router.post('/{pid}/accounts/{aid}/close')
+def close_account(request: Request, pid: str, aid: str, data: p.Day):
+    with connect(write=True) as db:
+        return p.close_account(db, request.scope['portfolio_owner'], pid, aid, data)
 
 
 @router.post('/{pid}/snapshots')

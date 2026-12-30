@@ -18,15 +18,33 @@ def setup():
         with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=rw', uri=True)) as db:
             db.execute('PRAGMA foreign_keys=ON')
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2, 3):
+            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2, 3, 4):
+                # Rebuild the parent in a single transaction. Validate all child keys before commit.
+                db.execute('PRAGMA foreign_keys=OFF')
                 ddl = ((store.PORTFOLIO_DDL if version == 1 else '') +
-                       (store.SESSION_DDL if version < 3 else '') + store.LEDGER_DDL)
+                       (store.SESSION_DDL if version < 3 else '') +
+                       (store.LEDGER_DDL if version < 4 else ''))
                 with db:
-                    db.executescript('BEGIN IMMEDIATE;\n' + ddl)
+                    db.executescript('BEGIN IMMEDIATE;\n' + ddl + store.ACCOUNT_DDL.replace(
+                        'CREATE TABLE account (', 'CREATE TABLE new_account ('))
+                    if db.execute("""SELECT 1 FROM account a LEFT JOIN portfolio_account m
+                            ON a.owner_id=m.owner_id AND a.id=m.account_id
+                            GROUP BY a.owner_id,a.id HAVING count(m.portfolio_id)<>1""").fetchone():
+                        raise ValueError('旧账户存在多重归属、多个有效区间或无归属，须先核对，未迁移')
+                    if db.execute('PRAGMA foreign_key_check').fetchone():
+                        raise ValueError('用户库外键不完整')
+                    db.execute("""INSERT INTO new_account(owner_id,id,portfolio_id,alias,start_date,end_date)
+                        SELECT a.owner_id,a.id,m.portfolio_id,a.alias,m.start_date,m.end_date
+                        FROM account a JOIN portfolio_account m
+                        ON m.owner_id=a.owner_id AND a.id=m.account_id ORDER BY a.rowid""")
+                    db.execute('DROP TABLE portfolio_account')
+                    db.execute('DROP TABLE account')
+                    db.execute('ALTER TABLE new_account RENAME TO account')
                     db.execute(f'PRAGMA user_version={store.VERSION}')
                     store.check(db)
                     if db.execute('PRAGMA foreign_key_check').fetchone():
                         raise ValueError('用户库外键不完整')
+                db.execute('PRAGMA foreign_keys=ON')
             store.check(db)
         path.chmod(0o600)
     else:

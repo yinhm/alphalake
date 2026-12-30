@@ -92,12 +92,9 @@ def external(row, events, ids):
         if e['kind'] in ('deposit', 'withdraw') and inside:
             inward = e['kind'] == 'deposit'
             amount = D(e['amount'])
-        elif e.get('target_id') and inside != (e['target_id'] in ids):
-            inward = not inside
-            amount = mark(row, e, {}) if e['kind'] == 'transfer' else D(e['amount'])
         else:
             continue
-        fx = rate(row, e.get('currency') or l.native(e['symbol']))
+        fx = rate(row, e['currency'])
         if not fx or amount is None:
             return None, None
         if inward:
@@ -111,10 +108,10 @@ def period_data(db, owner, pid, req):
     members = p.members(db, owner, pid, req.day)
     ids = {a['id'] for a in members}
     if not ids or any(a['start_date'] > req.start for a in members) or db.execute(
-            """SELECT 1 FROM portfolio_account WHERE owner_id=? AND portfolio_id=?
+            """SELECT 1 FROM account WHERE owner_id=? AND portfolio_id=?
             AND end_date>? AND end_date<=?""", (owner, pid, req.start, req.day)).fetchone():
         p.fail('区间内组合成员有变动或为空，请按成员稳定的区间分别查看')
-    rows = [e for e in l.entries(db, owner, req.day) if not e['voided_at']]
+    rows = [e for e in l.entries(db, owner, pid, req.day) if not e['voided_at']]
     books = l.replay(db, owner, [e for e in rows if e['day'] <= req.start])
     if not ids <= books.keys():
         p.fail('请先为所有账户设置期初，起始日不能早于最晚期初')
@@ -171,7 +168,7 @@ def performance(owner, pid, req):
                 if value is not None:
                     flows[day] -= value
             if inc is None:
-                issues.add('跨账户转入转出缺价或缺汇率')
+                issues.add('出入金缺汇率')
                 net = None
             else:
                 flows[day] += out - inc

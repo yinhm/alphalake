@@ -51,7 +51,8 @@ def local(tmp_path, monkeypatch):
 def demo(local):
     with store.connect(write=True) as db:
         pid = p.create(db, OWNER, '测试组合')['id']
-        ids = [p.membership(db, OWNER, pid, p.Member(day=DAY, alias=alias))['id'] for alias in ('内地', '香港')]
+        ids = [p.add_account(db, OWNER, pid, p.NewAccount(day=DAY, alias=alias, region=region))['id']
+               for alias, region in [('内地','mainland'), ('香港','hongkong')]]
     def balance(i, cash, positions):
         return p.Balance(id=ids[i], positions_complete=True, cash_complete=True, cash=cash,
                          positions=[p.Holding(symbol=s, shares=n) for s, n in positions])
@@ -178,16 +179,20 @@ def test_events_and_ownership(demo, monkeypatch):
     aid = r.accounts[0].id
     with store.connect(write=True) as db:
         other = p.create(db, OWNER, '第二组合')['id']
-        p.membership(db, OWNER, other, p.Member(day=DAY, account_id=aid))
-        with pytest.raises(HTTPException, match='重叠'):
-            p.membership(db, OWNER, other, p.Member(day=DAY, account_id=aid))
+        assert not p.members(db, OWNER, other, DAY)
+        with pytest.raises(HTTPException, match='账户不存在'):
+            p.edit_account(db, OWNER, other, aid, p.AccountEdit(alias='新名称',region='mainland',
+                           previous_alias='内地',previous_region='mainland'))
         for who, group in [('other', pid), (OWNER, other)]:
             with pytest.raises(HTTPException) as exc:
                 p.read_view(db, who, group, 1)
             assert exc.value.status_code == 404
-        p.membership(db, OWNER, pid, p.Member(day=NEXT, account_id=aid, leave=True))
-        assert len(p.scope(db, OWNER, pid, NEXT)) == 1
-    assert value(other)['total'] == '123125.00'
+        with pytest.raises(HTTPException, match='之后'):
+            p.close_account(db, OWNER, pid, aid, p.Day(day=NEXT))
+        p.close_account(db, OWNER, pid, aid, p.Day(day='2026-12-30'))
+        assert len(p.scope(db, OWNER, pid, '2026-12-30')) == 1
+    with pytest.raises(HTTPException, match='账户不在'):
+        confirm(other, r)
 
 
 def test_api_private_access(local):
@@ -270,22 +275,44 @@ def test_remote_session_is_private_and_revocable(local):
     assert second.get(url).status_code == 401
 
 
-@pytest.mark.parametrize('version', [1, 2, 3])
+OLD_ACCOUNTS = """
+CREATE TABLE account(owner_id TEXT,id TEXT,alias TEXT,PRIMARY KEY(owner_id,id));
+CREATE TABLE portfolio_account(owner_id TEXT,portfolio_id TEXT,account_id TEXT,start_date TEXT,end_date TEXT,
+    FOREIGN KEY(owner_id,account_id) REFERENCES account,
+    FOREIGN KEY(owner_id,portfolio_id) REFERENCES portfolio);
+"""
+
+
+@pytest.mark.parametrize('version', [1, 2, 3, 4])
 def test_upgrade_preserves_owners(tmp_path, monkeypatch, version):
     monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
     monkeypatch.setattr(portfolio_setup, 'KEY', tmp_path / 'key')
     with sqlite3.connect(store.database_path()) as db:
-        schema = store.SCHEMA.replace(store.LEDGER_DDL, '')
+        schema = store.SCHEMA.replace(store.ACCOUNT_DDL, OLD_ACCOUNTS)
+        if version < 4:
+            schema = schema.replace(store.LEDGER_DDL, '')
         if version < 3:
             schema = schema.replace(store.SESSION_DDL, '')
         if version == 1:
             schema = schema.replace(store.PORTFOLIO_DDL, '')
         db.executescript(schema + f'PRAGMA user_version={version};')
         db.execute("INSERT INTO portfolio VALUES('prior','main','原组合')")
+        db.execute("INSERT INTO account VALUES('prior','a','旧账户')")
+        db.execute("INSERT INTO portfolio_account VALUES('prior','main','a','2026-12-01',NULL)")
+        db.execute("""INSERT INTO account_snapshot(owner_id,account_id,as_of,revision,confirmed_at,
+                   source_sha256,positions_complete,cash_complete) VALUES('prior','a',?,1,'t','h',1,1)""",(DAY,))
+        if version == 4:
+            db.execute("""INSERT INTO position(snapshot_id,ticker,shares,cost) VALUES(1,'SHSE:600941',3,
+                          '{"amount":"10.00","currency":"CNY","basis":"remaining","source":"确认","fees":true}')""")
     portfolio_setup.setup()
     portfolio_setup.setup()
     with store.connect() as db:
         assert p.require(db, 'prior', 'main') == '原组合'
+        account = p.scope(db,'prior','main',DAY)[0]
+        assert account['alias']=='旧账户' and account['region'] is None
+        if version == 4:
+            cost = account['snapshot']['positions'][0]['cost']
+            assert cost['unit_amount']=='3.333333333333333' and cost['amount']=='10.00'
         assert db.execute('SELECT count(*) FROM portfolio_session').fetchone()[0] == 0
         assert not db.execute('PRAGMA foreign_key_check').fetchall()
 
@@ -334,7 +361,7 @@ def test_repeated_security_aggregates_cash_once_and_rejects_race(demo, monkeypat
     assert next(a['amount'] for a in v['securities'] if a['key'] == 'SZSE:300866') == '59375.00'
     def change(*args):
         with store.connect(write=True) as db:
-            p.membership(db, OWNER, pid, p.Member(day=DAY, alias='新成员'))
+            p.add_account(db, OWNER, pid, p.NewAccount(day=DAY, alias='新成员',region='hongkong'))
         return prices(*args)
     monkeypatch.setattr(p, 'market', change)
     with pytest.raises(HTTPException, match='计价期间'):
@@ -371,7 +398,7 @@ def test_ledger_book_costs_actions_void_and_replay(demo):
                entry(a, 'buy', 'b2', symbol=s, shares=10, price='105', fee='3'),
                entry(a, 'sell', 's1', NEXT, symbol=s, shares=3, price='110', fee='1'),
                entry(a, 'transfer', 't', NEXT, target_id=b, symbol=s, shares=4),
-               entry(a, 'dividend', 'd', NEXT, symbol=s, currency='CNY', amount='50', fee='10'),
+               entry(a, 'dividend', 'd', NEXT, symbol=s, currency='CNY', amount='50', tax='9', fee='1'),
                entry(a, 'fx', 'fx', NEXT, currency='CNY', amount='850', received='1000', fee='2'),
                entry(a, 'cash_transfer', 'c', NEXT, currency='HKD', target_id=b, amount='100'),
                entry(b, 'withdraw', 'w', NEXT, currency='HKD', amount='80')]
@@ -473,9 +500,6 @@ def test_performance_flows_benchmarks_and_partial(demo, monkeypatch):
         entry(b,'deposit','h',NEXT,currency='HKD',amount='200'),
         entry(b,'cash_transfer','move',NEXT,currency='HKD',amount='20',target_id=a),
         entry(a,'withdraw','draw',NEXT,currency='HKD',amount='10'))
-    with store.connect(write=True) as db:
-        single = p.create(db,OWNER,'独立')['id']
-        p.membership(db,OWNER,single,p.Member(account_id=a,day=DAY))
     hist = [dict(day=day, fx=fx, prices={s:dict(close=close,instrument_id=1),
                 'sh000300':dict(close=hs),'hkHSI':dict(close=100)})
             for day,fx,close,hs in [(DAY,'0.8',100,3000),(NEXT,'0.9',110,3030)]]
@@ -487,8 +511,6 @@ def test_performance_flows_benchmarks_and_partial(demo, monkeypatch):
     assert last['total']=='1271.00' and last['incoming']=='180.00' and last['outgoing']=='9.00'
     assert result['profit']=='100.00' and result['twr']=='8.47'
     assert last['sh000300']=='1.00' and last['hkHSI']=='12.50'
-    one = perf.performance(OWNER,single,period)
-    assert one['points'][-1]['outgoing']=='229.00' and one['net']=='-211.00' and one['profit']=='100.00'
     body['actions'] = [dict(action_date=NEXT,action_type='scale',symbol=s)]
     assert perf.performance(OWNER,pid,period)['twr'] is None
     body['actions'] = []
@@ -537,8 +559,111 @@ def test_share_verification_and_unmatched_cash_flow(demo, monkeypatch):
 def test_no_silent_performance_for_membership_change(demo):
     pid, batch = demo
     with store.connect(write=True) as db:
-        p.membership(db,OWNER,pid,p.Member(day=NEXT,account_id=batch.accounts[0].id,leave=True))
+        p.close_account(db,OWNER,pid,batch.accounts[0].id,p.Day(day=NEXT))
     with pytest.raises(HTTPException, match='成员'):
         perf.performance(OWNER,pid,perf.Period(day=NEXT,start=DAY))
     with pytest.raises(HTTPException, match='两个日期'):
         perf.performance(OWNER,pid,perf.Period(day=NEXT,start=NEXT))
+
+
+def test_account_edit_and_exclusive_portfolio(local, demo):
+    pid, batch = demo
+    aid = batch.accounts[0].id
+    origin = 'http://127.0.0.1:8080'
+    client = TestClient(app, base_url=origin, client=('127.0.0.1', 5400))
+    client.headers['Origin'] = origin
+    url = '/api/portfolios'
+    client.post(url+'/session', headers={'Authorization':'Bearer '+local.read_text().strip()}).raise_for_status()
+    other = client.post(url, json={'name':'独立组合'}).json()['id']
+    assert 'accounts' not in client.get(url).json()
+    account = dict(alias='内地', day=DAY, region='mainland')
+    assert client.post(f'{url}/{pid}/accounts', json=account).status_code == 409
+    path = f'{url}/{other}/accounts'
+    target = client.post(path, json=account).json()['id']
+    assert target != aid
+    assert client.post(path, json=dict(account, id=aid)).status_code == 422
+    edit = dict(previous_alias='内地', previous_region='mainland', alias='长期', region='hongkong')
+    assert client.post(path+'/'+aid, json=edit).status_code == 404
+    assert client.post(path+'/'+aid+'/close', json=dict(day=NEXT)).status_code == 422
+    with pytest.raises(HTTPException, match='同一组合'):
+        post(pid, entry(aid,'cash_transfer','x',target_id=target,amount='1',currency='CNY'))
+    path = f'{url}/{pid}/accounts/{aid}'
+    assert client.post(path, json=dict(edit, portfolio_id=other)).status_code == 422
+    assert client.post(path, json=edit).json() == {'id':aid}
+    assert client.post(path, json=edit).status_code == 409
+    assert client.post(path+'/close', json=dict(day=NEXT)).status_code == 200
+    with store.connect() as db:
+        assert p.members(db, OWNER, other, NEXT)[0]['alias'] == '内地'
+        assert p.members(db, OWNER, pid, DAY)[0]['alias'] == '长期'
+        assert aid not in [a['id'] for a in p.members(db, OWNER, pid, NEXT)]
+
+
+def test_cost_per_share_and_account_routes(demo):
+    pid, batch = demo
+    pos = batch.accounts[0].positions[0]
+    pos.shares = '3'
+    pos.cost = p.Cost(unit_amount='78.1250', currency='CNY', basis='remaining', fees=True, source='交割单')
+    with pytest.raises(ValidationError):
+        p.Holding(**pos.model_dump(), channel='hongkong')
+    with pytest.raises(ValidationError):
+        p.Cost(**pos.cost.model_dump(), amount='78')
+    assert confirm(pid, batch) == 2
+    pos.cost.unit_amount = '78.125'
+    assert confirm(pid, batch) == 0
+    old = value(pid)
+    line = next(i for i in old['lines'] if i.get('symbol') == pos.symbol)
+    assert (line['cost']['unit_amount'], line['cost']['amount'], line['cost_delta']) == ('78.125','234.38','84.37')
+    assert line['channel'] == 'mainland'
+    with store.connect(write=True) as db:
+        p.edit_account(db, OWNER, pid, batch.accounts[0].id, p.AccountEdit(
+            alias='新名称', region='hongkong', previous_alias='内地', previous_region='mainland'))
+    lines = {i['symbol']: i['channel'] for i in value(pid)['lines'] if i.get('symbol')}
+    assert lines == {'sh600941':'sh_connect', 'sz300866':'sz_connect', 'HK.00941':'hongkong', 'HK.00700':'hongkong'}
+    with store.connect() as db:
+        assert p.read_view(db, OWNER, pid, old['version']) == old
+    pos.cost.unit_amount = '99999999999999'
+    with pytest.raises(HTTPException, match='总成本'):
+        confirm(pid, batch)
+
+
+def test_transfer_and_dividend_use_account_channel(demo):
+    pid, batch = demo
+    a, b = [r.id for r in batch.accounts]
+    symbol = 'HK.00941'
+    dividend = entry(a, 'dividend', 'div', symbol=symbol, currency='HKD', amount='100', fee='2')
+    with pytest.raises(ValidationError):
+        l.Entry(**dividend)
+    post(pid, entry(a,'opening','o'), entry(b,'opening','o'),
+         entry(a,'deposit','cash',currency='HKD',amount='5000'),
+         entry(a,'buy','stock',symbol=symbol,shares=50,price='80'),
+         entry(a,'transfer','move',symbol=symbol,shares=20,target_id=b), dict(dividend, tax='20'))
+    book = get_book(pid)
+    assert book['balances'][a]['cash']['HKD'] == '1078.00'
+    assert book['balances'][a]['results']['HKD']['dividends'] == '78.00'
+    transfer = next(e for e in book['entries'] if e['kind']=='transfer')
+    assert (transfer['channel'], transfer['target_channel']) == ('southbound', 'hongkong')
+    for aid, channel, cost in [(a,'southbound','2400.00'), (b,'hongkong','1600.00')]:
+        pos = book['balances'][aid]['positions'][0]
+        assert (pos['channel'], pos['cost']['unit_amount'], pos['cost']['amount']) == (channel,'80',cost)
+    with store.connect(write=True) as db:
+        p.edit_account(db, OWNER, pid, a, p.AccountEdit(alias='复核', region='hongkong',
+                       previous_alias='内地', previous_region='mainland'))
+    revised = get_book(pid)
+    assert revised['balances'][a]['positions'][0]['channel'] == 'hongkong'
+    assert revised['entries'] == book['entries']
+
+
+def test_upgrade_rejects_shared_accounts_atomically(tmp_path, monkeypatch):
+    monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
+    with sqlite3.connect(store.database_path()) as db:
+        db.executescript(store.SCHEMA.replace(store.ACCOUNT_DDL, OLD_ACCOUNTS) + 'PRAGMA user_version=4;')
+        db.execute("INSERT INTO account VALUES('prior','a','旧账户')")
+        for pid in ('left', 'right'):
+            db.execute("INSERT INTO portfolio VALUES('prior',?,?)", (pid,pid))
+            db.execute("INSERT INTO portfolio_account VALUES('prior',?,'a',?,NULL)", (pid,DAY))
+    with pytest.raises(ValueError, match='多重归属'):
+        portfolio_setup.setup()
+    with sqlite3.connect(store.database_path()) as db:
+        assert db.execute('PRAGMA user_version').fetchone()[0] == 4
+        assert db.execute('SELECT count(*) FROM portfolio_account').fetchone()[0] == 2
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='new_account'").fetchone()

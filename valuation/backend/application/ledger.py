@@ -31,6 +31,7 @@ class Entry(p.Day):
     amount: p.Money | None = None
     received: p.Money | None = None
     fee: p.Money = '0'
+    tax: p.Money | None = None
     note: str = Field(default='', max_length=200)
 
     @model_validator(mode='after')
@@ -44,6 +45,8 @@ class Entry(p.Day):
             raise ValueError('必须为正数')
         if D(self.fee) and self.kind not in ('buy','sell','dividend','fx'):
             raise ValueError('费用字段不适用')
+        if (self.kind == 'dividend') != (self.tax is not None):
+            raise ValueError('分红须明确实扣税额，无扣税填 0')
         if self.kind == 'adjust' and not self.note.strip():
             raise ValueError('股数调整须注明依据')
         return self
@@ -57,9 +60,11 @@ class Post(p.Input):
     digest: str | None = Field(default=None, pattern='^[0-9a-f]{64}$')
 
 
-def entries(db, owner, end=None):
-    rows = db.execute("""SELECT * FROM account_entry WHERE owner_id=? AND (? IS NULL OR day<=?)
-                       ORDER BY day,id""", (owner, end, end))
+def entries(db, owner, pid, end=None):
+    rows = db.execute("""SELECT e.* FROM account_entry e
+                       JOIN account a ON a.owner_id=e.owner_id AND a.id=e.account_id
+                       WHERE e.owner_id=? AND a.portfolio_id=? AND (? IS NULL OR e.day<=?)
+                       ORDER BY e.day,e.id""", (owner, pid, end, end))
     return [dict(json.loads(r['payload']), id=r['id'], source=r['source'], recorded_at=r['recorded_at'],
                  voided_at=r['voided_at'], void_reason=r['void_reason']) for r in rows]
 
@@ -98,8 +103,8 @@ def add(book, e, cost, fees, verified):
     if n >= 10**12 or (cost is not None and cost >= 10**14):
         p.fail('股数或成本超出记账范围')
     book['positions'][s] = dict(symbol=s, instrument_id=e['instrument_id'], shares=str(n),
-        channel=old['channel'] if old else None, verified_day=verified,
-        cost=None if cost is None else dict(amount=p.money(cost), currency=native(s),
+        channel=e.get('target_channel') or e.get('channel') or (old and old['channel']), verified_day=verified,
+        cost=None if cost is None else dict(amount=p.money(cost), unit_amount=p.unit_amount(cost, n), currency=native(s),
             basis='remaining', fees=fees, source='流水移动加权'))
 
 
@@ -125,7 +130,7 @@ def apply(db, owner, books, e):
         return
     s, n = e.get('symbol'), e.get('shares')
     ccy = e.get('currency') or native(s)
-    amt, fee = D(e.get('amount', 0)), D(e['fee'])
+    amt, fee = D(e.get('amount', 0)), D(e['fee']) + D(e.get('tax', 0))
     if kind in ('deposit', 'withdraw', 'dividend', 'fx', 'cash_transfer'):
         if kind == 'dividend' and fee > amt:
             p.fail('股息扣税费用不能超过税前金额')
@@ -152,6 +157,8 @@ def apply(db, owner, books, e):
         p.fail(f'{day} {s} 无匹配持仓，须核实期初股数和身份')
     if kind == 'adjust':
         pos.update(shares=str(n), verified_day=day)
+        if pos['cost']:
+            pos['cost']['unit_amount'] = p.unit_amount(pos['cost']['amount'], n)
         return
     held = int(pos['shares'])
     if n > held:
@@ -167,7 +174,8 @@ def apply(db, owner, books, e):
     else:
         pos['shares'] = str(held - n)
         if moved is not None:
-            pos['cost'].update(amount=p.money(total - moved), source='流水移动加权')
+            pos['cost'].update(amount=p.money(total - moved), unit_amount=p.unit_amount(total - moved, held - n),
+                               source='流水移动加权')
         else:
             pos['cost'] = None
 
@@ -182,32 +190,34 @@ def replay(db, owner, rows):
     return books
 
 
-def balance(book):
-    return dict(opening=book['opening'], positions=list(book['positions'].values()), cash=book['cash'],
+def balance(book, region):
+    positions = [dict(pos, channel=p.channel(region, s)) if region else pos
+                 for s, pos in book['positions'].items()]
+    return dict(opening=book['opening'], positions=positions, cash=book['cash'],
                 snapshot_id=book['snapshot_id'], sha256=p.digest(book))
 
 
 def rolled(db, owner, pid, day):
     accounts = p.members(db, owner, pid, day)
-    books = replay(db, owner, entries(db, owner, day))
+    books = replay(db, owner, entries(db, owner, pid, day))
     for a in accounts:
         b = books.get(a['id'])
         if not b:
             p.fail(a['alias'] + ' 尚未启用流水，请设置期初')
-        a['snapshot'] = dict(balance(b), id=b['snapshot_id'], as_of=day, revision=len(b['ids']),
+        a['snapshot'] = dict(balance(b, a['region']), id=b['snapshot_id'], as_of=day, revision=len(b['ids']),
             source_sha256=p.digest(b), positions_complete=True, cash_complete=True, confirmed_at=b['updated'],
             reason=f"流水从 {b['opening']} 起，共 {len(b['ids'])} 笔（含期初）")
     return accounts
 
 def journal(db, owner, pid, day):
     members = p.members(db, owner, pid, day)
-    ids = {a['id'] for a in members}
-    rows = entries(db, owner, day)
+    regions = {a['id']: a['region'] for a in members}
+    rows = entries(db, owner, pid, day)
     books = replay(db, owner, rows)
     balances = {}
-    for aid in ids & books.keys():
+    for aid in regions.keys() & books.keys():
         b = books[aid]
-        data = balance(b)
+        data = balance(b, regions[aid])
         data['results'] = {}
         for ccy in ('CNY', 'HKD'):
             active = [e for e in rows if not e['voided_at'] and e['account_id'] == aid
@@ -234,15 +244,20 @@ def journal(db, owner, pid, day):
                                           differences=diff if complete else [])
         balances[aid] = data
     return dict(balances=balances, entries=[r for r in reversed(rows)
-                if r['account_id'] in ids or r.get('target_id') in ids])
+                if r['account_id'] in regions or r.get('target_id') in regions])
 
 
 def check_member(db, owner, pid, e):
-    for key in [e['account_id']] + ([e['target_id']] if e.get('target_id') else []):
-        if not db.execute("""SELECT 1 FROM portfolio_account WHERE owner_id=? AND portfolio_id=?
-            AND account_id=? AND start_date<=? AND (end_date IS NULL OR end_date>?)""",
-            (owner, pid, key, e['day'], e['day'])).fetchone():
+    for field in ('account_id', 'target_id'):
+        if field not in e:
+            continue
+        account = db.execute("""SELECT alias,region FROM account WHERE owner_id=? AND portfolio_id=?
+            AND id=? AND start_date<=? AND (end_date IS NULL OR end_date>?)""",
+            (owner, pid, e[field], e['day'], e['day'])).fetchone()
+        if not account:
             p.fail('流水涉及的账户须在当日属于同一组合', 404)
+        if 'symbol' in e:
+            e['channel' if field=='account_id' else 'target_channel'] = p.channel(account['region'], e['symbol'])
 
 
 def post(owner, pid, req):
@@ -279,7 +294,7 @@ def post(owner, pid, req):
                     p.fail(e['symbol'] + ' 缺少明确证券身份')
                 e.update(instrument_id=q['instrument_id'], name=q['name'])
     with connect(write=True) as db:
-        before = entries(db, owner)
+        before = entries(db, owner, pid)
         original = replay(db, owner, before)
         db.execute('SAVEPOINT preview')
         affected, added = set(), []
@@ -287,7 +302,6 @@ def post(owner, pid, req):
             old = next((e for e in before if e['id'] == req.void_id), None)
             if not old:
                 p.fail('找不到该笔流水', 404)
-            check_member(db, owner, pid, old)
             if old['voided_at']:
                 p.fail('该流水已撤销', 409)
             affected.update([old['account_id'], old.get('target_id')])
@@ -301,7 +315,8 @@ def post(owner, pid, req):
                 (owner, aid, req.source, e['external_id'])).fetchone()
             if prev:
                 item = json.loads(prev[0])
-                if prev[1] or dict(item, name=None) != dict(e, name=None):
+                derived = dict(name=None, channel=None, target_channel=None)
+                if prev[1] or dict(item, **derived) != dict(e, **derived):
                     p.fail('来源流水号已撤销或内容冲突，请核对原记录', 409)
                 continue
             if e['kind'] == 'opening':
@@ -317,15 +332,18 @@ def post(owner, pid, req):
                 e.get('snapshot_id'), req.source, e['external_id'], p.dump(e), p.now()))
             affected.update([aid, e.get('target_id')])
             added.append(cursor.lastrowid)
-        after = entries(db, owner)
+        after = entries(db, owner, pid)
         books = replay(db, owner, after)
         affected.discard(None)
         if not req.digest:
             db.execute('ROLLBACK TO preview')
-        token = p.digest([owner, pid, before, req.model_dump(exclude={'digest'}), records])
+        accounts = [dict(row) for row in db.execute("""SELECT id,alias,region,start_date,end_date FROM account
+                    WHERE owner_id=? AND portfolio_id=? ORDER BY id""", (owner, pid))]
+        regions = {a['id']: a['region'] for a in accounts}
+        token = p.digest([owner, pid, before, req.model_dump(exclude={'digest'}), records, accounts])
         if req.digest and affected and req.digest != token:
             p.fail('流水记录或预览内容已变化，请重新预览', 409)
-        changes = [dict(id=k, before=balance(original[k]) if k in original else None,
-                        after=balance(books[k]) if k in books else None) for k in sorted(affected)]
+        changes = [dict(id=k, before=balance(original[k], regions[k]) if k in original else None,
+                        after=balance(books[k], regions[k]) if k in books else None) for k in sorted(affected)]
         return dict(saved=len(added) if req.digest else 0, skipped=len(records)-len(added),
                     digest=token, changes=changes, entries=[r for r in after if r['id'] in added])

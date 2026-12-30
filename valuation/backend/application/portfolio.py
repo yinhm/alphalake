@@ -27,6 +27,7 @@ Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 Money = Annotated[str, Field(pattern=r'^(0|[1-9][0-9]{0,13})(\.[0-9]{1,2})?$')]
 Symbol = Annotated[str, Field(pattern=r'^(sh6[0-9]{5}|sz[03][0-9]{5}|HK\.0[0-9]{4})$')]
 Currency = Literal['CNY', 'HKD']
+Region = Literal['mainland', 'hongkong']
 
 
 class Input(BaseModel):
@@ -34,7 +35,7 @@ class Input(BaseModel):
 
 
 class Cost(Input):
-    amount: Money
+    unit_amount: str = Field(pattern=r'^(0|[1-9][0-9]{0,13})(\.[0-9]{1,15})?$')
     currency: Currency
     basis: Literal['remaining', 'diluted']
     fees: bool
@@ -44,7 +45,6 @@ class Cost(Input):
 class Holding(Input):
     symbol: Symbol
     shares: str = Field(pattern=r'^[1-9][0-9]{0,11}$')
-    channel: Literal['mainland', 'southbound', 'hongkong'] | None = None
     cost: Cost | None = None
 
 
@@ -75,10 +75,16 @@ class Batch(Day):
     remove: bool = False
 
 
-class Member(Day):
-    alias: Label | None = None
-    account_id: Label | None = None
-    leave: bool = False
+class NewAccount(Day):
+    alias: Label
+    region: Region
+
+
+class AccountEdit(Input):
+    alias: Label
+    region: Region
+    previous_alias: Label
+    previous_region: Region | None
 
 
 class Price(Day):
@@ -172,37 +178,62 @@ def create(db, owner, name):
     return dict(id=pid)
 
 
-def membership(db, owner, pid, req):
+def add_account(db, owner, pid, req):
     require(db, owner, pid)
     req.validate_day()
-    if (req.alias is None) == (req.account_id is None) or req.leave and not req.account_id:
-        fail('请选择已有账户或填写新账户别名')
-    aid = req.account_id or uuid4().hex
-    if req.alias:
-        db.execute('INSERT INTO account VALUES(?,?,?)', (owner, aid, req.alias))
-    elif not db.execute('SELECT 1 FROM account WHERE owner_id=? AND id=?', (owner, aid)).fetchone():
+    aid = uuid4().hex
+    db.execute("""INSERT INTO account(owner_id,id,portfolio_id,alias,region,start_date)
+                  VALUES(?,?,?,?,?,?)""", (owner, aid, pid, req.alias, req.region, req.day))
+    return dict(id=aid)
+
+
+def edit_account(db, owner, pid, aid, req):
+    current = db.execute('SELECT alias,region FROM account WHERE owner_id=? AND portfolio_id=? AND id=?',
+                         (owner, pid, aid)).fetchone()
+    if not current:
         fail('账户不存在', 404)
-    params = (owner, pid, aid, req.day)
-    if req.leave:
-        changed = db.execute("""UPDATE portfolio_account SET end_date=?
-            WHERE owner_id=? AND portfolio_id=? AND account_id=? AND start_date<? AND end_date IS NULL""",
-                             (req.day, *params))
-        if not changed.rowcount:
-            fail('退出日须晚于加入日，且账户仍在组合中')
-    else:
-        if db.execute("""SELECT 1 FROM portfolio_account WHERE owner_id=? AND portfolio_id=? AND account_id=?
-                         AND (end_date IS NULL OR end_date>?)""", params).fetchone():
-            fail('该账户已加入或成员区间重叠', 409)
-        db.execute('INSERT INTO portfolio_account VALUES(?,?,?,?,NULL)', params)
+    if tuple(current) != (req.previous_alias, req.previous_region):
+        fail('账户信息已变化，请刷新后重试', 409)
+    db.execute('UPDATE account SET alias=?,region=? WHERE owner_id=? AND portfolio_id=? AND id=?',
+               (req.alias, req.region, owner, pid, aid))
+    return dict(id=aid)
+
+
+def close_account(db, owner, pid, aid, req):
+    req.validate_day()
+    changed = db.execute("""UPDATE account SET end_date=?
+        WHERE owner_id=? AND portfolio_id=? AND id=? AND start_date<? AND end_date IS NULL
+        AND NOT EXISTS(SELECT 1 FROM account_entry e WHERE e.owner_id=account.owner_id
+            AND (e.account_id=account.id OR e.target_id=account.id) AND e.voided_at IS NULL AND e.day>=?)
+        AND NOT EXISTS(SELECT 1 FROM account_snapshot s WHERE s.owner_id=account.owner_id
+            AND s.account_id=account.id AND s.as_of>=?)""", (req.day, owner, pid, aid, req.day, req.day, req.day))
+    if not changed.rowcount:
+        fail('请选择开户日及最后一笔记录之后的日期，且账户尚未停用')
     return dict(id=aid)
 
 
 def members(db, owner, pid, day):
     require(db, owner, pid)
-    return [dict(r) for r in db.execute("""SELECT a.id,a.alias,m.start_date,m.end_date
-        FROM portfolio_account m JOIN account a ON a.owner_id=m.owner_id AND a.id=m.account_id
-        WHERE m.owner_id=? AND portfolio_id=? AND start_date<=? AND (end_date IS NULL OR end_date>?)
-        ORDER BY a.rowid""", (owner, pid, day, day))]
+    return [dict(r) for r in db.execute("""SELECT id,alias,region,start_date,end_date FROM account
+        WHERE owner_id=? AND portfolio_id=? AND start_date<=? AND (end_date IS NULL OR end_date>?)
+        ORDER BY rowid""", (owner, pid, day, day))]
+
+
+def channel(region, symbol):
+    if not region:
+        fail('请先在账户设置中确认开户地区')
+    if symbol.startswith('HK.'):
+        return 'southbound' if region == 'mainland' else 'hongkong'
+    if region == 'mainland':
+        return 'mainland'
+    return 'sh_connect' if symbol.startswith('sh') else 'sz_connect'
+
+
+def unit_amount(total, shares):
+    # 旧快照仅含总成本。保留 15 位，按最大股数回算也能精确到分。
+    with localcontext() as ctx:
+        ctx.prec = 40
+        return format(D(total) / D(shares), '.15f').rstrip('0').rstrip('.') or '0'
 
 
 def snapshot(db, owner, aid, day, sid=None):
@@ -214,6 +245,10 @@ def snapshot(db, owner, aid, day, sid=None):
     positions = [dict(symbol=as_symbol(p['ticker']), shares=str(p['shares']), channel=p['channel'],
                       cost=json.loads(p['cost']) if p['cost'] else None, instrument_id=p['instrument_id'])
                  for p in db.execute('SELECT * FROM position WHERE snapshot_id=? ORDER BY ticker', (row['id'],))]
+    for item in positions:
+        cost = item['cost']
+        if cost and 'unit_amount' not in cost:
+            cost['unit_amount'] = unit_amount(cost['amount'], item['shares'])
     cash = {k: money(D(v) / 100) for k, v in db.execute(
         'SELECT currency,cents FROM cash_balance WHERE snapshot_id=?', (row['id'],))}
     return dict(**row, positions=positions, cash=cash)
@@ -226,7 +261,6 @@ def scope(db, owner, pid, day):
 def catalog(db, owner):
     return dict(portfolios=[dict(r) for r in db.execute(
         'SELECT id,name FROM portfolio WHERE owner_id=? ORDER BY rowid', (owner,))],
-        accounts=[dict(r) for r in db.execute('SELECT id,alias FROM account WHERE owner_id=? ORDER BY rowid', (owner,))],
         today=datetime.now(CNY_ZONE).date().isoformat())
 
 
@@ -239,7 +273,7 @@ def detail(db, owner, pid, day):
                   WHERE owner_id=? AND portfolio_id=? ORDER BY version DESC""", (owner, pid))])
 
 
-def normalize(req, prices):
+def normalize(req, prices, current):
     values = {}
     for account in req.accounts:
         if account.id in values:
@@ -250,14 +284,19 @@ def normalize(req, prices):
         for p in account.positions:
             if p.symbol in positions:
                 fail('同账户重复证券，请核对总持有股数')
-            if p.channel and ((p.channel == 'mainland') == p.symbol.startswith('HK')):
-                fail('持有渠道与市场不符')
             quote = prices.get(p.symbol)
             item = p.model_dump()
+            item['channel'] = channel(current[account.id]['region'], p.symbol)
             item['instrument_id'] = quote['instrument_id'] if quote and quote['price_status'] not in (
                 'before_listing', 'delisted') else None
             if p.cost:
-                item['cost']['amount'] = money(D(p.cost.amount))
+                with localcontext() as ctx:
+                    ctx.prec = 48
+                    total = money(D(p.cost.unit_amount) * D(p.shares))
+                if D(total) >= 10**14:
+                    fail('该持仓总成本超出记账范围')
+                item['cost'].update(amount=total, unit_amount=format(D(p.cost.unit_amount), 'f').rstrip('0').rstrip('.')
+                                    if '.' in p.cost.unit_amount else p.cost.unit_amount)
             positions[p.symbol] = item
         values[account.id] = dict(positions=sorted(positions.values(), key=lambda x: ticker(x['symbol'])),
                                   cash={k: money(D(v)) for k, v in account.cash.items()},
@@ -282,18 +321,18 @@ def confirm(owner, pid, req):
             fail('账户不在该日组合内', 404)
     symbols = {p.symbol for a in req.accounts for p in a.positions}
     prices = quotes(market(req.day, symbols, req.day)) if symbols else {}
-    data = normalize(req, prices)
     with connect(write=req.digest is not None) as db:
         current = {a['id']: a for a in scope(db, owner, pid, req.day)}
-        if not data.keys() <= current.keys():
+        if any(a.id not in current for a in req.accounts):
             fail('成员已变更，请重新预览', 409)
+        data = normalize(req, prices, current)
         summary = []
         changed = []
         for aid, value in data.items():
             a = current[aid]
             old = a['snapshot']
             same_day = old and old['as_of'] == req.day
-            if not same_day or old['source_sha256'] != digest(value):
+            if not same_day or any(old[k] != v for k, v in value.items()):
                 changed.append(aid)
             changes = differences(old, value)
             warnings = [p['symbol'] for p in value['positions']
@@ -450,7 +489,7 @@ def calculate(db, day, mode, accounts, body, limits):
     lines, missing, sources = [], [], []
     for a in accounts:
         snap = a['snapshot']
-        entry = dict(id=a['id'], alias=a['alias'], start_date=a['start_date'], date=snap and snap['as_of'],
+        entry = dict(id=a['id'], alias=a['alias'], region=a['region'], start_date=a['start_date'], date=snap and snap['as_of'],
                      snapshot_id=snap and snap['id'], revision=snap and snap['revision'], total=None,
                      confirmed_at=snap and snap['confirmed_at'], reason=snap and snap['reason'],
                      sha256=snap and snap['source_sha256'])
@@ -479,7 +518,8 @@ def calculate(db, day, mode, accounts, body, limits):
                 issue = '缺汇率'
             issuer = f"company:{q['company_id']}" if q.get('company_id') else 'single:' + code
             item = dict(q, ticker=code, symbol=s, issue=issue, issuer=issuer, quantity=p['shares'],
-                        name=q.get('name') or s, cost=p['cost'], channel=p['channel'],
+                        name=q.get('name') or s, cost=p['cost'],
+                        channel=channel(a['region'], s) if a['region'] else p['channel'],
                         value=None if issue else quantity * q['close'] * q['fx_cny'])
             cost = p['cost']
             if not issue and cost and cost['basis'] == 'remaining' and cost['currency'] == q['currency']:
@@ -589,7 +629,7 @@ def source(db, owner, pid, req):
     else:
         accounts = scope(db, owner, pid, req.day)
     if not accounts:
-        fail('请先加入该日有效的账户')
+        fail('请先创建该日有效的账户')
     prior = db.execute("""SELECT version FROM portfolio_view WHERE owner_id=? AND portfolio_id=?
         AND mode=? AND pricing_date<? AND json_extract(result,'$.total') IS NOT NULL
         ORDER BY pricing_date DESC,version DESC LIMIT 1""", (owner, pid, req.mode, req.day)).fetchone()

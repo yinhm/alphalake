@@ -51,10 +51,11 @@ def test_kb_publishing_preserves_ownership_and_other_data(tmp_path, monkeypatch)
     monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
     with connect(write=True) as db:
         db.execute("INSERT INTO portfolio VALUES('one','fund','fund')")
-        db.execute("INSERT INTO account VALUES('two','broker','broker')")
+        db.execute("INSERT INTO portfolio VALUES('two','personal','personal')")
+        db.execute("INSERT INTO account VALUES('two','broker','personal','broker','mainland','2026-12-01',NULL)")
         db.execute("INSERT INTO research_document VALUES('example','private')")
     with pytest.raises(sqlite3.IntegrityError), connect(write=True) as db:
-        db.execute("INSERT INTO portfolio_account VALUES('one','fund','broker','2026-12-01',NULL)")
+        db.execute("UPDATE account SET portfolio_id='fund' WHERE owner_id='two' AND id='broker'")
     for key in ('one','two'):
         build_database(dict(release=dict(release_id=key, content_commit='', published_at='2026-10-18T12:00:00Z')),
                        database_path())
