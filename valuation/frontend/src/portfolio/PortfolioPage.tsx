@@ -166,7 +166,8 @@ export default function PortfolioPage() {
     const overview=section==='overview'&&!edit
     const data=next&&!overview?await api<Detail>('/'+next+'?day='+when):undefined
     dirty.current=false
-    setCatalog(cat);setPid(next);setDay(when);setDetail(data);setView(undefined)
+    setView(section==='performance'&&next===pid&&when===day?view:undefined)
+    setCatalog(cat);setPid(next);setDay(when);setDetail(data)
     if(next!==pid) setSelectedBook(undefined)
     setPage(section);setCreating(!next);setEditing(edit);setEditKey(k=>k+1)
     if(next&&overview){
@@ -238,7 +239,7 @@ export default function PortfolioPage() {
           await open(pid,day,false,'journal')
           setSelectedBook(id);setMessage(msg)
         }} overview={()=>open()}/>}
-      {detail&&page==='performance'&&<Performance key={editKey} {...{pid,day,detail,api,run}}/>}
+      {detail&&page==='performance'&&<Performance key={editKey} {...{pid,day,detail,api,run,view}}/>}
       {detail&&editing&&<Accounts key={editKey} {...{pid,day,detail,api,run,discard}} changed={()=>{dirty.current=true}} refresh={async(msg,done)=>{
         if(done){dirty.current=false;setMessage(msg)}
         await open(pid,day,!done);setMessage(msg)

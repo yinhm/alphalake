@@ -2,11 +2,11 @@ import { Archive, Comparison, Policy, Windows } from './Comparison'
 import { Attribution, Statistics } from './Diagnostics'
 import { useState } from 'react'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { fmt, pct, type Api, type Detail, type Period, type Run } from './types'
+import { fmt, pct, type Api, type Detail, type Period, type Run, type View } from './types'
 
 const baseLines=[['twr','组合','#087d83'],['sh000300','沪深300','#4565c4'],['hkHSI','恒生指数','#b46d1b']] as const
 
-export default function Performance({pid,day,detail,api,run}:{pid:string;day:string;detail:Detail;api:Api;run:Run}){
+export default function Performance({pid,day,detail,api,run,view}:{view?:View;pid:string;day:string;detail:Detail;api:Api;run:Run}){
   const balances=detail.ledger.balances
   const ready=detail.accounts.length>0&&detail.accounts.every(a=>balances[a.id])
   const earliest=detail.accounts.flatMap(a=>[a.start_date,balances[a.id]?.opening??'']).sort().at(-1)
@@ -51,7 +51,7 @@ export default function Performance({pid,day,detail,api,run}:{pid:string;day:str
     {start>=day?<p className="pf-alert">需至少两个收盘日，请将上方业务日期调至期初之后。</p>:
       <p>期初按当日收盘后的资产计入。收益按已登记流水计算，请先核对资金、交易和分红。</p>}
     {conflicts.length>0&&<p className="pf-alert">{conflicts.length} 个账户与最近快照不一致，以下结果仅反映流水。</p>}
-    {!period&&<Archive detail={detail}/>}
+    {!period&&<Archive detail={detail} view={view}/>}
     {period&&end&&<>
       <div className="pf-metrics">
         {[['期末资产',fmt(end.total)],['净投入',fmt(period.net)],['区间盈亏',fmt(period.profit)],

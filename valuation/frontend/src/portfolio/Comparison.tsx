@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import {fmt,pct,type Period,type Detail,type Scenario} from './types'
+import {fmt,pct,type Period,type Detail,type Scenario,type View} from './types'
 
 export function Policy({detail}:{detail:Detail}){
   const [mode,setMode]=useState('')
@@ -8,7 +8,7 @@ export function Policy({detail}:{detail:Detail}){
     ...detail.ledger.entries.flatMap(e=>e.symbol&&!e.voided_at?[e.symbol]:[])])].sort()
   return <details><summary>目标模拟{mode?' · 已启用':''}</summary>
     <div className="pf-inline">
-      <label>再平衡<select name="mode" value={mode} onChange={e=>setMode(e.target.value)}>
+      <label>再平衡<select aria-label="再平衡" name="mode" value={mode} onChange={e=>setMode(e.target.value)}>
         <option value="">仅比较实盘与不操作</option><option value="once">目标生效后持有</option>
         <option value="month">每月</option><option value="quarter">每季</option><option value="year">每年</option>
         <option value="band">偏离阈值</option></select></label>
@@ -31,7 +31,7 @@ export function Comparison({period:p}:{period:Period}){
   const parts=['价差','分红','税费','汇兑','换汇']
   const metrics=[['total','期末资产'],['net','净投入'],['profit','净损益'],['twr','时间加权收益'],['drawdown','最大回撤']] as const
   return <>
-    <div className="pf-row"><h3>期初持仓不动，结果会怎样？</h3><span>期初 ¥{fmt(p.points[0].total)} · {data[0].day} — {last.day}</span></div>
+    <div className="pf-row"><h3>实盘与期初持仓对照</h3><span>期初 ¥{fmt(p.points[0].total)} · {data[0].day} — {last.day}</span></div>
     {columns.map(([name,r])=>r.gap&&<p className="pf-alert" key={name}>{name}中断 · {r.gap}</p>)}
     <div className="pf-grid pf-comparison">
       <div className="pf-scroll"><table><thead><tr><th>人民币</th>{columns.map(([k],i)=><th key={k} style={{color:['#087d83','#4565c4','#a05a0d'][i]}}>{k}</th>)}<th>实盘 − 不操作</th></tr></thead>
@@ -89,7 +89,7 @@ export function Windows({period:p}:{period:Period}){
   </>
 }
 
-export function Archive({period,detail}:{period?:Period;detail:Detail}){
+export function Archive({period,detail,view}:{period?:Period;detail:Detail;view?:View}){
   const [selection,choose]=useState('')
   const [filter,setFilter]=useState('')
   const [scope,setScope]=useState('全部')
@@ -99,6 +99,7 @@ export function Archive({period,detail}:{period?:Period;detail:Detail}){
   const current=new Map<string,number>()
   for(const book of balances)for(const pos of book.positions)current.set(pos.symbol,(current.get(pos.symbol)??0)+Number(pos.shares))
   const names=new Map(entries.map(e=>[e.symbol!,e.name||e.symbol!]))
+  for(const item of view?.securities??[])names.set(item.key,item.name)
   const rows=period?.archive??[...new Set([...current.keys(),...names.keys()])].sort().map(symbol=>({symbol,name:names.get(symbol)??symbol,initial:null,final:current.get(symbol)??0}))
   const list=rows.filter(r=>(scope==='全部'||(scope==='在仓')===(r.final>0))&&(r.symbol+r.name).toLowerCase().includes(filter.trim().toLowerCase()))
   const selected=list.find(r=>r.symbol===selection)??list[0]
@@ -106,7 +107,7 @@ export function Archive({period,detail}:{period?:Period;detail:Detail}){
   const operations=entries.filter(e=>e.symbol===selected?.symbol)
   const labels:Record<string,string>={buy:'买入',sell:'卖出',dividend:'分红',transfer:'转仓',adjust:'调整股数'}
   const payouts=entries.filter(e=>e.kind==='dividend')
-  const actions=period?.actions.filter(e=>e.action_type==='distribution')??[]
+  const actions=(period?.actions??view?.events??[]).filter(e=>e.action_type==='distribution')
   const gains=new Map<string,number>()
   for(const x of period?.attribution?.rows??[])gains.set(x.ticker,(gains.get(x.ticker)??0)+x.amount)
   return <>

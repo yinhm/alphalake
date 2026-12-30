@@ -182,8 +182,11 @@ test('交易入账后持仓自动反映账面余额，收益按指定日期单�
       return route.fulfill({json:{saved:1}})
     }
     if(path==='/main/performance'){
-      expect(req.postDataJSON()).toEqual({start:account.start_date,day})
-      return route.fulfill({json:{hold:{total:'600',twr:'0',net:'500',profit:'0',drawdown:0,points:[{nav:'1'},{nav:'1'}]},archive:[],actions:[],intervals:{episodes:[],windows:[]},difference:[],points:[account.start_date,day].map(d=>({day:d,issues:[],total:'600',twr:'0',sh000300:null,hkHSI:null,nav:'1'})),
+      const request=req.postDataJSON()
+      const policy={mode:'band',band_bp:300,fee_bp:5,lots:{}}
+      expect(request).toEqual({start:account.start_date,day,...request.policy?{policy}:{}})
+      const target=request.policy?{gap:'区间内没有当时已登记的证券目标'}:null
+      return route.fulfill({json:{target,hold:{total:'600',twr:'0',net:'500',profit:'0',drawdown:0,points:[{nav:'1'},{nav:'1'}]},archive:[],actions:[],intervals:{episodes:[],windows:[]},difference:[],points:[account.start_date,day].map(d=>({day:d,issues:[],total:'600',twr:'0',sh000300:null,hkHSI:null,nav:'1'})),
         attribution:{rows:[{ticker:'现金',name:'现金',kind:'汇兑',amount:0,points:0}],curve:[{day,汇兑:0}]},
         stats:{stages:[],sessions:2,monthly:{'2026-12':0},duration:0},net:'500',profit:'0',xirr:'0',twr:'0'}})
     }
@@ -205,6 +208,15 @@ test('交易入账后持仓自动反映账面余额，收益按指定日期单�
   await click('收益分析')
   await click('计算至 '+day)
   await expect(page.locator('.pf-metrics').first()).toContainText('0.00%')
+  await expect(page.locator('.pf-comparison')).toContainText('600.00')
+  await page.setViewportSize({width:320,height:750})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.getByText('目标模拟',{exact:true}).click()
+  await page.getByLabel('再平衡',{exact:true}).selectOption('band')
+  await page.getByLabel('单边综合费率').fill('5')
+  await page.getByLabel('偏离 (百分点)').fill('3')
+  await click('计算至 '+day)
+  await expect(page.getByText(/目标模拟中断/)).toBeVisible()
   await expect(page.locator('.pf-comparison')).toContainText('600.00')
   await click('回撤与滚动')
   await expect(page.getByText(/不足 21 个完整交易日/)).toBeVisible()
