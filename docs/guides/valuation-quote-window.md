@@ -11,9 +11,13 @@
 | `calc-adjustments` | 正式池按内容变化离线更新前后复权区间 | 同上，不联网 |
 | `sync-valuation-quotes` | 正式池按指定截止日取短窗 | `--symbols` |
 
-日线、公司行动和复权默认另含已登记的 `portfolio_funds`。在已核实沪深人民币场内基金身份并明确批准后，使用 `workspace/portfolio/funds.json`，格式为 `{"date":"2026-12-30","symbols":["sz161130","sh511880"]}`。用 `./alphalake import-portfolio-funds "$ALPHALAKE_DB"` 登记固定名单，按 `market.tracking_status` 核验。注册后名单丢失或与库内哈希和身份不符时停止默认批次，不自动扩容。定向补采可对三个命令分别用 `--symbols sz161130,sh511880`。
+日线、公司行动和复权默认另含组合专用的沪深增补股票与场内基金。名单独立于研究池，不进入估值短窗。
 
-股票默认名单取 `classification.watchlist` 的 `coverage_500`，核对冻结指针、清单哈希、分层和身份。名单未登记或不一致则失败。单股 `sync-daily <db> <symbol>` 等同于日线命令显式指定一股。指定代码须已登记，重复去重，缺失单列失败。只有显式全市场日线和行动批次刷新全目录，全市场首次取该来源全部可得历史。保留池外旧记录。专业财务独立按报告期全量导入。港股通用[富途固定池](futu.md)，不混用复权系数。
+明确批准增补沪深股票后，将代码登记于 `workspace/portfolio/equities.json`，例如 `{"date":"2026-12-30","symbols":["sh688825"]}`。使用 `./alphalake import-portfolio-equities "$ALPHALAKE_DB"` 在候选库登记 `portfolio_equities`，与正式研究池重叠时拒绝。对新增代码逐项执行下述三个命令，加 `--symbols sh688825`。
+
+在已核实沪深人民币场内基金身份并明确批准后，使用 `workspace/portfolio/funds.json`，格式为 `{"date":"2026-12-30","symbols":["sz161130","sh511880"]}`。用 `./alphalake import-portfolio-funds "$ALPHALAKE_DB"` 登记固定名单，按 `market.tracking_status` 核验。注册后名单丢失或与库内哈希和身份不符时停止默认批次，不自动扩容。定向补采可对三个命令分别用 `--symbols sz161130,sh511880`。
+
+研究池默认名单取 `classification.watchlist` 的 `coverage_500`，核对冻结指针、清单哈希、分层和身份。名单未登记或不一致则失败。单股 `sync-daily <db> <symbol>` 等同于日线命令显式指定一股。指定代码须已登记，重复去重，缺失单列失败。只有显式全市场日线和行动批次刷新全目录，全市场首次取该来源全部可得历史。保留池外旧记录。专业财务独立按报告期全量导入。港股通用[富途固定池](futu.md)，不混用复权系数。
 
 `calc-adjustments` 每批最多 32 只，按证券分别汇总完整日线和公司行动，再比对上次签名。仅输入变化或首次计算的证券加载明细并逐股提交。无完整日线也会跳过，核对覆盖时须另查历史范围。
 

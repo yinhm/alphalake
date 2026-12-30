@@ -28,7 +28,7 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 		return true, errHelp
 	}
 	switch args[0] {
-	case "import-coverage-watchlist", "import-portfolio-funds":
+	case "import-coverage-watchlist", "import-portfolio-funds", "import-portfolio-equities":
 		if len(args) != 2 {
 			return true, usageError("%s <db>", args[0])
 		}
@@ -39,7 +39,9 @@ func runExtendedCommand(ctx context.Context, args []string) (bool, error) {
 		if err != nil {
 			return true, err
 		}
-		if args[0] == "import-portfolio-funds" {
+		if args[0] == "import-portfolio-equities" {
+			_, err = duckstore.PortfolioEquities(ctx, db, true)
+		} else if args[0] == "import-portfolio-funds" {
 			_, err = duckstore.PortfolioFunds(ctx, db, true)
 		} else {
 			err = duckstore.ImportCoverageWatchlist(ctx, db)

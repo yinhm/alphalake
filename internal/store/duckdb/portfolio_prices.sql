@@ -4,7 +4,7 @@ requested AS (
 ), securities AS (
  SELECT instrument_id,symbol,provider AS price_source,list_code
  FROM classification.watchlist
- WHERE $2 IS NULL AND (list_code,provider) IN (('coverage_500','tdx'),('portfolio_funds','tdx'),('southbound_100','futu'),('portfolio_hk','futu'))
+ WHERE $2 IS NULL AND (list_code,provider) IN (('coverage_500','tdx'),('portfolio_funds','tdx'),('portfolio_equities','tdx'),('southbound_100','futu'),('portfolio_hk','futu'))
  UNION ALL
  SELECT DISTINCT d.instrument_id,r.symbol,d.provider,coalesce(w.list_code,'outside')
  FROM requested r JOIN core.instrument_identifier d ON d.identifier_value=r.symbol
@@ -46,7 +46,7 @@ requested AS (
  CASE WHEN i.exchange_mic='XHKG' THEN sb.is_open END AS southbound_open,
  max(p.price_date) OVER (PARTITION BY s.list_code,i.exchange_mic,s.price_source) AS latest_peer_date,
  p.price_version,p.price_date,
- CASE WHEN s.list_code IN ('portfolio_hk','southbound_100','portfolio_funds','coverage_500') AND $2 IS NOT NULL AND p.first_price_date IS NOT NULL
+ CASE WHEN s.list_code IN ('portfolio_hk','southbound_100','portfolio_funds','portfolio_equities','coverage_500') AND $2 IS NOT NULL AND p.first_price_date IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM core.instrument_identifier x WHERE x.provider=s.price_source
     AND x.identifier_type='symbol' AND x.identifier_value=s.symbol AND x.instrument_id<>s.instrument_id)
  THEN greatest(p.first_price_date,i.list_date,(SELECT max(x.valid_from) FROM core.instrument_identifier x

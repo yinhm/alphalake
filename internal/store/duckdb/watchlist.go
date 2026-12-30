@@ -234,6 +234,13 @@ func saveWatchlist(ctx context.Context, db *sql.DB, code, name string, day time.
 	if err = projectWatchlist(ctx, tx, run, code, name, "tdx", day, path, raw, members, false); err != nil {
 		return err
 	}
+	var overlap bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM classification.watchlist WHERE list_code IN ('portfolio_equities','coverage_500') AND provider='tdx' GROUP BY instrument_id HAVING count(*)>1)`).Scan(&overlap); err != nil {
+		return err
+	}
+	if overlap {
+		return errors.New("组合增补股票与研究池重复")
+	}
 	sha := fmt.Sprintf("%x", sha256.Sum256(raw))
 	if err = finishIngestRun(ctx, tx, run, IngestRunCompleted, &sha, nil); err != nil {
 		return err
@@ -260,8 +267,15 @@ func CoverageInstruments(ctx context.Context, db *sql.DB) ([]domain.InstrumentOb
 
 // PortfolioFunds keeps exchange-traded funds separate from the equity research universe.
 func PortfolioFunds(ctx context.Context, db *sql.DB, register bool) ([]domain.InstrumentObservation, error) {
-	const path = "portfolio/funds.json"
-	const code = "portfolio_funds"
+	return portfolioList(ctx, db, register, "funds", "组合场内基金", domain.InstrumentETF)
+}
+
+func PortfolioEquities(ctx context.Context, db *sql.DB, register bool) ([]domain.InstrumentObservation, error) {
+	return portfolioList(ctx, db, register, "equities", "组合沪深股票", domain.InstrumentEquity)
+}
+
+func portfolioList(ctx context.Context, db *sql.DB, register bool, group, name string, kind domain.InstrumentType) ([]domain.InstrumentObservation, error) {
+	path, code := "portfolio/"+group+".json", "portfolio_"+group
 	root, err := FinancialArchiveRoot(ctx, db)
 	if err != nil {
 		return nil, err
@@ -273,7 +287,7 @@ func PortfolioFunds(ctx context.Context, db *sql.DB, register bool) ([]domain.In
 			return nil, err
 		}
 		if registered {
-			return nil, errors.New("portfolio fund list missing")
+			return nil, errors.New("portfolio list missing")
 		}
 		return nil, nil
 	}
@@ -289,28 +303,28 @@ func PortfolioFunds(ctx context.Context, db *sql.DB, register bool) ([]domain.In
 	}
 	day, err := time.Parse(time.DateOnly, list.Date)
 	if err != nil || len(list.Symbols) == 0 || day.After(time.Now()) {
-		return nil, errors.New("invalid portfolio fund list")
+		return nil, errors.New("invalid portfolio list")
 	}
 	rows, err := ListTDXInstruments(ctx, db, list.Symbols...)
 	if err != nil {
 		return nil, err
 	}
 	if len(rows) != len(list.Symbols) {
-		return nil, errors.New("incomplete or duplicate portfolio fund identities")
+		return nil, errors.New("incomplete or duplicate portfolio identities")
 	}
 	var members []watchMember
 	for _, r := range rows {
 		i, s := r.Instrument, r.Identifier.Value
-		if i.Type != domain.InstrumentETF || i.Currency != "CNY" || len(s) != 8 || !sixDigitCode.MatchString(s[2:]) ||
+		if i.Type != kind || i.Currency != "CNY" || len(s) != 8 || !sixDigitCode.MatchString(s[2:]) ||
 			!((s[:2] == "sh" && i.ExchangeMIC == "XSHG") || (s[:2] == "sz" && i.ExchangeMIC == "XSHE")) {
-			return nil, fmt.Errorf("unsupported portfolio fund %s", s)
+			return nil, fmt.Errorf("unsupported portfolio %s member %s", group, s)
 		}
-		members = append(members, watchMember{i.InstrumentID, s, "funds", i.ExchangeMIC, i.Currency})
+		members = append(members, watchMember{i.InstrumentID, s, group, i.ExchangeMIC, i.Currency})
 	}
 	if register {
-		err = saveWatchlist(ctx, db, code, "组合场内基金", day, path, raw, members)
+		err = saveWatchlist(ctx, db, code, name, day, path, raw, members)
 	} else {
-		err = projectWatchlist(ctx, db, 0, code, "组合场内基金", "tdx", day, path, raw, members, true)
+		err = projectWatchlist(ctx, db, 0, code, name, "tdx", day, path, raw, members, true)
 	}
 	return rows, err
 }

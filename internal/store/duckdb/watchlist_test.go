@@ -149,6 +149,22 @@ func TestPortfolioFunds(t *testing.T) {
 			t.Fatal(e, string(raw))
 		}
 	}
+	path = filepath.Join(root, "portfolio/equities.json")
+	write(`{"date":"2025-01-01","symbols":["sz161130"]}`)
+	if _, e := PortfolioEquities(ctx, db, true); e == nil {
+		t.Fatal("accepted ETF as equity")
+	}
+	write(`{"date":"2025-01-01","symbols":["sh600000"]}`)
+	for _, register := range []bool{true, false} {
+		stocks, e := PortfolioEquities(ctx, db, register)
+		if e != nil || len(stocks) != 1 || stocks[0].Identifier.Value != "sh600000" {
+			t.Fatal(stocks, e)
+		}
+	}
+	if err = saveWatchlist(ctx, db, "coverage_500", "沪深研究覆盖", day, "duplicate.json", []byte("{}"), []watchMember{{3, "sh600000", "core", "XSHG", "CNY"}}); err == nil {
+		t.Fatal("accepted duplicate coverage")
+	}
+	path = filepath.Join(root, "portfolio/funds.json")
 	write(`{"date":"2025-01-01","symbols":["sz161130"]}`)
 	if _, e := PortfolioFunds(ctx, db, false); e == nil {
 		t.Fatal("accepted unapproved edit")

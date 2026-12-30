@@ -121,6 +121,11 @@ func (scope MarketScope) instruments(ctx context.Context, db *sql.DB, run int64,
 					return m, e
 				}
 				m.Observations = append(m.Observations, funds...)
+				stocks, e := duckstore.PortfolioEquities(ctx, db, false)
+				if e != nil {
+					return m, e
+				}
+				m.Observations = append(m.Observations, stocks...)
 			}
 		}
 		return m, err
