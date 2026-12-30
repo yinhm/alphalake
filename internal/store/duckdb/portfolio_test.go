@@ -115,10 +115,14 @@ func TestPortfolioMarket(t *testing.T) {
 	var series struct {
 		History []struct {
 			Day    string
-			Prices map[string]struct{ Close *float64 }
+			Prices map[string]struct {
+				Close    *float64
+				Tradeday bool
+			}
 		}
 	}
 	if e != nil || json.Unmarshal(body, &series) != nil || len(series.History) != 3 ||
+		!series.History[0].Prices["sh600600"].Tradeday || series.History[1].Prices["sh600600"].Tradeday ||
 		series.History[1].Day != "2024-02-09" || len(series.History[1].Prices) != 4 ||
 		series.History[1].Prices["sh600600"].Close == nil || *series.History[1].Prices["sh600600"].Close != 10 ||
 		series.History[2].Prices["HK.00168"].Close != nil || series.History[0].Prices["hkHSI"].Close == nil {

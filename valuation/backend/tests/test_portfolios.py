@@ -303,7 +303,7 @@ CREATE TABLE cash_balance (
 
 
 def old_schema():
-    return store.SCHEMA.replace(store.LEDGER_DDL,V6_BALANCES+portfolio_setup.PORTFOLIO_DDL+portfolio_setup.LEDGER_DDL)
+    return store.SCHEMA.replace(store.DECISION_DDL, "").replace(store.LEDGER_DDL,V6_BALANCES+portfolio_setup.PORTFOLIO_DDL+portfolio_setup.LEDGER_DDL)
 
 
 OLD_ACCOUNTS = """
@@ -913,3 +913,30 @@ def test_top_five_includes_standalone_stocks_and_skips_larger_fund(demo, monkeyp
     assert v['top5'] == '15.91'  # (7 + 5 + 4 + 3 + 2) × 10 / 1320
     first = next(g for g in v['issuers'] if not g['fund'])
     assert first['key'] == 'single:SHSE:600006' and first['amount'] == '70.00'
+
+
+def test_decision_targets_and_history(demo):
+    pid,r=demo
+    confirm(pid,r)
+    def record(day=DAY,**kwargs):
+        return p.view(OWNER,pid,day,p.Decision(day=day,digest=value(pid,day)['digest'],
+            subject='company:13',reason='两地合并',**kwargs))
+    record(action='设置目标',target_bp=2500)
+    assert value(pid)['targets']=={'company:13':2500} and not value(pid)['limits']
+    with pytest.raises(HTTPException,match='成交'):
+        record(action='持有',entries=[123])
+    record(NEXT,action='撤销目标')
+    assert not value(pid,NEXT)['targets']
+    assert value(pid)['decisions'][0]['weight']=='47.34'
+    assert len(value(pid)['decisions'])==1
+
+
+def test_v8_upgrade(local,demo):
+    pid,r=demo
+    confirm(pid,r)
+    before=value(pid)
+    with store.connect(write=True) as db:
+        db.executescript('DROP TABLE decision_entry; DROP TABLE portfolio_decision; PRAGMA user_version=8;')
+    portfolio_setup.setup()
+    portfolio_setup.setup()
+    assert value(pid)==before

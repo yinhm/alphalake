@@ -659,6 +659,65 @@ def previous_view(day, accounts, body):
     return dict(pricing_date=day, accounts=sources, lines=lines, total=money(totals(lines)))
 
 
+class Decision(ViewAction):
+    subject: str = Field(min_length=1, max_length=60)
+    action: Literal['建仓','增持','减持','清仓','持有','复盘','设置目标','撤销目标']
+    target_bp: int | None = Field(default=None, ge=0, le=10000)
+    reason: str = Field(min_length=1, max_length=1000)
+    invalidation: str = Field(default='', max_length=500)
+    report_id: str | None = None
+    entries: list[int] = Field(default_factory=list, max_length=100)
+
+
+def decisions(db, owner, pid, day):
+    records = [dict(r, entries=[]) for r in db.execute("""
+        SELECT id,day,subject,name,action,weight,target_bp,reason,invalidation,report_id,recorded_at
+        FROM portfolio_decision WHERE owner_id=? AND portfolio_id=? AND day<=?
+        ORDER BY day DESC,id DESC""", (owner,pid,day))]
+    targets = {}
+    index = {r['id']:r for r in records}
+    for r in records:
+        if r['target_bp'] is not None or r['action']=='撤销目标':
+            targets.setdefault(r['subject'], r['target_bp'])
+    if records:
+        for r in db.execute("""SELECT d.id AS decision,e.id,e.kind,e.day,e.symbol,e.shares,e.price,e.voided_at,a.alias
+            FROM portfolio_decision d JOIN decision_entry j ON d.id=j.decision_id
+            JOIN account_entry e ON j.entry_id=e.id JOIN account a ON a.id=e.account_id AND a.owner_id=e.owner_id
+            WHERE d.owner_id=? AND d.portfolio_id=? AND d.day<=? AND a.owner_id=d.owner_id AND a.portfolio_id=d.portfolio_id
+            ORDER BY e.day,e.id""",(owner,pid,day)):
+            index[r['decision']]['entries'].append(dict(r))
+    return records, {k:v for k,v in targets.items() if v is not None}
+
+
+def record_decision(db, owner, pid, req, v):
+    subjects = {r['key']:r for r in v['issuers']+v['securities']+v['cash']}
+    item = subjects.get(req.subject)
+    if not item:
+        prior = next((r for r in v['decisions'] if r['subject']==req.subject), None)
+        if not prior or req.action not in ('撤销目标','复盘','清仓'):
+            fail('请选择已有持仓或历史决策对象')
+        item = dict(name=prior['name'],weight=None if v['total'] is None else '0.00', codes=[req.subject])
+    if not req.reason.strip() or (req.action=='设置目标' and req.target_bp is None):
+        fail('请填写决策依据和目标比例')
+    if req.action=='撤销目标' and (req.target_bp is not None or req.subject not in v['targets']):
+        fail('只能撤销当前目标，撤销时不填目标比例')
+    if req.report_id and not any(v['research'].get(c,{}).get('report_id')==req.report_id for c in item['codes']):
+        fail('报告与决策对象不符')
+    if req.entries:
+        ids = {r['id'] for r in db.execute("""SELECT e.id,e.symbol FROM account_entry e
+            JOIN account a ON a.id=e.account_id AND a.owner_id=e.owner_id
+            WHERE e.owner_id=? AND a.portfolio_id=? AND e.day<=? AND e.voided_at IS NULL
+            AND e.kind IN ('buy','sell')""",(owner,pid,req.day)) if ticker(r['symbol']) in item['codes']}
+        if not set(req.entries)<=ids or len(set(req.entries))!=len(req.entries):
+            fail('成交记录重复或不属于此持仓与日期')
+    cursor = db.execute("""INSERT INTO portfolio_decision
+        (owner_id,portfolio_id,day,subject,name,action,weight,target_bp,reason,invalidation,report_id,recorded_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",(owner,pid,req.day,req.subject,item['name'],req.action,
+        item['weight'],req.target_bp,req.reason.strip(),req.invalidation,req.report_id or None,now()))
+    db.executemany('INSERT INTO decision_entry VALUES(?,?)',[(cursor.lastrowid,i) for i in req.entries])
+    return dict(id=cursor.lastrowid)
+
+
 def view(owner, pid, day, action=None):
     from application.ledger import rolled
     Day(day=day).validate_day()
@@ -681,17 +740,20 @@ def view(owner, pid, day, action=None):
             prior = []  # 前日对比不能挤占当日持仓的取价额度。
     since = min([day, *[s.get('opening', s['as_of']) for s in snaps]])
     body = market(day, symbols, since, prior_day) if prior else market(day, symbols, since)
-    with connect(write=isinstance(action, Limit)) as db, localcontext() as ctx:
+    with connect(write=isinstance(action, (Limit,Decision))) as db, localcontext() as ctx:
         ctx.prec = 60
         if rolled(db, owner, pid, day) != accounts or (prior and rolled(db, owner, pid, prior_day) != prior):
             fail('计价期间持仓发生变化，请刷新', 409)
         v = calculate(db, day, accounts, body, active_limits(db, owner, pid, day))
         before = previous_view(prior_day, prior, body) if prior and v['total'] is not None else None
         v['difference'] = difference(before, v)
+        v['decisions'], v['targets'] = decisions(db,owner,pid,day)
         v['digest'] = digest([owner, pid, v])
         if action:
             if action.day != day or v['digest'] != action.digest:
                 fail('持仓、行情或观察依据已变化，请刷新后重试', 409)
+            if isinstance(action, Decision):
+                return record_decision(db,owner,pid,action,v)
             if isinstance(action, Limit):
                 return set_limit(db, owner, pid, action, v)
             return stress(v, action)

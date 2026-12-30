@@ -203,3 +203,8 @@ def limit(request: Request, pid: str, data: p.Limit):
 @router.post('/{pid}/stress')
 def stress(request: Request, pid: str, data: p.Shock):
     return p.view(request.scope['portfolio_owner'], pid, data.day, data)
+
+
+@router.post('/{pid}/decisions')
+def decision(request: Request, pid: str, data: p.Decision):
+    return p.view(request.scope['portfolio_owner'], pid, data.day, data)

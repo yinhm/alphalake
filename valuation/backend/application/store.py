@@ -8,7 +8,7 @@ from data_sources.paths import workspace_path
 from knowledge.schema import DDL as KB_DDL
 
 APP_ID = 0x414C414B
-VERSION = 8
+VERSION = 9
 ACCOUNT_DDL = """
 CREATE TABLE account (
     owner_id TEXT NOT NULL, id TEXT NOT NULL, portfolio_id TEXT NOT NULL, alias TEXT NOT NULL,
@@ -86,6 +86,20 @@ CREATE TABLE portfolio_daily (
     FOREIGN KEY(owner_id,portfolio_id) REFERENCES portfolio
 );
 """
+DECISION_DDL = """
+CREATE TABLE portfolio_decision (
+    id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, portfolio_id TEXT NOT NULL, day TEXT NOT NULL,
+    subject TEXT NOT NULL, name TEXT NOT NULL, action TEXT NOT NULL, weight TEXT,
+    target_bp INTEGER CHECK(target_bp BETWEEN 0 AND 10000),
+    reason TEXT NOT NULL, invalidation TEXT NOT NULL, report_id TEXT REFERENCES research_report,
+    recorded_at TEXT NOT NULL, FOREIGN KEY(owner_id,portfolio_id) REFERENCES portfolio
+);
+CREATE INDEX decision_order ON portfolio_decision(owner_id,portfolio_id,day,id);
+CREATE TABLE decision_entry (
+    decision_id INTEGER REFERENCES portfolio_decision, entry_id INTEGER REFERENCES account_entry,
+    PRIMARY KEY(decision_id, entry_id)
+);
+"""
 PORTFOLIO_DDL = """
 CREATE UNIQUE INDEX portfolio_name ON portfolio(owner_id,name);
 CREATE TABLE portfolio_limit (
@@ -148,6 +162,7 @@ CREATE TABLE portfolio (
 {PORTFOLIO_DDL}
 {SESSION_DDL}
 {LEDGER_DDL}
+{DECISION_DDL}
 """
 
 

@@ -92,7 +92,7 @@ def setup():
             db.row_factory = sqlite3.Row
             db.execute('PRAGMA foreign_keys=ON')
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2, 3, 4, 5, 6, 7):
+            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2, 3, 4, 5, 6, 7, 8):
                 # Rebuild the parent in a single transaction. Validate all child keys before commit.
                 db.execute('PRAGMA foreign_keys=OFF')
                 ddl = ((PORTFOLIO_DDL if version == 1 else '') +
@@ -124,8 +124,11 @@ def setup():
                         db.execute('ALTER TABLE reconciliation DROP COLUMN positions_complete')
                         db.execute('ALTER TABLE reconciliation DROP COLUMN cash_complete')
                         db.execute('DELETE FROM portfolio_daily')
-                    else:
+                    elif version < 7:
                         upgrade_ledger(db)
+                    for sql in store.DECISION_DDL.split(';'):
+                        if sql.strip():
+                            db.execute(sql)
                     db.execute(f'PRAGMA user_version={store.VERSION}')
                     store.check(db)
                     if db.execute('PRAGMA foreign_key_check').fetchone():
