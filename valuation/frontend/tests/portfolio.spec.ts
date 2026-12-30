@@ -96,3 +96,55 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，缺价版本不�
   await expect(page.locator('.pf')).not.toContainText('私有样本');
   expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]))).not.toContain(secret);
 });
+
+test('无计价版本也能预览和确认流水，收益按指定日期单独请求', async ({page})=>{
+  const account={id:'a',alias:'现金账',start_date:'2026-12-01',snapshot:null}
+  const balances={a:{opening:account.start_date,cash:{CNY:'100.00'},positions:[],results:{}}}
+  const entries:Record<string,unknown>[]=[]
+  const day='2026-12-28'
+  let body:Record<string,unknown>={}
+  await page.route('**/api/admin/whoami',route=>route.fulfill({json:{admin:false}}))
+  await page.route('**/api/knowledge/index',route=>route.fulfill({json:{status:'ready',release_id:'test',schema_version:1,terms:[]}}))
+  await page.route('**/api/portfolios**',async route=>{
+    const req=route.request()
+    const path=new URL(req.url()).pathname.slice('/api/portfolios'.length)
+    if(!path) return route.fulfill({json:{accounts:[account],portfolios:[{id:'main',name:'组合'}],today:day}})
+    if(path==='/main')return route.fulfill({json:{accounts:[account],history:[],ledger:{balances,entries}}})
+    if(path==='/main/entries'){
+      const data=req.postDataJSON()
+      expect(data.entries[0]).toMatchObject({kind:'deposit',day,account_id:'a',currency:'CNY',amount:'500'})
+      expect(data.entries[0].external_id).toBeTruthy()
+      if(!data.digest){
+        body=data
+        return route.fulfill({json:{digest:'verified',entries:[],changes:[]}})
+      }
+      expect(data).toEqual({...body,digest:'verified'})
+      balances.a.cash.CNY='600.00'
+      entries.push({...data.entries[0],id:1,cash_delta:'500',source:'manual'})
+      return route.fulfill({json:{saved:1}})
+    }
+    if(path==='/main/performance'){
+      expect(req.postDataJSON()).toEqual({start:account.start_date,day})
+      return route.fulfill({json:{points:[account.start_date,day].map(d=>({day:d,issues:[],total:'600',twr:'0',sh000300:null,hkHSI:null,nav:'1'})),
+        net:'500',profit:'0',xirr:'0',twr:'0'}})
+    }
+    throw Error('unexpected private path '+path)
+  })
+  await page.goto('/portfolio')
+  const click=async (name:string)=>page.getByRole('button',{name,exact:true}).click()
+  await click('交易流水')
+  await page.getByRole('combobox',{name:'业务类型'}).selectOption('deposit')
+  await page.getByLabel('金额',{exact:true}).fill('500')
+  await click('预览入账')
+  await expect(page.getByRole('button',{name:'确认入账'})).toBeVisible()
+  expect(entries).toHaveLength(0)
+  await click('确认入账')
+  await expect(page.locator('.pf-book')).toContainText('600.00')
+  await click('收益分析')
+  await click('计算至 '+day)
+  await expect(page.locator('.pf-metrics')).toContainText('0.00%')
+  await click('单位净值')
+  await expect(page.getByText('净值 1.0000')).toBeVisible()
+  await page.setViewportSize({width:320,height:750})
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})

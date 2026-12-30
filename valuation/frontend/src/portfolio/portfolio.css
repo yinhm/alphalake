@@ -276,3 +276,47 @@
   .pf-tabs button {padding-inline:5px;font-size:12px}
   .pf-legend {gap:8px}
 }
+
+.pf-business {margin:0;border-bottom:none;gap:22px}
+.pf-business button {padding-top:4px}
+.pf-toolbar:has(+.pf-journal),.pf-toolbar:has(+.pf-returns) {margin-bottom:12px;border-radius:7px}
+.pf-book {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:12px}
+.pf-book .pf-note,.pf-book .pf-alert,.pf-returns details {margin:12px 0}
+.pf-book form>.pf-inline {gap:8px;align-items:end}
+.pf-book form>.pf-inline label {flex:1 1 145px}
+.pf-book h2 svg {color:var(--teal);margin-right:4px}
+.pf-book h3 {font-size:13px;margin:8px 0 3px}
+.pf-book p,.pf-results,.pf-scroll,.pf-returns .pf-inline {font-size:13px}
+.pf-projection,.pf-results {background:#f2f7fa;margin-top:14px;padding:10px 14px;border-left:3px solid var(--teal)}
+.pf-projection p {margin:0 0 4px}
+.pf-results {display:flex;gap:8px 20px;flex-wrap:wrap;margin-bottom:12px}
+.pf-scroll {overflow-x:auto;margin-top:12px}
+.pf-scroll table {width:100%;white-space:nowrap;text-align:right;border-collapse:collapse}
+.pf-scroll :is(th,td) {padding:8px 10px;border-bottom:1px solid var(--line);text-align:right}
+.pf-scroll th {background:#f1f5f9;color:var(--muted);font-size:12px;font-weight:500}
+.pf-scroll :is(td,th):first-child,.pf-journal .pf-scroll :is(td,th):nth-child(-n+4) {text-align:left}
+.pf-scroll tbody tr:hover {background:#f5fafb}
+.pf-scroll td small {max-width:170px;white-space:normal}
+.pf-scroll button {min-height:26px;padding:2px 7px}
+.pf-void {color:var(--muted);background:#f3f5f7}
+.pf-metrics {display:grid;grid-template-columns:repeat(5,1fr);margin:16px 0 20px;padding:15px 0;gap:12px;border-block:1px solid var(--line)}
+.pf-metrics strong {font-size:clamp(17px,1.6vw,24px);color:var(--navy);font-weight:600}
+.pf-returns summary {color:var(--teal);font-size:13px;font-weight:600}
+@media(max-width:900px){
+  .pf-book {display:block}
+  .pf-metrics {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:600px){
+  .pf-business {gap:6px}
+  .pf-book form>.pf-inline label {flex-basis:110px}
+  .pf-returns .pf-inline {width:100%;margin-top:4px}
+  .pf-returns .pf-inline button {flex:auto}
+  .pf-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pf-metrics div:last-child {grid-column:span 2}
+}
+.pf-returns .pf-row>form.pf-inline {margin:0;align-items:end}
+@media(min-width:601px) {
+  .pf-returns .pf-row>form.pf-inline {flex-wrap:nowrap}
+  .pf-returns .pf-row>form.pf-inline label {display:flex;align-items:center;white-space:nowrap}
+  .pf-returns .pf-row>form.pf-inline button {white-space:nowrap}
+}

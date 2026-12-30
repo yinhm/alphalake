@@ -86,8 +86,8 @@ function Holdings({v}:{v:View}){
       <div className="pf-line pf-caption">
         <span>{modeNames[mode]}{query?'（'+matches.length+'）':''}</span>
         <span className="pf-extra">{mode===2?'证券数':'股数 / 余额'}</span>
-        <span className="pf-extra">{mode===2?'确认日':'收盘价（原币）'}</span>
-        <span>金额（元）</span><span>{mode===2?'确认版本':'占总资产'}</span>
+        <span className="pf-extra">{mode===2?(v.mode==='ledger'?'计价日':'确认日'):'收盘价（原币）'}</span>
+        <span>金额（元）</span><span>{mode===2?(v.mode==='ledger'?'入账笔数':'确认版本'):'占总资产'}</span>
       </div>
       {matches.map(g=>{
         const lines=rows.get(g.key)??[]
@@ -114,7 +114,7 @@ function Holdings({v}:{v:View}){
             <span className="pf-extra">{account?g.codes[0]:merged?'分股类计价':cash?'—':price?<>{Number(price.close)} {price.currency}
               {price.price_status==='closed_carried'&&<small>沿用 {price.price_date}</small>}</>:'—'}</span>
             <b>{g.issue&&g.amount!==null&&<small>已知</small>}{fmt(g.amount)}</b>
-            {account?<span>{account.revision?'v'+account.revision:'—'}</span>:<span className="pf-weight">
+            {account?<span>{account.revision?(v.mode==='ledger'?account.revision+' 笔':'v'+account.revision):'—'}</span>:<span className="pf-weight">
               {g.weight!=null&&<span className="pf-track" aria-hidden="true">
                 {parts.map(({code,value},i)=><i key={i} className={venue(code)} style={{width:value+'%'}}/>)}
                 {limit&&<span style={{left:limit.max_bp/100+'%'}}/>}
@@ -228,10 +228,10 @@ function Changes({v}:{v:View}){
   const d=v.difference
   return <section className="pf-panel">
     <h2>金额变化与公司行动</h2>
-    {d?<><p>与 {d.day} 同账户范围的确认版本 v{d.version} 相比，资产变化 ¥{fmt(d.net)}。</p>
+    {d?<><p>与 {d.day} 同账户范围的计价版本 v{d.version} 相比，资产变化 ¥{fmt(d.net)}。</p>
       {d.price!=null?<div className="pf-inline"><b>价格 ¥{fmt(d.price)}</b><b>汇率 ¥{fmt(d.fx)}</b><b>数量与现金 ¥{fmt(d.balance)}</b></div>:
-        <p>证券范围、身份或期间行动影响可比性，仅列净变化。</p>}</>:<p>需要两个同范围且完整的确认点才能解释金额变化。试算不参与比较。</p>}
-    <small>未接入外部现金流，金额变化不能作为投资收益。分项分别取整，尾差以合计为准。</small>
+        <p>证券范围、身份或期间行动影响可比性，仅列净变化。</p>}</>:<p>需要两个同范围且完整的同类计价点才能解释金额变化。试算不参与比较。</p>}
+    <small>金额变化包含资金进出。请到“收益分析”查看扣除外部资金后的收益。分项分别取整，尾差以合计为准。</small>
     {v.events.map((e,i)=><p className="pf-note" key={i}>{e.action_date} · {e.symbol} · {e.source} {e.description||e.action_type}
       {Number(e.cash_dividend_per_10)>0&&' · 每股现金 '+Number(e.cash_dividend_per_10)/10+' '+(e.distribution_currency??'')}
       {Number(e.special_dividend_per_10)>0&&' · 每股特别股息 '+Number(e.special_dividend_per_10)/10}
@@ -239,7 +239,7 @@ function Changes({v}:{v:View}){
     <h3>市场背景 · 价格指数</h3>
     <div className="pf-inline">{v.benchmarks.map(q=><span key={q.symbol}>{q.name||q.symbol} <b>{fmt(q.close)}</b> · {q.price_date??'缺价'}</span>)}</div>
     <h3>账户证据</h3>
-    {v.accounts.map(a=><p key={a.id}>{a.alias} · {a.date?'最近确认 '+a.date+' v'+a.revision+' · '+a.confirmed_at:'未确认'} {a.reason}</p>)}
+    {v.accounts.map(a=><p key={a.id}>{a.alias} · {v.mode==='ledger'?'截至 '+a.date+' · 最近入账 '+a.confirmed_at:a.date?'最近确认 '+a.date+' v'+a.revision+' · '+a.confirmed_at:'未确认'} {a.reason}</p>)}
     <small>保存时间 {v.created_at} · {v.policy} · 港元汇率发布号 {v.fx.release_id??'缺失'}</small>
   </section>
 }
@@ -252,9 +252,9 @@ export default function Dashboard(props:Props){
   const review=v.securities.find(g=>['C','D'].includes(v.research[g.key]?.grade))
   return <>
     <section className="pf-summary">
-      <div><span>{v.total===null?'已定价部分':v.mode==='estimate'?'试算总额':'确认资产'} · CNY</span>
+      <div><span>{v.total===null?'已定价部分':v.mode==='ledger'?'账面资产':v.mode==='estimate'?'试算总额':'确认资产'} · CNY</span>
         <strong>¥{fmt(v.total??v.known)}</strong>
-        <small>{v.pricing_date} {v.mode==='estimate'?'余额试算':'同日确认'} v{v.version}</small></div>
+        <small>{v.pricing_date} {v.mode==='ledger'?'流水计价':v.mode==='estimate'?'余额试算':'同日确认'} v{v.version}</small></div>
       <div><span>证券市值（元）</span><b>{fmt(v.stock_total)}</b><small>{v.securities.length} 只证券</small></div>
       <div><span>最大已识别发行人</span><b>{pct(main?.weight)}</b><small>{main?.name??'暂无可核对项'}</small></div>
       <div><span>港元计价占比</span><b>{pct(v.hkd)}</b><small>含港元现金</small></div>

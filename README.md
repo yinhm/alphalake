@@ -15,7 +15,7 @@
 | 查询、刷新及研究宏观统计 | [来源与口径](docs/guides/macro-data.md)、[阅读与历史](docs/guides/macro-pages.md)、[宏观到投资](docs/guides/macro-investment.md)（网页`/macro`） |
 | 阅读研究报告、登记新的交付 | [研究平台与交付契约](docs/guides/research-delivery.md)（网页`/research`） |
 | 搜索、筛选与比较已发布估值 | [选股页面与结果契约](docs/valuation/valuation-results-page-spec.md)（网页`/screen`） |
-| 核对账户、跨市场持仓和风险 | [投资组合使用说明](docs/portfolio-design.md)（网页 `/portfolio`） |
+| 记录交易、核对账户、跨市场持仓及收益 | [投资组合使用说明](docs/portfolio-design.md)（网页 `/portfolio`） |
 | 阅读个股最新财务、季度图表与三表 | [个股财务栏目与只读发布](docs/stock-page-spec.md)（网页`/stock`） |
 | 用Agent完成公司研究、条件估值、解释与更新 | [估值Skill](skills/alphalake-valuation/SKILL.md) |
 | 并行研究一组公司、续作并交付批次综述与结果表 | [批次研究Skill](skills/alphalake-coverage/SKILL.md)，委派单公司估值Skill |

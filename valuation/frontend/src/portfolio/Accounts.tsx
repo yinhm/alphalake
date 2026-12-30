@@ -1,17 +1,11 @@
 import { useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { channels, type Api, type Balance, type Catalog, type Detail, type Member, type Position, type Preview, type Run } from './types'
+import { channels, symbol, type Api, type Balance, type Catalog, type Detail, type Member, type Position, type Preview, type Run } from './types'
 
 function blank(a:Member):Balance{
   const s=a.snapshot
   return {id:a.id,positions:s?.positions.map(({symbol,shares,channel,cost})=>({symbol,shares,channel,cost}))??[],
     cash:s?.cash??{},positions_complete:!!s?.positions_complete,cash_complete:!!s?.cash_complete}
-}
-function symbol(text:string) {
-  const s=text.trim().toUpperCase().replace(/^SHSE:/,'SH').replace(/^SZSE:/,'SZ').replace(/^HKEX:/,'HK.')
-  if(/^\d{5}$/.test(s)) return 'HK.'+s
-  if(/^[603]\d{5}$/.test(s)) return (s[0]==='6'?'sh':'sz')+s
-  return s.replace(/^(SH|SZ)/,m=>m.toLowerCase())
 }
 function change(value:unknown){
   return Array.isArray(value)?value[0]+' 股'+(value[2]?' · '+channels[value[2]]:'')+(value[1]?' · 成本 '+value[1].amount+' '+value[1].currency:''): String(value??'无')
@@ -82,7 +76,7 @@ export default function Accounts({pid,day,detail,catalog,api,run,discard,changed
       </form>
     </section>
     {!!detail.accounts.length&&<form onSubmit={e=>{e.preventDefault();run(async()=>{setRemove(false);setPreview(await api<Preview>('/'+pid+'/snapshots',request))})}}>
-      <p>只勾选本次提交的账户。持仓沿用上次确认值，请核对股数和已结算现金。零余额填 0，未知留空。</p>
+      <p>只勾选本次提交的账户。对账采用独立余额，持仓沿用上次确认值，请核对股数和已结算现金。零余额填 0，未知留空。</p>
       <fieldset disabled={!!preview} onChange={changed}>
       <div className="pf-accounts">
       {detail.accounts.map((a,i)=><section className="pf-panel" key={a.id}>
