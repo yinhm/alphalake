@@ -133,7 +133,16 @@ export default function PortfolioPage() {
         if(r.status===403 && checking) setError(value?.detail??'访问被拒绝')
       }
       if(r.status>=500&&!value?.detail) throw Error('组合服务暂不可用，请稍后刷新')
-      throw Error(typeof value?.detail==='string'?value.detail:'请核对代码、股数、金额及所有必填项')
+      if(Array.isArray(value?.detail)){
+        const loc=value.detail[0]?.loc??[]
+        const parts=loc.map((k:string|number,i:number)=>{
+          if(typeof k==='number')return loc[i-1]==='accounts'?'第 '+(k+1)+' 个提交账户':'第 '+(k+1)+' 行'
+          return ({symbol:'证券代码（沪深 6 位或港股 5 位）',shares:'数量（正整数）',price:'成交单价',unit_amount:'单位成本',
+            amount:'金额',tax:'税额',fee:'费用',cash:'现金',alias:'账户名称',source:'来源',day:'业务日期',positions:'持仓（最多 600 行）'} as Record<string,string>)[k]
+        }).filter(Boolean)
+        throw Error((parts.join(' · ')||'输入内容')+'有误，请修正后重试')
+      }
+      throw Error(typeof value?.detail==='string'?value.detail:'请求未完成，请检查输入后重试')
     }
     if(!value) throw Error('未收到有效数据，请刷新')
     return value
@@ -190,7 +199,7 @@ export default function PortfolioPage() {
         <button className="pf-quiet" disabled={busy} onClick={()=>{if(discard())run(logout)}}><Lock size={14}/>锁定</button>
       </div>
     </header>}
-    {catalog&&error&&<div role="alert" className="pf-alert">{error}</div>}
+    {catalog&&error&&<div role="alert" className="pf-alert" ref={el=>{el?.scrollIntoView({block:"nearest"})}}>{error}</div>}
     {(checking||busy||message)&&<p role="status" className={busy||checking?'pf-progress':'pf-note'}>{checking||busy?'正在核对，请稍候…':message}</p>}
     <fieldset disabled={busy}>
     {checking?null:!catalog?<Welcome error={error} unlock={secret=>run(async()=>{await api('/session',{},secret);await open()})}/>:<>

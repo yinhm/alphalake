@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, BookOpen, Undo2 } from 'lucide-react'
-import { channels, regions, route, fmt, symbol, type Activity, type Api, type Detail, type LedgerBalance, type Projection, type Run } from './types'
+import { unit, channels, regions, route, fmt, symbol, type Activity, type Api, type Detail, type LedgerBalance, type Projection, type Run } from './types'
 
 const actions:Record<string,string> = {buy:'买入',sell:'卖出',dividend:'现金分红',deposit:'入金',withdraw:'出金',
   transfer:'证券转仓',cash_transfer:'现金划转',fx:'换汇',adjust:'核定股数',opening:'期初'}
@@ -13,8 +13,8 @@ function Balances({data}:{data:LedgerBalance|null}){
   if (!data) return <span>未启用</span>
   return <div>
     <b>{Object.entries(data.cash).map(([k,v])=>k+' '+fmt(v)).join(' · ')}</b>
-    {data.positions.map(x=><small key={x.symbol}>{x.symbol} · {x.channel?(channels[x.channel]??x.channel):'渠道待核'} · {fmt(x.shares,0)} 股 · {!x.cost?'成本待核':
-      (x.cost.basis==='remaining'?'每股 ':'摊薄每股 ')+x.cost.unit_amount+' '+x.cost.currency+' · 合计 '+fmt(x.cost.amount)}</small>)}
+    {data.positions.map(x=><small key={x.symbol}>{x.symbol} · {x.channel?(channels[x.channel]??x.channel):'渠道待核'} · {fmt(x.shares,0)} {unit(x.symbol)} · {!x.cost?'成本待核':
+      (x.cost.basis==='remaining'?'每':'摊薄每')+unit(x.symbol)+' '+x.cost.unit_amount+' '+x.cost.currency+' · 合计 '+fmt(x.cost.amount)}</small>)}
   </div>
 }
 
@@ -22,7 +22,7 @@ function Reconcile({book}:{book:LedgerBalance}){
   const rec=book.reconciliation
   if (!rec) return <small>尚无独立对账快照</small>
   return <div className={rec.differences.length?'pf-alert':'pf-note'}>
-    对账日 {rec.day} · {!rec.complete?'范围未核全':rec.differences.length?'股数或现金存在差异':'股数与现金一致'}
+    对账日 {rec.day} · {!rec.complete?'范围未核全':rec.differences.length?'数量或现金存在差异':'数量与现金一致'}
     {rec.differences.map(x=><div key={x.key}>{x.key} · 账面 {x.expected} / 实际 {x.actual}</div>)}
   </div>
 }
@@ -87,8 +87,8 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
         <div className="pf-inline" key={kind}>
           <label>发生日期<input type="date" name="day" defaultValue={day} min={book.opening} max={day} required/></label>
           {stock&&<label>证券代码<input name="symbol" required value={code} onChange={e=>setCode(e.target.value)} autoComplete="off" placeholder="600941 / 00700" list="pf-symbols"/></label>}
-          {stock&&kind!=='dividend'&&<label>{kind==='adjust'?'核定后总股数':'股数'}<input inputMode="numeric" name="shares" required pattern="[1-9][0-9]{0,11}"/></label>}
-          {trade&&<label>成交单价（原币）<input name="price" required inputMode="decimal" placeholder="每股" /></label>}
+          {stock&&kind!=='dividend'&&<label>{(kind==='adjust'?'核定后总':'')+unit(code)+'数'}<input inputMode="numeric" name="shares" required pattern="[1-9][0-9]{0,11}"/></label>}
+          {trade&&<label>成交单价（原币）<input name="price" required inputMode="decimal" placeholder={'每'+unit(code)} /></label>}
           {cash&&<label>{kind==='fx'?'付出币种':'币种'}<select name="currency" value={ccy} onChange={e=>setCcy(e.target.value)}><option>CNY</option><option>HKD</option></select></label>}
           {cash&&<label>{kind==='fx'?'付出本金':kind==='dividend'?'税前总金额':'金额'}<input name="amount" required inputMode="decimal"/></label>}
           {kind==='fx'&&<label>实际收到 {opposite(ccy)}<input name="received" required inputMode="decimal"/></label>}
@@ -102,7 +102,7 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
         {transfer&&!targets.length&&<p className="pf-alert">请先在本组合启用另一个账户。</p>}
         {stock&&<div className="pf-note">持有渠道 · <b>{route(member.region,code)}</b>
           {dividend&&' · 请按该渠道的实收记录填写税费，开户地区不能单独确定税率。'}</div>}
-        <p>{kind==='adjust'?'仅用于拆并股、送转或核实股数，保持总成本不变。':trade?'沪深以人民币、港股以港元记账。按实际成交股数填写。':kind==='dividend'?'按实收日登记，公告分派不会自动入账。':'同日按录入顺序记账。'}</p>
+        <p>{kind==='adjust'?'仅用于拆并股、送转或核实股数，保持总成本不变。':trade?'沪深以人民币、港股以港元记账。按实际成交数量填写，基金用份。':kind==='dividend'?'按实收日登记，公告分派不会自动入账。':'同日按录入顺序记账。'}</p>
         </>}
         </>}
         <div className="pf-inline">
@@ -138,7 +138,7 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
     <section className="pf-panel">
       <div className="pf-row"><h2>全部流水 · {filtered.length}</h2><input aria-label="筛选流水" value={query} onChange={e=>setQuery(e.target.value)} placeholder="账户、代码、日期或备注"/></div>
       <div className="pf-scroll"><table>
-        <thead><tr>{['日期','账户','类别','证券 / 对方','股数','单价','税费','现金变动','已实现盈亏','来源 / 备注','操作'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+        <thead><tr>{['日期','账户','类别','证券 / 对方','数量','单价','税费','现金变动','已实现盈亏','来源 / 备注','操作'].map(x=><th key={x}>{x}</th>)}</tr></thead>
         <tbody>{filtered.map(e=><tr key={e.id} className={e.voided_at?'pf-void':''}>
           <td>{e.day}</td><td>{name(e.account_id)}</td><td>{actions[e.kind]}</td>
           <td>{e.name||e.symbol}{e.target_id&&' → '+name(e.target_id)}{e.snapshot_id&&'确认余额'}<small>{e.name&&e.symbol} {e.channel&&channels[e.channel]}{e.target_channel&&' → '+channels[e.target_channel]}</small></td>

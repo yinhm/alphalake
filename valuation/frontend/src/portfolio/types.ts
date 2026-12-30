@@ -38,15 +38,24 @@ export function route(region:Region|null,code:string){
   const s=symbol(code)
   if(!region) return '待确认开户地区'
   if(/^HK\.0\d{4}$/.test(s)) return region==='mainland'?'港股通':'香港本地'
-  if(/^(sh6|sz[03])\d{5}$/.test(s)) return region==='mainland'?'境内':s.startsWith('sh')?'沪股通':'深股通'
+  if(validSymbol(s)) return region==='mainland'?'境内':s.startsWith('sh')?'沪股通':'深股通'
   return '随代码匹配'
 }
 export function symbol(text:string) {
-  const s=text.trim().toUpperCase().replace(/^SHSE:/,'SH').replace(/^SZSE:/,'SZ').replace(/^HKEX:/,'HK.')
+  const s=text.normalize('NFKC').trim().toUpperCase().replace(/^SHSE:/,'SH').replace(/^SZSE:/,'SZ').replace(/^HKEX:/,'HK.')
+    .replace(/^(\d{6})\.(SH|SZ)$/,'$2$1').replace(/^(\d{5})\.HK$/,'HK.$1')
   if(/^\d{5}$/.test(s)) return 'HK.'+s
-  if(/^[603]\d{5}$/.test(s)) return (s[0]==='6'?'sh':'sz')+s
+  if(/^[01536]\d{5}$/.test(s)) return ('56'.includes(s[0])?'sh':'sz')+s
   return s.replace(/^(SH|SZ)/,m=>m.toLowerCase())
 }
+
+export function isFund(code:string) {
+  return /^(?:sh(?:5[012368]\d{4}|551\d{3})|sz1[56]\d{4})$/.test(symbol(code))
+}
+export function validSymbol(code:string) {
+  return /^(?:(?:sh6|sz[03])\d{5}|HK\.0\d{4})$/.test(symbol(code))||isFund(code)
+}
+export const unit=(code:string)=>isFund(code)?'份':'股'
 
 export type LedgerBalance = {opening:string; cash:Record<string,string>; positions:Position[]; sha256:string;
   reconciliation?:{day:string;revision:number;complete:boolean;differences:{key:string;actual:string;expected:string}[]}}

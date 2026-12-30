@@ -26,7 +26,7 @@ QUOTE_SLOT = BoundedSemaphore(1)
 MAX_SYMBOLS = 2000
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 Money = Annotated[str, Field(pattern=r'^(0|[1-9][0-9]{0,13})(\.[0-9]{1,2})?$')]
-Symbol = Annotated[str, Field(pattern=r'^(sh6[0-9]{5}|sz[03][0-9]{5}|HK\.0[0-9]{4})$')]
+Symbol = Annotated[str, Field(pattern=r'^(sh(?:6[0-9]{5}|5[012368][0-9]{4}|551[0-9]{3})|sz(?:[03][0-9]{5}|1[56][0-9]{4})|HK\.0[0-9]{4})$')]
 Currency = Literal['CNY', 'HKD']
 Region = Literal['mainland', 'hongkong']
 
@@ -275,12 +275,13 @@ def normalize(req, prices, current):
     for account in req.accounts:
         if account.id in values:
             fail('重复账户')
+        alias = current[account.id]['alias']
         if account.cash_complete and not account.cash:
-            fail('已核对的现金至少填写一个币种，零现金请填 0')
+            fail(f'{alias} · 已核对的现金至少填写一个币种，零现金请填 0')
         positions = {}
         for p in account.positions:
             if p.symbol in positions:
-                fail('同账户重复证券，请核对总持有股数')
+                fail(f'{alias} · {p.symbol} 重复证券，请合并为一行并填写总数量')
             quote = prices.get(p.symbol)
             item = p.model_dump()
             item['channel'] = channel(current[account.id]['region'], p.symbol)
@@ -291,7 +292,7 @@ def normalize(req, prices, current):
                     ctx.prec = 48
                     total = money(D(p.cost.unit_amount) * D(p.shares))
                 if D(total) >= 10**14:
-                    fail('该持仓总成本超出记账范围')
+                    fail(f'{alias} · {p.symbol} 总成本过大，请检查单位成本和数量')
                 item['cost'].update(amount=total, unit_amount=format(D(p.cost.unit_amount), 'f').rstrip('0').rstrip('.')
                                     if '.' in p.cost.unit_amount else p.cost.unit_amount)
             positions[p.symbol] = item
@@ -332,8 +333,18 @@ def confirm(owner, pid, req):
             if not same_day or any(old[k] != v for k, v in value.items()):
                 changed.append(aid)
             changes = differences(old, value)
-            warnings = [p['symbol'] for p in value['positions']
-                        if not p['instrument_id'] or prices[p['symbol']]['list_code'] == 'outside']
+            warnings = []
+            for pos in value['positions']:
+                code = pos['symbol']
+                q = prices.get(code)
+                if not pos['instrument_id']:
+                    reason = PRICE_ERRORS.get(q['price_status']) if q else '未匹配到唯一的证券身份'
+                    warnings.append(f'{code} · {reason}。请核对代码、市场和日期，保存后暂不计价。')
+                elif q['price_status'] not in ('same_day', 'closed_carried'):
+                    reason = PRICE_ERRORS.get(q['price_status'], '缺报价')
+                    warnings.append(f'{code} · {reason}。可保存持仓，补齐当日行情后刷新。')
+                elif q['list_code'] == 'outside':
+                    warnings.append(f'{code} · 不在追踪名单内，后续行情需另行同步。')
             summary.append(dict(alias=a['alias'], changes=changes, warnings=warnings,
                                 previous=old and old['as_of'], correcting=bool(same_day and aid in changed)))
         token = digest([owner, pid, req.day, req.reason, data, [current[id] for id in sorted(data)]])
@@ -549,7 +560,7 @@ def calculate(db, day, accounts, body, limits):
         p['weight'] = weight(p['value'], total)
     issuers = grouped(stocks, 'issuer', total)
     securities = grouped(stocks, 'ticker', total)
-    batch, research = screen(db, day, {p['ticker']: p for p in reversed(lines) if p['issuer']})
+    batch, research = screen(db, day, {p['ticker']: p for p in reversed(lines) if p['issuer'] and p.get('instrument_type') != 'etf'})
     exposure(lines, limits, total, research)
     def ratio(items, base=total):
         return weight(totals(items), base) if total else None

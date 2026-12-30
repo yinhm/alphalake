@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, ArrowUpRight, ChevronDown, Search } from 'lucide-react'
-import { channels, sources, fmt, pct, type Api, type Line, type Run, type View } from './types'
+import { isFund, unit, channels, sources, fmt, pct, type Api, type Line, type Run, type View } from './types'
 
 type Props = {view:View;pid:string;api:Api;run:Run;refresh:()=>Promise<void>}
 const market:Record<string,string>={XHKG:'香港',XSHG:'上海',XSHE:'深圳'}
@@ -16,14 +16,14 @@ function Holding({p}:{p:Line}){
   const cost=p.cost
   return <div className="pf-breakdown">
     <div><b>{p.alias} {p.name}</b> {p.symbol??p.currency} {p.channel&&(channels[p.channel]??p.channel)}
-      <p>{p.issuer?fmt(p.quantity,0)+' 股':fmt(p.quantity)}
+      <p>{p.issuer?fmt(p.quantity,0)+' '+unit(p.ticker):fmt(p.quantity)}
         {p.issue?'，未计价':<>
           {p.issuer&&' × '+Number(p.close)} {p.currency}
           {p.currency==='HKD'&&p.fx_cny?' × '+Number(p.fx_cny):''} = ¥{fmt(p.amount)}
         </>}
       </p>
       {p.issue&&<p className="pf-warn">{p.issue}{p.last_close?' · 最近记录 '+Number(p.last_close)+'，未使用':''}</p>}
-      {cost&&<p>{cost.basis==='remaining'?'剩余仓位':'券商摊薄'} · 每股 {cost.unit_amount} {cost.currency} · 合计 {fmt(cost.amount)} {cost.currency} · {cost.fees?'含费':'不含费'} · {cost.source}
+      {cost&&<p>{cost.basis==='remaining'?'剩余仓位':'券商摊薄'} · 每{unit(p.ticker)} {cost.unit_amount} {cost.currency} · 合计 {fmt(cost.amount)} {cost.currency} · {cost.fees?'含费':'不含费'} · {cost.source}
         {p.cost_delta!=null&&' · 原币未实现差额 '+fmt(p.cost_delta)}</p>}
     </div>
     <small>{p.issuer&&<>{p.price_source?.toUpperCase()} {p.price_date??'无价格'} {p.price_status==='closed_carried'?'休市沿用':''} {p.price_version?' #'+p.price_version:''}<br/></>}
@@ -85,7 +85,7 @@ function Holdings({v}:{v:View}){
       </div>
       <div className="pf-line pf-caption">
         <span>{modeNames[mode]}{query?'（'+matches.length+'）':''}</span>
-        <span className="pf-extra">{mode===2?'证券数':'股数 / 余额'}</span>
+        <span className="pf-extra">{mode===2?'证券数':'数量 / 余额'}</span>
         <span className="pf-extra">{mode===2?'持仓日期':'收盘价（原币）'}</span>
         <span>金额（元）</span><span>{mode===2?'持仓依据':'占总资产'}</span>
       </div>
@@ -105,14 +105,14 @@ function Holdings({v}:{v:View}){
           <summary className="pf-line">
             <span className="pf-identity"><ChevronDown size={14}/><span>
               <b>{g.name}</b>
-              {mode===0&&g.unlinked&&!cash&&<em>关联待核</em>}
+              {mode===0&&g.unlinked&&!cash&&<em>{isFund(g.codes[0])?'基金未穿透':'关联待核'}</em>}
               {g.issue&&<em>{g.issue}</em>}
               {limit?.over&&<em>超限</em>}
               <small>{account?account.date:cash?first?.currency:g.codes.join(' / ')}
-                {mode===1&&!cash&&lines.length>0&&<span className="pf-compact-qty"> · {fmt(quantity,0)} 股</span>}
+                {mode===1&&!cash&&lines.length>0&&<span className="pf-compact-qty"> · {fmt(quantity,0)} {unit(g.key)}</span>}
               </small>
             </span></span>
-            <span className="pf-extra">{account?(account.date?count:'—'):merged?g.codes.length+' 只证券':lines.length?fmt(quantity,cash?2:0):'—'}</span>
+            <span className="pf-extra">{account?(account.date?count:'—'):merged?g.codes.length+' 只证券':lines.length?fmt(quantity,cash?2:0)+(isFund(first.ticker)?' 份':''):'—'}</span>
             <span className="pf-extra">{account?g.codes[0]:merged?'分股类计价':cash?'—':price?<>{Number(price.close)} {price.currency}
               {price.price_status==='closed_carried'&&<small>沿用 {price.price_date}</small>}</>:'—'}</span>
             <b>{g.issue&&g.amount!==null&&<small>已知</small>}{fmt(g.amount)}</b>
@@ -132,7 +132,7 @@ function Holdings({v}:{v:View}){
       <footer className="pf-row"><span>全部证券小计 <b>¥{fmt(v.stock_total)}</b></span>
         {mode!==2&&<div className="pf-legend"><span>沪深</span><span>香港</span><span>现金</span>{v.limits.length>0&&<span>观察线</span>}</div>}
       </footer>
-      <small>展开查看单笔计价依据。发行人关联待核的证券单独列示。</small>
+      <small>展开查看单笔计价依据。基金按单只列示，不穿透底层持仓。</small>
     </section>
     <Exposure v={v}/>
   </div>
@@ -153,7 +153,7 @@ function Risk({view:v,pid,api,run,refresh}:Props){
       <section className="pf-panel">
         <h2>已识别发行人集中度</h2>
         {v.issuers.filter(g=>!g.unlinked&&!g.issue).slice(0,5).map(g=><Bar key={g.key} name={g.name} value={g.weight} code={g.key}/>)}
-        <p>已识别发行人前五合计 {pct(v.top5)} · 关联待核 {pct(v.unlinked)}</p>
+        <p>已识别发行人前五合计 {pct(v.top5)} · 未归属发行人（含基金） {pct(v.unlinked)}</p>
         <h3>上市地与现金</h3>
         {v.markets.map(g=><Bar key={g.key} name={market[g.key]??g.key} value={g.weight} code={g.key}/>)}
         {v.cash.map(g=><Bar key={g.key} name={g.name} value={g.weight} code={g.key}/>)}
@@ -218,9 +218,9 @@ function Review({v}:{v:View}){
         <div>{g.issue&&<em>{g.issue}</em>}
         {r?<><b>{r.historical?'历史研究 · 报价或版本待核':r.grade+' · '+(grade[r.grade]??r.status)+' '+r.status}</b><p>{r.reason}</p>
           <small>研究 {r.date} · 股本 {r.share_date??'待核'}{r.difference!=null?' · 同批价差 '+pct(r.difference):' · 不显示价差'}</small></>:
-          g.key.startsWith('HKEX:')?'港股仅跟踪行情和事件':'暂无匹配研究'}</div>
+          isFund(g.key)?'场内基金 · 仅跟踪行情和事件':g.key.startsWith('HKEX:')?'港股仅跟踪行情和事件':'暂无匹配研究'}</div>
         <div>{r&&<Link to={'/research/'+r.report_id}>报告 <ArrowUpRight size={13}/></Link>}
-          {!g.key.startsWith('HKEX:')&&<Link to={'/stock/'+g.key}>财务 <ArrowUpRight size={13}/></Link>}</div>
+          {!isFund(g.key)&&!g.key.startsWith('HKEX:')&&<Link to={'/stock/'+g.key}>财务 <ArrowUpRight size={13}/></Link>}</div>
       </div>
     })}
   </section>
@@ -235,9 +235,9 @@ function Changes({v}:{v:View}){
         <p>证券范围、身份或期间行动影响可比性，仅列净变化。</p>}</>:<p>所选日和前一日需有相同的账户范围与完整计价，才能比较资产变化。</p>}
     <small>金额变化包含资金进出。请到“收益分析”查看扣除外部资金后的收益。分项分别取整，尾差以合计为准。</small>
     {v.events.map((e,i)=><p className="pf-note" key={i}>{e.action_date} · {e.symbol} · {e.source} {e.description||e.action_type}
-      {Number(e.cash_dividend_per_10)>0&&' · 每股现金 '+Number(e.cash_dividend_per_10)/10+' '+(e.distribution_currency??'')}
+      {Number(e.cash_dividend_per_10)>0&&' · 每'+unit(e.symbol)+'现金 '+Number(e.cash_dividend_per_10)/10+' '+(e.distribution_currency??'')}
       {Number(e.special_dividend_per_10)>0&&' · 每股特别股息 '+Number(e.special_dividend_per_10)/10}
-      {e.payable_date&&' · 支付日 '+e.payable_date} {e.check_shares?' · 核对股数':' · 不自动入账'}</p>)}
+      {e.payable_date&&' · 支付日 '+e.payable_date} {e.check_shares?' · 核对数量':' · 不自动入账'}</p>)}
     <h3>市场背景 · 价格指数</h3>
     <div className="pf-inline">{v.benchmarks.map(q=><span key={q.symbol}>{q.name||q.symbol} <b>{fmt(q.close)}</b> · {q.price_date??'缺价'}</span>)}</div>
     <h3>账户证据</h3>
@@ -263,7 +263,7 @@ export default function Dashboard(props:Props){
       <div><span>港元计价占比</span><b>{pct(v.hkd)}</b><small>含港元现金</small></div>
       <div><span>港元兑人民币</span><b>{v.fx.value?Number(v.fx.value):'—'}</b><small>{v.fx.fixing_date??'缺汇率'} {v.fx.age_days>0?'沿用 '+v.fx.age_days+' 天':''}</small></div>
     </section>
-    {!!carried.length&&<p className="pf-note">按最近确认的股数和现金估算 · {carried.map(a=>a.alias+'（'+a.date+'）').join('、')}。如有变动，请核对持仓或登记交易。</p>}
+    {!!carried.length&&<p className="pf-note">按最近确认的持仓数量和现金估算 · {carried.map(a=>a.alias+'（'+a.date+'）').join('、')}。如有变动，请核对持仓或登记交易。</p>}
     {v.total===null&&<div className="pf-alert"><AlertTriangle size={16}/> {v.missing.join('、')} {v.issues>0&&v.issues+' 行无法计价。'} 完整资产、权重和压力结果留空。</div>}
     {(review||alert.length>0)&&<div className="pf-signals">
       {alert.map(l=><button key={l.id} onClick={()=>setTab(1)}><AlertTriangle size={14}/>{l.name} 高于观察线 {l.points} 个百分点</button>)}

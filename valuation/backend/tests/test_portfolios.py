@@ -765,3 +765,35 @@ def test_v5_upgrade_retires_only_derived_views(demo):
     with store.connect() as db:
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='portfolio_view'").fetchone()
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
+
+
+def test_fund_positions_and_untracked_warnings(demo, monkeypatch):
+    pid, batch = demo
+    account = batch.accounts[0]
+    account.positions = [p.Holding(symbol=s, shares='1000') for s in ('sz161130', 'sh511880')]
+    account.cash = {'CNY': '0'}
+    batch.accounts = [account]
+    with pytest.raises(ValidationError):
+        p.Holding(symbol='sz511880', shares='1')
+    with pytest.raises(ValidationError):
+        p.Holding(symbol='sh161130', shares='1')
+    def funds(day, symbols, since, history=None):
+        body = prices(day, symbols, since, history)
+        for i, (code, close) in enumerate([('sz161130','4.528'),('sh511880','100.045')], 10):
+            body['prices'].append(dict(symbol=code, instrument_id=i, instrument_type='etf', name=code,
+                list_code='portfolio_funds', price_status='same_day', currency='CNY', fx_cny=D(1), close=D(close)))
+        return body
+    monkeypatch.setattr(p, 'market', funds)
+    assert not p.confirm(OWNER,pid,batch)['summary'][0]['warnings']
+    confirm(pid, batch)
+    v = value(pid)
+    assert v['known'] == '104573.00' and len(v['issuers']) == 2 and not v['research']
+    with store.connect() as db:
+        sid = p.snapshot(db,OWNER,account.id,DAY)['id']
+    post(pid,entry(account.id,'opening','fund-open',snapshot_id=sid),
+         entry(account.id,'sell','fund-sale',NEXT,symbol='sz161130',shares=100,price='4.5'))
+    assert value(pid,NEXT)['known']=='104570.20'
+    account.positions.append(p.Holding(symbol='sz160000',shares='1'))
+    batch.digest = None
+    warnings = p.confirm(OWNER,pid,batch)['summary'][0]['warnings']
+    assert len(warnings)==1 and 'sz160000' in warnings[0] and '暂不计价' in warnings[0]

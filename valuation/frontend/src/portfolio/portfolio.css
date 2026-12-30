@@ -318,3 +318,13 @@
 .pf-route b {display:block;color:var(--teal);line-height:34px}
 .pf-accounts .pf-row small {flex:1 1 148px}
 .pf .pf-add button {white-space:nowrap}
+
+.pf-position-title {display:flex;align-items:baseline;gap:10px;font-size:12px;color:var(--muted)}
+.pf-position-title b {color:var(--teal)}
+.pf-position .pf-position-title+.pf-inline {margin-top:6px}
+.pf-accounts .pf-inline:has(.pf-field-error) {align-items:start}
+.pf-position .pf-inline:has(.pf-field-error) button {margin-top:24px}
+.pf input[aria-invalid=true] {border-color:#b64030;background:#fff8f6}
+.pf-field-error {color:#a02e22;font-size:12px;line-height:1.5}
+.pf-position:has(.pf-field-error) {border-left:3px solid #b64030;padding-left:10px}
+.pf-accounts input {scroll-margin-block:70px}
