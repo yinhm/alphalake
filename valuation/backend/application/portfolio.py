@@ -392,6 +392,9 @@ PRICE_ERRORS = {'calendar_missing': '缺交易日历', 'calendar_conflict': '日
 
 
 def check_shares(event):
+    # TDX 5 reports issuer share capital, not an entitlement per held share.
+    if event.get('source') == 'tdx' and event['action_type'] == 'share_capital_change':
+        return False
     if event['action_type'] != 'distribution':
         return event['action_type'] not in ('share_repurchase', 'new_share_issue', 'new_share_listing',
                                             'nontradable_share_listing', 'convertible_bond_listing')
@@ -512,7 +515,7 @@ def holdings(day, accounts, body):
     for a in accounts:
         snap = a['snapshot']
         entry = dict(id=a['id'], alias=a['alias'], region=a['region'], start_date=a['start_date'], date=snap and snap['as_of'],
-                     source=a['source'], total=None, confirmed_at=snap and snap['confirmed_at'],
+                     source=a['source'], opening=snap and snap.get('opening'), total=None, confirmed_at=snap and snap['confirmed_at'],
                      reason=snap and snap['reason'])
         sources.append(entry)
         if not snap:

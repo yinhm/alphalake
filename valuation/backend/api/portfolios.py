@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import MutableHeaders
 
-from application import ledger, portfolio as p, portfolio_returns
+from application import ledger, portfolio as p, portfolio_returns, portfolio_compare
 from application.store import connect, database_path
 
 KEY = p.ROOT / 'config' / 'portfolio.token'
@@ -77,10 +77,11 @@ class PrivatePortfolio:
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http':
             return await self.app(scope, receive, send)
-        if scope['path'].rstrip('/') == '/portfolio':
+        if scope['path'] == '/portfolio' or scope['path'].startswith('/portfolio/'):
             async def page(message):
                 if message['type'] == 'http.response.start':
                     headers = MutableHeaders(scope=message)
+                    headers['Referrer-Policy'] = 'no-referrer'
                     headers['X-Frame-Options'] = 'DENY'
                     headers['Content-Security-Policy'] = "frame-ancestors 'none'"
                 await send(message)
@@ -187,7 +188,12 @@ def post_entries(request: Request, pid: str, data: ledger.Post):
 
 @router.post('/{pid}/performance')
 def performance(request: Request, pid: str, data: portfolio_returns.Period):
-    return portfolio_returns.performance(request.scope['portfolio_owner'], pid, data)
+    return portfolio_returns.performance(request.scope['portfolio_owner'], pid, data, save=False)
+
+
+@router.post('/simulate')
+def simulate(data: portfolio_compare.Simulation):
+    return portfolio_compare.sandbox(data)
 
 
 @router.get('/{pid}/view')
@@ -219,7 +225,7 @@ def risk(request: Request, pid: str, day: str, window: int = 60, mode: str = 'is
     v = p.view(request.scope['portfolio_owner'], pid, day)
     symbols = {r['symbol'] for r in v['lines'] if r['issuer']}
     start = p.lookback(day, window * 2 + 40)
-    if (window * 2 + 41) * (len(symbols) + 2) > 120000:
+    if (window * 2 + 41) * (len(symbols) + 4) > 120000:
         p.fail('超出批量查询上限，请缩短区间')
     return analyze(v, p.market(day, symbols, start, start), window, mode)
 

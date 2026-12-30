@@ -3,6 +3,7 @@ from collections import defaultdict
 from copy import deepcopy
 from decimal import Decimal as D
 
+from pydantic import Field
 from application import portfolio as p, portfolio_analysis as analysis
 
 
@@ -329,3 +330,108 @@ class Rebalance:
                 for s, proposal in proposals.items():
                     self.orders.setdefault(s, proposal)
         result['pending'] = sorted(self.orders)
+
+
+def receivables(body, ids, books, changes, names):
+    events, timeline = schedules(body['history'], body.get('actions') or [], changes, ids, books)
+    rows = []
+    credits = [x for group in changes.values() for x in group if x['kind'] == 'dividend']
+    for (aid, symbol, day), shares in sorted(timeline.items()):
+        if not shares:
+            continue
+        for e in events[day]:
+            if e['symbol'] != symbol or e['action_type'] != 'distribution':
+                continue
+            per10 = sum(D(e.get(k) or 0) for k in ('cash_dividend_per_10','special_dividend_per_10'))
+            if per10 <= 0:
+                continue
+            currency = e.get('distribution_currency') or ('CNY' if e.get('source') == 'tdx' else None)
+            due = e.get('payable_date')
+            gross = p.money(per10 * shares / 10) if currency else None
+            candidates = [x for x in credits if x['account_id'] == aid and x['symbol'] == symbol
+                          and x['day'] >= max(day, due or day) and x['currency'] == currency
+                          and D(x['amount']) == D(gross)]
+            rows.append(dict(account=names[aid],symbol=symbol,day=day,due=due,shares=shares,
+                             currency=currency,gross=gross,candidates=candidates))
+    for row in rows:
+        matches = row['candidates']
+        if len(matches)==1 and sum(matches[0] in x['candidates'] for x in rows)==1:
+            x = matches[0]
+            row.update(received=x['day'],tax=x['tax'],fee=x['fee'],
+                       net=p.money(D(x['amount'])-D(x['tax'])-D(x['fee'])))
+    for row in rows:
+        row.pop('candidates')
+    return rows
+
+
+class Mix(p.Input):
+    name: p.Label
+    weights: dict[p.Symbol, int] = Field(max_length=100)
+
+
+class Simulation(p.Day):
+    start: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    mixes: list[Mix] = Field(min_length=2,max_length=3)
+
+
+def sandbox(req):
+    """无账户的期初权重实验。每份初值一元，允许分数份额，税前股息除息日留原币。"""
+    from datetime import date
+    from application.portfolio_returns import rate
+
+    req.validate_day()
+    p.Day(day=req.start).validate_day()
+    days = (date.fromisoformat(req.day)-date.fromisoformat(req.start)).days+1
+    if not 2 <= len(req.mixes) <= 3 or len({x.name for x in req.mixes}) != len(req.mixes):
+        p.fail('请给两到三组方案分别命名')
+    symbols = set()
+    for mix in req.mixes:
+        w = mix.weights
+        if not w or min(w.values()) <= 0 or sum(w.values()) > 10000:
+            p.fail('每组至少一项正权重，合计不超过 100%')
+        symbols.update(w)
+    if not 2 <= days <= 3660 or len(symbols)>100 or days*(len(symbols)+4)>120000:
+        p.fail('请选择 2 至 3660 日、最多 100 只证券及 12 万证券日以内')
+    body = p.market(req.day,symbols,req.start,req.start)
+    history = body.get('history') or []
+    if len(history)!=days or any(date.fromisoformat(x['day']).toordinal()!=date.fromisoformat(req.start).toordinal()+i
+                                for i,x in enumerate(history)):
+        p.fail('缺少完整的区间行情日历',503)
+    events = defaultdict(list)
+    for e in body.get('actions') or []:
+        events[e['action_date'],e['symbol']].append(e)
+
+    def simulate_mix(mix):
+        units, paid, ids = {}, defaultdict(D), {}
+        points = []
+        cash_weight = D(1)-D(sum(mix.weights.values()))/10000
+        for i,row in enumerate(history):
+            day = row['day']
+            amounts = {}
+            for s,bp in mix.weights.items():
+                q = row['prices'].get(s) or {}
+                fx = rate(row,analysis.ccy(s))
+                if (not q.get('instrument_id') or ids.setdefault(s,q['instrument_id'])!=q['instrument_id']
+                        or not q.get('close') or not fx):
+                    return dict(name=mix.name,gap=day+' · '+s+' 行情、身份或汇率缺失')
+                if not i:
+                    units[s] = D(bp)/10000/(D(q['close'])*fx)
+                for e in events[day,s]:
+                    if e['action_type']=='scale' and e.get('scale_factor'):
+                        units[s] *= D(e['scale_factor'])
+                    elif p.check_shares(e):
+                        return dict(name=mix.name,gap=day+' · '+s+' 股数事件待核')
+                    elif e['action_type']=='distribution':
+                        currency = e.get('distribution_currency') or ('CNY' if e.get('source')=='tdx' else None)
+                        if currency!=analysis.ccy(s):
+                            return dict(name=mix.name,gap=day+' · '+s+' 分派币种待核')
+                        paid[s] += units[s]*sum(D(e.get(k) or 0) for k in ('cash_dividend_per_10','special_dividend_per_10'))/10
+                amounts[s]=(units[s]*D(q['close'])+paid[s])*fx
+            nav = cash_weight+sum(amounts.values())
+            points.append(dict(day=day,nav=str(nav),session=any(q.get('tradeday') for q in row['prices'].values())))
+        stats = analysis.statistics(points,None,None)
+        return dict(name=mix.name,points=[dict(day=r['day'],nav=float(r['nav'])) for r in points],
+                    twr=p.money(100*(nav-1)),stats=stats,
+                    components=[dict(symbol=s,initial=w/100,final=float(100*v/nav),
+                                      contribution=float(100*v-D(w)/100)) for s,w in mix.weights.items() for v in [amounts[s]]])
+    return [simulate_mix(mix) for mix in req.mixes]

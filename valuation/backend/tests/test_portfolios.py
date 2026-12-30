@@ -545,6 +545,12 @@ def test_performance_flows_benchmarks_and_partial(demo, monkeypatch):
     assert sum(x['amount'] for x in result['attribution']['rows'])==100
     assert len(result['attribution']['rows'])==1
     assert last['sh000300']=='1.00' and last['hkHSI']=='12.50'
+    assert result['benchmarks']['HSIGTR']['value'] is None
+    for row, level in zip(hist,[100,110]):
+        row['prices']['HSIGTR']=dict(close=level)
+    result=perf.performance(OWNER,pid,perf.Period(start=DAY,day=NEXT,total_return=True,cn_bp=0,hk_bp=10000),save=False)
+    assert result['points'][-1]['blend']==23.75
+    assert result['benchmarks']['HSIGTR']['excess']=='-15.28'
     body['actions'] = [dict(action_date=NEXT,action_type='scale',symbol=s)]
     assert perf.performance(OWNER,pid,period)['twr'] is None
     body['actions'] = []
@@ -1074,6 +1080,8 @@ def test_fundamentals_period_and_basis(demo, monkeypatch):
     for line in v['lines']:
         line['instrument_type'] = 'equity'
     result = analysis.fundamentals(v, {})
+    profit = next(x for x in result['lookthrough'] if x['label']=='归母净利')
+    assert profit['growth']==25 and D(profit['change'])==D(profit['prior'])/4
     assert result['summary']['pe']['value'] == 25
     pair = next(x for x in result['rows'] if x['code']=='300866.SZ')['comparison']['cash']
     assert pair == [30/10**8,40/10**8]
@@ -1276,6 +1284,12 @@ def test_entitlement_before_sale(demo, monkeypatch):
         return perf.performance(OWNER,pid,perf.Period(start=DAY,day=end),save=False)
     r = run()
     assert r['hold']['total']=='1090.00' and r['profit']=='-10.00'
+    event['distribution_currency']='CNY'
+    claim, = run()['receivables']
+    assert claim['shares']==100 and claim['gross']=='100.00' and claim['net']=='90.00'
+    body['actions'].append(event.copy())
+    assert all('net' not in x for x in run()['receivables'])
+    body['actions'].pop()
     assert r['archive'][0]['final']==0 and r['difference'][0]['amount']==-100
     assert r['intervals']['episodes'][0]['recovery'] is None
     assert r['intervals']['episodes'][0]['drivers']==[dict(symbol=s, points=-10)]
@@ -1354,3 +1368,23 @@ def test_missing_cash_only_interrupts_counterfactual(demo,monkeypatch):
          entry(a,'withdraw','out',NEXT,amount='500',currency='CNY'))
     r=perf.performance(OWNER,pid,perf.Period(start=DAY,day=NEXT),save=False)
     assert r['twr'] is not None and '现金不足' in r['hold']['gap'] and r['difference'] is None
+
+
+def test_independent_portfolios_and_distribution(monkeypatch):
+    from application import portfolio_compare as c
+    s='300866.SZ'
+    data=dict(history=[dict(day=d,prices={s:dict(instrument_id=2,close=q,tradeday=True)})
+                       for d,q in [(DAY,10),(NEXT,8)]],
+              actions=[dict(symbol=s,action_date=NEXT,action_type='distribution',source='tdx',cash_dividend_per_10=10)])
+    monkeypatch.setattr(p,'market',lambda *a:data)
+    req=c.Simulation(start=DAY,day=NEXT,mixes=[dict(name='甲',weights={s:10000}),dict(name='乙',weights={s:5000})])
+    data['actions'].append(dict(symbol=s,action_date=NEXT,action_type='share_capital_change',source='tdx'))
+    first,second=c.sandbox(req)
+    assert first['twr']=='-10.00' and second['twr']=='-5.00'
+    assert second['stats']['drawdown']==pytest.approx(-5)
+    assert first['components'][0]['contribution']==-10
+    data['history'][-1]['prices'][s]['close']=None
+    assert 'gap' in c.sandbox(req)[0]
+    req.mixes[0].weights[s]=10001
+    with pytest.raises(HTTPException):
+        c.sandbox(req)

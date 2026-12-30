@@ -136,7 +136,7 @@ def stages(points):
     ]
 
 
-def statistics(points, rf, blend):
+def statistics(points, rf, blend, keys=('sh000300','hkHSI')):
     if not points or points[0]['day'] < '0002-01-01':
         return None
     peak = last_close = 1.
@@ -153,8 +153,8 @@ def statistics(points, rf, blend):
         r['drawdown'] = 100 * (nav / peak - 1)
         low = min(low, r['drawdown'])
         duration = max(duration, (date.fromisoformat(r['day']) - date.fromisoformat(peak_day)).days)
-        if blend and all(r[k] is not None or not w for k, w in zip(('sh000300', 'hkHSI'), blend)):
-            r['blend'] = sum(float(r[k] or 0) * w / 10000 for k, w in zip(('sh000300', 'hkHSI'), blend))
+        if blend and all(r[k] is not None or not w for k, w in zip(keys, blend)):
+            r['blend'] = sum(float(r[k] or 0) * w / 10000 for k, w in zip(keys, blend))
         if i:
             prev = float(points[i - 1]['nav'])
             if not prev:
@@ -527,6 +527,7 @@ def fundamentals(v, body):
         warning = str(e)
     totals = defaultdict(lambda: [D(0), D(0), D(0)])
     rows = []
+    owners = defaultdict(list)
 
     def field(k, n, d, scale=100):
         if portion and n is not None and d is not None:
@@ -590,6 +591,18 @@ def fundamentals(v, body):
         portion = qty * fx / shares if shares and shares > 0 and fx > 0 else None
         size = amount / portion if portion else None
         prior = history.get(str(int(end[:4]) - 1) + end[4:])
+        if portion:
+            # 固定当前权益份额与汇率，剔除持仓、股本和币种换算变化。
+            for key,index in [('收入',3),('营业利润',4),('归母净利',1),('经营现金流',5),('购建支出',6)]:
+                if index in (5,6) and result.get('cashflow_period',end)!=end:
+                    continue
+                if index==6 and (result.get('fixed_only') or result.get('capex_period',end)!=end):
+                    continue
+                now = history[end][index]
+                if now is None:
+                    continue
+                old = prior[index]*portion if prior and prior[index] is not None else None
+                owners[key].append((code,amount,now*portion,old))
         matched_ocf = result.pop('_matched_ocf', ocf)
         if capex is not None:
             result['purchases'] = float(capex / 10**8)
@@ -635,4 +648,16 @@ def fundamentals(v, body):
         )
         for k, (n, d, w) in totals.items()
     }
-    return dict(rows=rows, summary=summary, warning=warning)
+    lookthrough = []
+    for key, values in owners.items():
+        paired = [r for r in values if r[3] is not None]
+        prior = sum(r[3] for r in paired)
+        change = sum(r[2]-r[3] for r in paired)
+        def coverage(group):
+            return ratio(sum(r[1] for r in group),D(v['stock_total'])) if v['stock_total'] else None
+        lookthrough.append(dict(label=key,value=p.money(sum(r[2] for r in values)),coverage=coverage(values),
+            prior=p.money(prior) if paired else None,matched=coverage(paired),change=p.money(change) if paired else None,
+            growth=ratio(change,prior) if prior>0 else None,
+            drivers=sorted([dict(symbol=r[0],amount=p.money(r[2]-r[3])) for r in paired],
+                           key=lambda x: -abs(D(x['amount'])))))
+    return dict(rows=rows, summary=summary, warning=warning, lookthrough=lookthrough)

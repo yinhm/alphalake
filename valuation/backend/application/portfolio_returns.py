@@ -21,6 +21,7 @@ class Policy(p.Input):
 
 
 class Period(p.Day):
+    total_return: bool = False
     policy: Policy | None = None
     rf_bp: int | None = Field(default=None, ge=-10000, le=100000)
     cn_bp: int | None = Field(default=None, ge=0, le=10000)
@@ -159,7 +160,7 @@ def performance(owner, pid, req, *, save=True):
         for e in group
         if e.get('symbol') and (e['account_id'] in ids or e.get('target_id') in ids)
     )
-    if count * (len(symbols) + 2) > 120000:
+    if count * (len(symbols) + 4) > 120000:
         p.fail('本次计价超过 12 万个证券日，请缩短区间')
     since = min([req.start, *[pos['verified_day'] for k in ids for pos in books[k]['positions'].values()]])
     body = p.market(req.day, symbols, since, history=req.start)
@@ -188,6 +189,7 @@ def performance(owner, pid, req, *, save=True):
         action = next(pending, None)
         flows, base, points = defaultdict(D), {}, []
         names = {a['id']: a['alias'] for a in p.members(db, owner, pid, req.day)}
+        dues = compare.receivables(body, ids, state, changes, names)
         hold = compare.simulate(body, ids, state, changes, names)
         target = None
         if req.policy:
@@ -259,7 +261,7 @@ def performance(owner, pid, req, *, save=True):
                 session=any(q.get('tradeday') for q in row['prices'].values()),
                 fx_date=row.get('fixing_date'),
             )
-            for s, ccy in [('sh000300', 'CNY'), ('hkHSI', 'HKD')]:
+            for s, ccy in [('sh000300', 'CNY'), ('hkHSI', 'HKD'), ('H00300','CNY'), ('HSIGTR','HKD')]:
                 close = row['prices'].get(s, {}).get('close')
                 fx = rate(row, ccy)
                 price = D(close) * fx if close and fx else None
@@ -296,7 +298,8 @@ def performance(owner, pid, req, *, save=True):
             )
         profit = p.money(value - first - net) if valid else None
         attr = analysis.attribute(history, daily, body.get('prices') or [], names, profit, points[-1]['twr'])
-        stats = analysis.statistics(points, req.rf_bp, blend)
+        keys = ('H00300','HSIGTR') if req.total_return else ('sh000300','hkHSI')
+        stats = analysis.statistics(points, req.rf_bp, blend, keys)
         if stats:
             avg = sum(D(r['total']) for r in points) / count
             stats['turnover'] = p.money(50 * traded / avg) if avg and traded is not None else None
@@ -307,14 +310,31 @@ def performance(owner, pid, req, *, save=True):
                 if s in symbols and q.get('tradeday'):
                     paths[s].append(dict(day=row['day'], close=q['close']))
         linked = defaultdict(list)
+        decisions = []
         for record in p.decisions(db, owner, pid, req.day)[0]:
-            if req.start <= record['day']:
-                for s in {record['subject'], *(e['symbol'] for e in record['entries'] if not e['voided_at'])} & symbols:
-                    linked[s].append({k:record[k] for k in ('day','action','reason','report_id')})
+            effective = max(record['day'],p.report_day(record['recorded_at']))
+            codes = {record['subject'], *(e['symbol'] for e in record['entries'] if not e['voided_at'])} & symbols
+            if not req.start <= effective <= req.day:
+                continue
+            for s in sorted(codes):
+                linked[s].append({k:record[k] for k in ('day','action','reason','report_id')})
+            index = (date.fromisoformat(effective)-date.fromisoformat(req.start)).days
+            value = None
+            if codes and attr and effective < req.day:
+                value = sum((amount for parts,_ in daily[index:] for (_,ticker,_),amount in parts.items()
+                             if ticker in codes), D(0))
+            decisions.append(dict(id=record['id'],effective=effective,amount=p.money(value),symbols=sorted(codes)))
+        benchmarks = {}
+        for k in ('H00300','HSIGTR','sh000300','hkHSI','blend'):
+            end = points[-1].get(k)
+            if k=='blend' and not blend:
+                continue
+            benchmarks[k] = dict(value=end, days=sum(r.get(k) is not None for r in points),
+                excess=p.money(D(points[-1]['twr'])-D(str(end))) if end is not None and points[-1]['twr'] else None)
         archive = [dict(symbol=s, name=(quotes.get(s) or {}).get('name') or s,
                         initial=initial[s], final=final[s], prices=paths[s], decisions=linked[s]) for s in sorted(symbols)]
         return dict(
-            archive=archive,
+            archive=archive, receivables=dues, reviews=decisions, benchmarks=benchmarks,
             actions=[e for e in body.get('actions') or [] if e['action_date'] > req.start],
             intervals=compare.intervals(points, daily),
             points=points,

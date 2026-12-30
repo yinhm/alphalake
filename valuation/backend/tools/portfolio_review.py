@@ -60,7 +60,7 @@ def review(pid, day, start=None, window=60):
     symbols = {x['symbol'] for x in v['lines'] if x['issuer']}
     since = p.lookback(day, 365)
     first = p.lookback(day, window * 2 + 40)
-    if symbols and (window * 2 + 41) * (len(symbols) + 2) <= 120000:
+    if symbols and (window * 2 + 41) * (len(symbols) + 4) <= 120000:
         body = p.market(day, symbols, min(first, since), first, fundamentals=True)
         try:
             result['risk'] = analysis.risk(v, body, window, 'issuer')
