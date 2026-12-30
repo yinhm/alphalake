@@ -19,7 +19,7 @@ def schedules(history, actions, changes, ids, books):
     timeline = {}
     for row in history[1:]:
         day = row['day']
-        for event in events[day]:
+        for event in events.get(day, ()):
             s = event['symbol']
             for a in ids:
                 timeline[a, s, day] = actual.get((a, s), 0)
@@ -79,11 +79,19 @@ def simulate(body, ids, original, changes, names, plan=None):
     nav = peak = D(1)
     net = low = D(0)
     result = dict(points=points)
+    for e in body.get('actions') or []:
+        if e['action_date'] <= history[0]['day'] and p.check_shares(e):
+            for a in ids:
+                pos = books[a]['positions'].get(e['symbol'])
+                if pos and pos['verified_day'] < e['action_date']:
+                    return dict(result, gap=history[0]['day']+' · '+e['symbol']+' 期初股数待核')
     for i, row in enumerate(history):
         day = row['day']
         entries = []
         try:
             if i:
+                if plan and any(e['symbol'] in plan.orders and p.check_shares(e) for e in events[day]):
+                    raise ValueError('待执行指令跨股数调整，请分段模拟')
                 distributions(day, events[day], timeline, books, ids, pending)
                 for e in sorted(changes.get(day, ()), key=lambda x: x['kind'] == 'withdraw'):
                     aid, kind = e['account_id'], e['kind']
@@ -106,7 +114,8 @@ def simulate(body, ids, original, changes, names, plan=None):
                     amount = D(e['amount']) * (-1 if e['kind'] == 'withdraw' else 1)
                     cash(books[e['account_id']], e['currency'], amount - D(e['fee']) - D(e.get('tax', 0)))
                 for (_, s), payouts in pending.items():
-                    if day == history[-1]['day'] and any(n and actual != n and (not due or due <= day) for actual, n, due, _ in payouts):
+                    if any(n and actual != n and ((due and due <= day) or (not due and day == history[-1]['day']))
+                           for actual, n, due, _ in payouts):
                         raise ValueError(s + ' 缺少可核对的股息到账条件')
                 if plan:
                     entries.extend(plan.execute(row, books))
@@ -200,3 +209,113 @@ def intervals(points):
             b['rolling'] = 100 * (float(b['nav']) / float(sessions[len(daily)-63]['nav']) - 1)
             b['rolling_vol'] = 100 * stdev(daily[-63:]) * sqrt(252)
     return dict(episodes=sorted(episodes,key=lambda x:x['drop']), windows=windows)
+
+
+class Rebalance:
+    """按收盘信号锁定股数，下一个可交易日收盘模拟。未指定目标的证券保持股数。"""
+
+    def __init__(self, config, records, books, ids):
+        self.config = config
+        self.signals = defaultdict(list)
+        self.targets, self.orders, self.routing, self.fills = {}, {}, {}, []
+        for a in sorted(ids):
+            for s, pos in books[a]['positions'].items():
+                self.routing.setdefault(s, []).append((a, pos.copy()))
+        for record in records:
+            day = max(record['day'], p.report_day(record['recorded_at']))
+            self.signals[day].append((record['subject'], record['target_bp'], record['day']))
+        self.last = None
+        self.latest = {}
+
+    def execute(self, row, books):
+        trades = []
+        for s, (signal, delta) in sorted(list(self.orders.items()), key=lambda item: (item[1][1], item[0])):
+            aid, original = self.routing[s][0]
+            q = row['prices'].get(s)
+            if not q or not q.get('tradeday') or not q.get('close'):
+                continue
+            if original['channel'] == 'southbound' and not row.get('southbound_open'):
+                continue
+            if original['channel'] not in ('mainland', 'southbound', 'hongkong'):
+                raise ValueError(s + ' 缺少渠道交易日历')
+            if q['instrument_id'] != original['instrument_id']:
+                raise ValueError(s + ' 证券身份变化')
+            unit = self.config.lots[s]
+            ccy = analysis.ccy(s)
+            price = D(q['close'])
+            fee_rate = D(self.config.fee_bp) / 10000
+            available = D(books[aid]['cash'].get(ccy, 0))
+            held = quantity(books, aid, s)
+            n = min(delta, int(available / (price * (1+fee_rate))) // unit * unit) if delta > 0 else max(delta, -(held//unit)*unit)
+            while n:
+                gross = D(p.money(price * n))
+                fee = D(p.money(abs(gross) * fee_rate))
+                if gross + fee <= available:
+                    break
+                n -= unit
+            del self.orders[s]
+            self.fills.append(dict(symbol=s, signal=signal, day=row['day'], requested=delta, shares=n,
+                                   price=str(price), fee=p.money(fee) if n else '0.00'))
+            if not n:
+                continue
+            cash(books[aid], ccy, -gross-fee)
+            positions = books[aid]['positions']
+            if held + n:
+                positions[s] = dict(original, shares=str(held+n), verified_day=row['day'])
+            else:
+                positions.pop(s)
+            trades.append(dict(account_id=aid, symbol=s, kind='buy' if n>0 else 'sell', fee=str(fee),
+                               cash_delta=str(-gross-fee), currency=ccy))
+        return trades
+
+    def observe(self, row, books, value, result):
+        from application.portfolio_returns import rate
+        day = row['day']
+        old = self.targets.copy()
+        for stamp in sorted(k for k in self.signals if k <= day):
+            for s, bp, effective in self.signals.pop(stamp):
+                if effective < self.latest.get(s, ''):
+                    continue
+                self.latest[s] = effective
+                if bp is None:
+                    self.targets.pop(s, None)
+                else:
+                    self.targets[s] = bp
+        if sum(self.targets.values()) > 10000:
+            raise ValueError('证券目标合计超过 100%')
+        result.update(fills=self.fills, drift=[], pending=[])
+        if self.targets and 'first_signal' not in result:
+            result['first_signal'] = day
+        session = any(q.get('tradeday') for q in row['prices'].values())
+        boundary = int(day[:4])*12 + int(day[5:7])-1
+        stride = {'month':1,'quarter':3,'year':12}.get(self.config.mode)
+        trigger = old != self.targets or bool(session and stride and self.last is not None and boundary//stride != self.last//stride)
+        if session:
+            self.last = boundary
+        proposals = {}
+        for s, bp in self.targets.items():
+            if len(self.routing.get(s, ())) != 1:
+                raise ValueError(s + ' 需唯一的期初证券账户')
+            if s not in self.config.lots:
+                raise ValueError(s + ' 请填写交易单位')
+            q = row['prices'].get(s)
+            fx = rate(row, analysis.ccy(s))
+            if not q or not q.get('close') or not fx or not value:
+                raise ValueError(s + ' 缺少调仓计价依据')
+            price = D(q['close'])*fx
+            held = quantity(books,self.routing[s][0][0],s)
+            weight = 10000*held*price/value
+            unit = self.config.lots[s]
+            delta = int((value*bp/10000/price-held)/unit)*unit
+            result['drift'].append(dict(symbol=s, target=bp/100, weight=float(weight/100)))
+            if self.config.mode=='band' and session and abs(weight-bp)>=self.config.band_bp:
+                trigger = True
+            if delta:
+                proposals[s] = (day,delta)
+        if trigger:
+            if old != self.targets:
+                self.orders = proposals
+            else:
+                for s, proposal in proposals.items():
+                    self.orders.setdefault(s, proposal)
+        result['pending'] = sorted(self.orders)

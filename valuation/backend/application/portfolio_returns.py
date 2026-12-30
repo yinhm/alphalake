@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal as D, localcontext
 from math import exp, expm1, fsum
 
+from typing import Annotated, Literal
 from pydantic import Field
 
 from application import ledger as l, portfolio as p
@@ -12,7 +13,15 @@ from application.store import connect
 from application import portfolio_compare as compare
 
 
+class Policy(p.Input):
+    mode: Literal['once','month','quarter','year','band']
+    lots: dict[p.Symbol, Annotated[int, Field(gt=0, le=1000000)]] = Field(max_length=600)
+    fee_bp: int = Field(ge=0, le=1000)
+    band_bp: int = Field(ge=1, le=10000)
+
+
 class Period(p.Day):
+    policy: Policy | None = None
     rf_bp: int | None = Field(default=None, ge=-10000, le=100000)
     cn_bp: int | None = Field(default=None, ge=0, le=10000)
     hk_bp: int | None = Field(default=None, ge=0, le=10000)
@@ -180,6 +189,16 @@ def performance(owner, pid, req, *, save=True):
         flows, base, points = defaultdict(D), {}, []
         names = {a['id']: a['alias'] for a in p.members(db, owner, pid, req.day)}
         hold = compare.simulate(body, ids, state, changes, names)
+        target = None
+        if req.policy:
+            records = db.execute("""SELECT day, recorded_at, subject, target_bp FROM portfolio_decision
+                WHERE owner_id=? AND portfolio_id=? AND day<=? AND (target_bp IS NOT NULL OR action='撤销目标')
+                AND subject NOT LIKE 'company:%' AND subject NOT LIKE 'cash:%'
+                ORDER BY day,id""", (owner,pid,req.day))
+            plan = compare.Rebalance(req.policy, records, state, ids)
+            target = compare.simulate(body, ids, state, changes, names, plan)
+            if not target.get('first_signal') and not target.get('gap'):
+                target = dict(gap='区间内没有当时已登记的证券目标，请在目标与调仓中按证券设置')
         daily = []
         traded = D(0)
         nav = D(1)
@@ -290,6 +309,7 @@ def performance(owner, pid, req, *, save=True):
             intervals=compare.intervals(points),
             points=points,
             hold=hold,
+            target=target,
             difference=compare.difference(attr, hold),
             net=p.money(net),
             profit=profit,

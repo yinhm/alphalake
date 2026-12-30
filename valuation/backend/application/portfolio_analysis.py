@@ -284,6 +284,12 @@ def risk(view, body, window, mode):
         [(out['full'][i][j], i, j) for i in range(len(keys)) for j in range(i) if out['full'][i][j] is not None],
         reverse=True,
     )[:5]
+    out['rolling'] = [
+        dict(day=observations[t-1][0], **{
+            str(k):corr(returns[i], returns[j], range(t-30,t))
+            for k, (_,i,j) in enumerate(out['pairs'][:3])
+        }) for t in range(30,n+1)
+    ]
     return out
 
 

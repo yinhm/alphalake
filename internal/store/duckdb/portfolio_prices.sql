@@ -103,7 +103,7 @@ requested AS (
  ON b.instrument_id=d.instrument_id AND b.source=d.price_source AND d.day>=b.trade_date
  GROUP BY d.day,d.fx,d.fixing_date,d.symbol
 ), history AS (
- SELECT day,fx,fixing_date,map_from_entries(list((symbol,{instrument_id:instrument_id,close:close,tradeday:tradeday}) ORDER BY symbol)) AS prices
+ SELECT day,fx,fixing_date,(SELECT is_open FROM market.trading_calendar c WHERE c.source='hkex_southbound' AND c.exchange_mic='XHKG' AND c.trade_date=marks.day) AS southbound_open,map_from_entries(list((symbol,{instrument_id:instrument_id,close:close,tradeday:tradeday}) ORDER BY symbol)) AS prices
  FROM marks GROUP BY day,fx,fixing_date
 )
 SELECT to_json({day:$1,history:(SELECT list(history ORDER BY day) FROM history),prices:(SELECT list(results ORDER BY list_code,symbol) FROM results),

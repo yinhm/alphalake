@@ -115,6 +115,7 @@ func TestPortfolioMarket(t *testing.T) {
 	var series struct {
 		History []struct {
 			Day    string
+			South  bool `json:"southbound_open"`
 			Prices map[string]struct {
 				Close    *float64
 				Tradeday bool
@@ -122,7 +123,7 @@ func TestPortfolioMarket(t *testing.T) {
 		}
 	}
 	if e != nil || json.Unmarshal(body, &series) != nil || len(series.History) != 3 ||
-		!series.History[0].Prices["600600.SH"].Tradeday || series.History[1].Prices["600600.SH"].Tradeday ||
+		!series.History[0].South || series.History[1].South || !series.History[0].Prices["600600.SH"].Tradeday || series.History[1].Prices["600600.SH"].Tradeday ||
 		series.History[1].Day != "2024-02-09" || len(series.History[1].Prices) != 4 ||
 		series.History[1].Prices["600600.SH"].Close == nil || *series.History[1].Prices["600600.SH"].Close != 10 ||
 		series.History[2].Prices["00168.HK"].Close != nil || series.History[0].Prices["hkHSI"].Close == nil {

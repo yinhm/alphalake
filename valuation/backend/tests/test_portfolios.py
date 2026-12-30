@@ -1024,6 +1024,7 @@ def test_risk_drops_closed_days_and_distributions(demo):
         'issuer',
     )
     assert data['count'] == 37
+    assert len(data['rolling']) == 8 and data['rolling'][-1]['day'] == data['end']
     for k in ('weight', 'risk', 'stress'):
         assert sum(r[k] for r in data['rows']) == pytest.approx(100)
     assert len(data['rows']) == 5
@@ -1292,3 +1293,63 @@ def test_rolling_and_recovery():
     assert points[-1]['rolling']==pytest.approx(10) and points[-1]['rolling_vol']>0
     points[1]['nav']=None
     assert intervals(points) is None
+
+
+def test_target_replay_lags_close_and_preserves_cash(demo, monkeypatch):
+    pid, batch = demo
+    a,b=[r.id for r in batch.accounts]
+    s = '600941.SH'
+    end='2026-12-30'
+    post(pid,entry(a,'opening','a'),entry(b,'opening','b'),
+         entry(a,'deposit','cash',currency='CNY',amount='1000'),
+         entry(a,'buy','start',symbol=s,shares=100,price='10'))
+    with store.connect(write=True) as db:
+        db.execute("""INSERT INTO portfolio_decision(owner_id,portfolio_id,day,subject,name,action,target_bp,reason,invalidation,recorded_at)
+          VALUES(?,?,?,?,?,'设置目标',5000,'test','',?)""",(OWNER,pid,DAY,s,s,NEXT+'T16:00:00+08:00'))
+    hist=[dict(day=d,fx=None,prices={s:dict(close=q,instrument_id=1,tradeday=True)})
+          for d,q in [(DAY,10),(NEXT,12),(end,11)]]
+    monkeypatch.setattr(p,'market',lambda *args,**kwargs:dict(history=hist,actions=[]))
+    def run(lot):
+        return perf.performance(OWNER,pid,perf.Period(start=DAY,day=end,
+            policy=dict(mode='once',lots={s:lot},band_bp=300,fee_bp=10)),save=False)
+    r=run(10)
+    assert r['hold']['total']=='1100.00' and r['target']['total']=='1099.45'
+    fill,=r['target']['fills']
+    assert (fill['signal'],fill['day'],fill['shares'])==(NEXT,end,-50)
+    assert run(100)['target']['fills']==[]
+    hist[-1]['prices'][s]['tradeday']=False
+    assert run(10)['target']['pending']==[s]
+    with pytest.raises(ValidationError):
+        run(0)
+
+
+def test_target_calendar_band_and_southbound():
+    from application.portfolio_compare import simulate, Rebalance
+    s='00700.HK'
+    books={'a':dict(cash={'HKD':'1000'},positions={s:dict(symbol=s,instrument_id=3,shares='100',channel='southbound',verified_day=DAY)})}
+    records=[dict(day=DAY,recorded_at=DAY+'T12:00:00+08:00',subject=s,target_bp=5000)]
+    days=[DAY,NEXT,'2026-12-30','2027-01-04','2027-01-05']
+    history=[dict(day=d,fx='1',southbound_open=i!=2,prices={s:dict(close=10 if not i else 20,instrument_id=3,tradeday=True)}) for i,d in enumerate(days)]
+    def run(mode):
+        cfg=perf.Policy(mode=mode,lots={s:5},fee_bp=10,band_bp=300)
+        return simulate(dict(history=history),{'a'},books,{},dict(a='账户'),Rebalance(cfg,records,books,{'a'}))
+    assert run('once')['fills']==[]
+    assert run('band')['fills'][0]['day']==days[3]
+    for mode in ('month','quarter','year'):
+        r=run(mode)
+        assert r['fills'][0]['day']==days[4] and r['fills'][0]['shares']==-25
+        assert r['total']=='2999.50'
+    assert books['a']['positions'][s]['shares']=='100'
+
+
+def test_missing_cash_only_interrupts_counterfactual(demo,monkeypatch):
+    pid,batch=demo
+    a,b=[x.id for x in batch.accounts]
+    s='600941.SH'
+    post(pid,entry(a,'opening','a'),entry(b,'opening','b'),
+         entry(a,'deposit','cash',currency='CNY',amount='1000'),
+         entry(a,'buy','buy',symbol=s,shares=100,price='10'),
+         entry(a,'sell','sell',NEXT,symbol=s,shares=50,price='12'),
+         entry(a,'withdraw','out',NEXT,amount='500',currency='CNY'))
+    r=perf.performance(OWNER,pid,perf.Period(start=DAY,day=NEXT),save=False)
+    assert r['twr'] is not None and '现金不足' in r['hold']['gap'] and r['difference'] is None
