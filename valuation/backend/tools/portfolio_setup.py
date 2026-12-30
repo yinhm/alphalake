@@ -10,22 +10,96 @@ from application import store
 KEY = Path(__file__).resolve().parents[3] / 'config' / 'portfolio.token'
 
 
+LEDGER_DDL = """
+CREATE TABLE account_entry (
+    id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, account_id TEXT NOT NULL, target_id TEXT,
+    day TEXT NOT NULL, kind TEXT NOT NULL, snapshot_id INTEGER REFERENCES account_snapshot,
+    source TEXT NOT NULL, external_id TEXT NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)),
+    recorded_at TEXT NOT NULL, voided_at TEXT, void_reason TEXT,
+    UNIQUE(owner_id,account_id,source,external_id),
+    FOREIGN KEY(owner_id,account_id) REFERENCES account,
+    FOREIGN KEY(owner_id,target_id) REFERENCES account,
+    CHECK((voided_at IS NULL)=(void_reason IS NULL))
+);
+CREATE UNIQUE INDEX account_opening ON account_entry(owner_id,account_id)
+    WHERE kind='opening' AND voided_at IS NULL;
+CREATE INDEX ledger_order ON account_entry(owner_id,day,id);
+"""
+PORTFOLIO_DDL = """
+ALTER TABLE account_snapshot ADD COLUMN reason TEXT NOT NULL DEFAULT '';
+ALTER TABLE position ADD COLUMN instrument_id INTEGER;
+ALTER TABLE position ADD COLUMN channel TEXT;
+ALTER TABLE position ADD COLUMN cost TEXT;
+"""
+
+def upgrade_ledger(db):
+    from application import ledger as l, portfolio as p
+    import json
+    from decimal import Decimal
+    for index in ('account_opening','ledger_order'):
+        db.execute('DROP INDEX '+index)
+    for table in ('account_entry','position','cash_balance','account_snapshot'):
+        db.execute(f'ALTER TABLE {table} RENAME TO old_{table}')
+    # executescript commits a pending transaction. Keep all DDL and row audits atomic.
+    for sql in store.LEDGER_DDL.split(';'):
+        if sql.strip():
+            db.execute(sql)
+    for r in db.execute('SELECT * FROM old_account_entry ORDER BY id'):
+        e = json.loads(r['payload'])
+        for k in ('account_id','target_id','day','kind','snapshot_id','external_id'):
+            if e.get(k) != r[k]:
+                raise ValueError('旧流水索引和明细冲突')
+        l.insert_entry(db,r['owner_id'],e,r['source'],r['recorded_at'],r['id'],r['voided_at'],r['void_reason'])
+    for r in db.execute('SELECT * FROM old_account_snapshot ORDER BY owner_id,account_id,as_of,revision'):
+        sid,owner,aid,day = r['id'],r['owner_id'],r['account_id'],r['as_of']
+        data = dict(positions_complete=r['positions_complete'],cash_complete=r['cash_complete'],
+                    cash={k:p.money(Decimal(c)/100) for k,c in db.execute(
+                      'SELECT currency,cents FROM old_cash_balance WHERE snapshot_id=?',(sid,))},positions=[])
+        for item in db.execute('SELECT * FROM old_position WHERE snapshot_id=? ORDER BY ticker',(sid,)):
+            cost = json.loads(item['cost']) if item['cost'] else None
+            if cost:
+                cost = dict(amount=cost['amount'],currency=cost['currency'],
+                            unit_amount=cost.get('unit_amount') or p.unit_amount(cost['amount'],item['shares']))
+            data['positions'].append(dict(symbol=p.as_symbol(item['ticker']),shares=str(item['shares']),
+                    instrument_id=item['instrument_id'],channel=item['channel'],cost=cost))
+        missing = {v['symbol'] for v in data['positions'] if not v['instrument_id']}
+        if missing and p.workspace_path('alphalake.duckdb').is_file():
+            quotes = p.quotes(p.market(day,missing,day))
+            for v in data['positions']:
+                q = quotes.get(v['symbol'])
+                if q and q.get('verified_from') and q['verified_from'] <= day:
+                    v['instrument_id'] = q['instrument_id']
+        previous = p.snapshot(db,owner,aid,day)
+        p.record_balance(db,owner,aid,day,r['revision'],r['confirmed_at'],r['source_sha256'],r['reason'],previous,data,sid)
+        restored = p.snapshot(db,owner,aid,day,sid)
+        if any(restored[k]!=v for k,v in data.items()):
+            raise ValueError('对账记录还原失败')
+        if not db.execute("""SELECT 1 FROM account_entry WHERE owner_id=? AND account_id=?
+                AND kind='opening' AND day<=? AND voided_at IS NULL""",(owner,aid,day)).fetchone():
+            l.balance_entry(db,owner,aid,day,sid,r['confirmed_at'])
+    for owner,pid in db.execute('SELECT owner_id,id FROM portfolio'):
+        l.rebuild(db,owner,pid)
+    for table in ('account_entry','position','cash_balance','account_snapshot'):
+        db.execute('DROP TABLE old_'+table)
+
+
 def setup():
     path = store.database_path()
     if path.is_symlink():
         raise ValueError('用户库不能使用符号链接')
     if path.exists():
         with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=rw', uri=True)) as db:
+            db.row_factory = sqlite3.Row
             db.execute('PRAGMA foreign_keys=ON')
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2, 3, 4, 5):
+            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2, 3, 4, 5, 6):
                 # Rebuild the parent in a single transaction. Validate all child keys before commit.
                 db.execute('PRAGMA foreign_keys=OFF')
-                ddl = ((store.PORTFOLIO_DDL if version == 1 else '') +
+                ddl = ((PORTFOLIO_DDL if version == 1 else '') +
                        (store.SESSION_DDL if version < 3 else '') +
-                       (store.LEDGER_DDL if version < 4 else ''))
+                       (LEDGER_DDL if version < 4 else ''))
                 with db:
-                    if version == 5:
+                    if version >= 5:
                         db.execute('BEGIN IMMEDIATE')
                     else:
                         db.executescript('BEGIN IMMEDIATE;\n' + ddl + store.ACCOUNT_DDL.replace(
@@ -44,6 +118,9 @@ def setup():
                         db.execute('DROP TABLE account')
                         db.execute('ALTER TABLE new_account RENAME TO account')
                     db.execute('DROP TABLE IF EXISTS portfolio_view')
+                    if db.execute('PRAGMA foreign_key_check').fetchone():
+                        raise ValueError('用户库外键不完整')
+                    upgrade_ledger(db)
                     db.execute(f'PRAGMA user_version={store.VERSION}')
                     store.check(db)
                     if db.execute('PRAGMA foreign_key_check').fetchone():

@@ -8,7 +8,7 @@ from data_sources.paths import workspace_path
 from knowledge.schema import DDL as KB_DDL
 
 APP_ID = 0x414C414B
-VERSION = 6
+VERSION = 7
 ACCOUNT_DDL = """
 CREATE TABLE account (
     owner_id TEXT NOT NULL, id TEXT NOT NULL, portfolio_id TEXT NOT NULL, alias TEXT NOT NULL,
@@ -18,31 +18,77 @@ CREATE TABLE account (
     FOREIGN KEY(owner_id,portfolio_id) REFERENCES portfolio
 );
 """
-LEDGER_DDL = """
-CREATE TABLE account_entry (
-    id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, account_id TEXT NOT NULL, target_id TEXT,
-    day TEXT NOT NULL, kind TEXT NOT NULL, snapshot_id INTEGER REFERENCES account_snapshot,
-    source TEXT NOT NULL, external_id TEXT NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)),
-    recorded_at TEXT NOT NULL, voided_at TEXT, void_reason TEXT,
-    UNIQUE(owner_id,account_id,source,external_id),
-    FOREIGN KEY(owner_id,account_id) REFERENCES account,
-    FOREIGN KEY(owner_id,target_id) REFERENCES account,
-    CHECK((voided_at IS NULL)=(void_reason IS NULL))
-);
-CREATE UNIQUE INDEX account_opening ON account_entry(owner_id,account_id)
-    WHERE kind='opening' AND voided_at IS NULL;
-CREATE INDEX ledger_order ON account_entry(owner_id,day,id);
-"""
 SESSION_DDL = """
 CREATE TABLE portfolio_session (
     digest TEXT PRIMARY KEY NOT NULL, expires_at INTEGER NOT NULL
 );
 """
+LEDGER_DDL = """
+CREATE TABLE reconciliation (
+    id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, account_id TEXT NOT NULL, as_of TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK(revision>0), confirmed_at TEXT NOT NULL, source_sha256 TEXT NOT NULL,
+    positions_complete INTEGER NOT NULL CHECK(positions_complete IN (0,1)),
+    cash_complete INTEGER NOT NULL CHECK(cash_complete IN (0,1)),
+    parent_id INTEGER REFERENCES reconciliation, reason TEXT NOT NULL,
+    UNIQUE(owner_id,account_id,as_of,revision),
+    FOREIGN KEY(owner_id,account_id) REFERENCES account
+);
+CREATE TABLE reconciliation_position (
+    reconciliation_id INTEGER NOT NULL REFERENCES reconciliation, ticker TEXT NOT NULL,
+    shares INTEGER CHECK(shares>0), instrument_id INTEGER, channel TEXT,
+    unit_cost TEXT, cost_currency TEXT CHECK(cost_currency IN ('CNY','HKD')), cost_cents INTEGER,
+    CHECK ((unit_cost IS NULL)=(cost_cents IS NULL) AND (unit_cost IS NULL)=(cost_currency IS NULL)),
+    PRIMARY KEY(reconciliation_id,ticker)
+);
+CREATE TABLE reconciliation_cash (
+    reconciliation_id INTEGER NOT NULL REFERENCES reconciliation, currency TEXT NOT NULL CHECK(currency IN ('CNY','HKD')),
+    cents INTEGER CHECK(cents>=0), PRIMARY KEY(reconciliation_id,currency)
+);
+CREATE TABLE account_entry (
+    id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, account_id TEXT NOT NULL, target_id TEXT,
+    day TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('opening','balance','deposit','withdraw','buy',
+        'sell','dividend','fx','transfer','cash_transfer','adjust')),
+    snapshot_id INTEGER REFERENCES reconciliation, source TEXT NOT NULL, external_id TEXT NOT NULL,
+    symbol TEXT, instrument_id INTEGER, name TEXT, channel TEXT, target_channel TEXT,
+    shares INTEGER CHECK(shares>0), price TEXT, currency TEXT CHECK(currency IN ('CNY','HKD')),
+    amount TEXT, received TEXT, fee TEXT NOT NULL, tax TEXT, note TEXT NOT NULL,
+    recorded_at TEXT NOT NULL, voided_at TEXT, void_reason TEXT,
+    UNIQUE(owner_id,account_id,source,external_id),
+    FOREIGN KEY(owner_id,account_id) REFERENCES account,
+    FOREIGN KEY(owner_id,target_id) REFERENCES account,
+    CHECK((voided_at IS NULL)=(void_reason IS NULL)),
+    CHECK(kind!='balance' OR snapshot_id IS NOT NULL)
+);
+CREATE UNIQUE INDEX account_opening ON account_entry(owner_id,account_id)
+    WHERE kind='opening' AND voided_at IS NULL;
+CREATE INDEX ledger_order ON account_entry(owner_id,day,id);
+CREATE TABLE account_balance (
+    owner_id TEXT NOT NULL, account_id TEXT NOT NULL, day TEXT NOT NULL, opening TEXT NOT NULL,
+    snapshot_id INTEGER REFERENCES reconciliation, updated TEXT NOT NULL, traded INTEGER NOT NULL,
+    PRIMARY KEY(owner_id,account_id), FOREIGN KEY(owner_id,account_id) REFERENCES account
+);
+CREATE TABLE position (
+    owner_id TEXT NOT NULL, account_id TEXT NOT NULL, ticker TEXT NOT NULL, instrument_id INTEGER,
+    shares INTEGER NOT NULL CHECK(shares>0), verified_day TEXT NOT NULL, channel TEXT,
+    unit_cost TEXT, cost_currency TEXT CHECK(cost_currency IN ('CNY','HKD')), cost_cents INTEGER,
+    basis TEXT CHECK(basis IN ('remaining','diluted')), cost_source TEXT,
+    PRIMARY KEY(owner_id,account_id,ticker),
+    FOREIGN KEY(owner_id,account_id) REFERENCES account_balance ON DELETE CASCADE
+);
+CREATE TABLE cash_balance (
+    owner_id TEXT NOT NULL, account_id TEXT NOT NULL, currency TEXT NOT NULL CHECK(currency IN ('CNY','HKD')),
+    cents INTEGER NOT NULL CHECK(cents>=0), PRIMARY KEY(owner_id,account_id,currency),
+    FOREIGN KEY(owner_id,account_id) REFERENCES account_balance ON DELETE CASCADE
+);
+CREATE TABLE portfolio_daily (
+    owner_id TEXT NOT NULL, portfolio_id TEXT NOT NULL, start_day TEXT NOT NULL, day TEXT NOT NULL,
+    total_cents INTEGER, nav TEXT, twr TEXT, incoming_cents INTEGER, outgoing_cents INTEGER,
+    inputs_sha256 TEXT NOT NULL, computed_at TEXT NOT NULL,
+    PRIMARY KEY(owner_id,portfolio_id,start_day,day),
+    FOREIGN KEY(owner_id,portfolio_id) REFERENCES portfolio
+);
+"""
 PORTFOLIO_DDL = """
-ALTER TABLE account_snapshot ADD COLUMN reason TEXT NOT NULL DEFAULT '';
-ALTER TABLE position ADD COLUMN instrument_id INTEGER;
-ALTER TABLE position ADD COLUMN channel TEXT;
-ALTER TABLE position ADD COLUMN cost TEXT;
 CREATE UNIQUE INDEX portfolio_name ON portfolio(owner_id,name);
 CREATE TABLE portfolio_limit (
     id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, portfolio_id TEXT NOT NULL,
@@ -101,24 +147,6 @@ CREATE TABLE portfolio (
     PRIMARY KEY(owner_id,id)
 );
 {ACCOUNT_DDL}
-CREATE TABLE account_snapshot (
-    id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, account_id TEXT NOT NULL, as_of TEXT NOT NULL,
-    revision INTEGER NOT NULL CHECK(revision>0), confirmed_at TEXT NOT NULL, source_sha256 TEXT NOT NULL,
-    positions_complete INTEGER NOT NULL CHECK(positions_complete IN (0,1)),
-    cash_complete INTEGER NOT NULL CHECK(cash_complete IN (0,1)),
-    UNIQUE(owner_id,account_id,as_of,revision),
-    FOREIGN KEY(owner_id,account_id) REFERENCES account
-);
-CREATE TABLE position (
-    snapshot_id INTEGER REFERENCES account_snapshot, ticker TEXT NOT NULL,
-    shares INTEGER NOT NULL CHECK(typeof(shares)='integer' AND shares>0),
-    PRIMARY KEY(snapshot_id,ticker)
-);
-CREATE TABLE cash_balance (
-    snapshot_id INTEGER REFERENCES account_snapshot, currency TEXT NOT NULL CHECK(currency IN ('CNY','HKD')),
-    cents INTEGER NOT NULL CHECK(typeof(cents)='integer' AND cents>=0),
-    PRIMARY KEY(snapshot_id,currency)
-);
 {PORTFOLIO_DDL}
 {SESSION_DDL}
 {LEDGER_DDL}

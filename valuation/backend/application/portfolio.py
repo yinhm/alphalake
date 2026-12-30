@@ -36,11 +36,8 @@ class Input(BaseModel):
 
 
 class Cost(Input):
-    unit_amount: str = Field(pattern=r'^(0|[1-9][0-9]{0,13})(\.[0-9]{1,15})?$')
+    unit_amount: str = Field(pattern=r'^-?(0|[1-9][0-9]{0,13})(\.[0-9]{1,15})?$')
     currency: Currency
-    basis: Literal['remaining', 'diluted']
-    fees: bool
-    source: Label
 
 
 class Holding(Input):
@@ -205,7 +202,7 @@ def close_account(db, owner, pid, aid, req):
         WHERE owner_id=? AND portfolio_id=? AND id=? AND start_date<? AND end_date IS NULL
         AND NOT EXISTS(SELECT 1 FROM account_entry e WHERE e.owner_id=account.owner_id
             AND (e.account_id=account.id OR e.target_id=account.id) AND e.voided_at IS NULL AND e.day>=?)
-        AND NOT EXISTS(SELECT 1 FROM account_snapshot s WHERE s.owner_id=account.owner_id
+        AND NOT EXISTS(SELECT 1 FROM reconciliation s WHERE s.owner_id=account.owner_id
             AND s.account_id=account.id AND s.as_of>=?)""", (req.day, owner, pid, aid, req.day, req.day, req.day))
     if not changed.rowcount:
         fail('请选择开户日及最后一笔记录之后的日期，且账户尚未停用')
@@ -236,22 +233,60 @@ def unit_amount(total, shares):
         return format(D(total) / D(shares), '.15f').rstrip('0').rstrip('.') or '0'
 
 
+def cents(value):
+    return int(D(value) * 100) if value is not None else None
+
+
+def cost_fields(item):
+    cost = item.get('cost')
+    return (cost['unit_amount'], cost['currency'], cents(cost['amount'])) if cost else (None, None, None)
+
+
+def read_position(row):
+    cost = None
+    if row['unit_cost'] is not None:
+        cost = dict(unit_amount=row['unit_cost'], currency=row['cost_currency'], amount=money(D(row['cost_cents']) / 100))
+        if 'basis' in row.keys():
+            cost.update(basis=row['basis'], source=row['cost_source'])
+    return dict(symbol=as_symbol(row['ticker']), shares=str(row['shares']), channel=row['channel'],
+                instrument_id=row['instrument_id'], cost=cost)
+
+
 def snapshot(db, owner, aid, day, sid=None):
-    row = db.execute("""SELECT id,as_of,revision,confirmed_at,source_sha256,positions_complete,cash_complete,reason
-        FROM account_snapshot WHERE owner_id=? AND account_id=? AND as_of<=? AND (? IS NULL OR id=?)
-        ORDER BY as_of DESC,revision DESC LIMIT 1""", (owner, aid, day, sid, sid)).fetchone()
+    row = db.execute("""SELECT * FROM reconciliation WHERE owner_id=? AND account_id=? AND as_of<=?
+        AND (? IS NULL OR id=?) ORDER BY as_of DESC,revision DESC LIMIT 1""", (owner, aid, day, sid, sid)).fetchone()
     if not row:
         return None
-    positions = [dict(symbol=as_symbol(p['ticker']), shares=str(p['shares']), channel=p['channel'],
-                      cost=json.loads(p['cost']) if p['cost'] else None, instrument_id=p['instrument_id'])
-                 for p in db.execute('SELECT * FROM position WHERE snapshot_id=? ORDER BY ticker', (row['id'],))]
-    for item in positions:
-        cost = item['cost']
-        if cost and 'unit_amount' not in cost:
-            cost['unit_amount'] = unit_amount(cost['amount'], item['shares'])
-    cash = {k: money(D(v) / 100) for k, v in db.execute(
-        'SELECT currency,cents FROM cash_balance WHERE snapshot_id=?', (row['id'],))}
-    return dict(**row, positions=positions, cash=cash)
+    # Each confirmation references its exact predecessor. A later backfill cannot change that chain.
+    chain = """WITH RECURSIVE chain(id,depth) AS (SELECT ?,0 UNION ALL
+        SELECT r.parent_id,c.depth+1 FROM chain c JOIN reconciliation r USING(id)
+        WHERE r.parent_id IS NOT NULL AND r.owner_id=? AND r.account_id=?) """
+    args = row['id'], owner, aid
+    positions = [read_position(v) for v in db.execute(chain + """SELECT * FROM (
+        SELECT p.*,row_number() OVER(PARTITION BY ticker ORDER BY depth) n
+        FROM reconciliation_position p JOIN chain c ON p.reconciliation_id=c.id)
+        WHERE n=1 AND shares IS NOT NULL ORDER BY ticker""", args)]
+    cash = {k: money(D(v) / 100) for k, v in db.execute(chain + """SELECT currency,cents FROM (
+        SELECT p.*,row_number() OVER(PARTITION BY currency ORDER BY depth) n
+        FROM reconciliation_cash p JOIN chain c ON p.reconciliation_id=c.id)
+        WHERE n=1 AND cents IS NOT NULL""", args)}
+    return dict(row, positions=positions, cash=cash)
+
+
+def record_balance(db, owner, aid, day, rev, stamp, checksum, reason, old, data, sid=None):
+    sid = db.execute("""INSERT INTO reconciliation VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+        (sid, owner, aid, day, rev, stamp, checksum, data['positions_complete'], data['cash_complete'],
+         old and old['id'], reason)).lastrowid
+    positions = {v['symbol']:v for v in data['positions']}
+    for change in differences(old, data):
+        k = change['key']
+        if k in ('CNY','HKD'):
+            db.execute('INSERT INTO reconciliation_cash VALUES(?,?,?)', (sid,k,cents(change['after'])))
+        else:
+            v = positions.get(k, {})
+            db.execute('INSERT INTO reconciliation_position VALUES(?,?,?,?,?,?,?,?)',
+                       (sid,ticker(k),v.get('shares'),v.get('instrument_id'),v.get('channel'),*cost_fields(v)))
+    return sid
 
 
 def scope(db, owner, pid, day):
@@ -291,7 +326,7 @@ def normalize(req, prices, current):
                 with localcontext() as ctx:
                     ctx.prec = 48
                     total = money(D(p.cost.unit_amount) * D(p.shares))
-                if D(total) >= 10**14:
+                if abs(D(total)) >= 10**14:
                     fail(f'{alias} · {p.symbol} 总成本过大，请检查单位成本和数量')
                 item['cost'].update(amount=total, unit_amount=format(D(p.cost.unit_amount), 'f').rstrip('0').rstrip('.')
                                     if '.' in p.cost.unit_amount else p.cost.unit_amount)
@@ -323,6 +358,8 @@ def confirm(owner, pid, req):
         current = {a['id']: a for a in scope(db, owner, pid, req.day)}
         if any(a.id not in current for a in req.accounts):
             fail('成员已变更，请重新预览', 409)
+        from application import ledger
+        history = ledger.entries(db, owner, pid)
         data = normalize(req, prices, current)
         summary = []
         changed = []
@@ -347,9 +384,9 @@ def confirm(owner, pid, req):
                     warnings.append(f'{code} · {reason}。可保存持仓，补齐当日行情后刷新。')
                 elif q['list_code'] == 'outside':
                     warnings.append(f'{code} · 不在追踪名单内，后续行情需另行同步。')
-            summary.append(dict(alias=a['alias'], changes=changes, warnings=warnings,
+            summary.append(dict(trading=ledger.trading(history, aid, req.day), alias=a['alias'], changes=changes, warnings=warnings,
                                 previous=old and old['as_of'], correcting=bool(same_day and aid in changed)))
-        token = digest([owner, pid, req.day, req.reason, data, [current[id] for id in sorted(data)]])
+        token = digest([owner, pid, req.day, req.reason, data, history, [current[id] for id in sorted(data)]])
         if req.digest is None:
             return dict(digest=token, summary=summary, values=data,
                         names={s: q['name'] for s, q in prices.items() if q})
@@ -364,14 +401,11 @@ def confirm(owner, pid, req):
         for aid in changed:
             old, v = current[aid]['snapshot'], data[aid]
             rev = old['revision'] + 1 if old and old['as_of'] == req.day else 1
-            sid = db.execute("""INSERT INTO account_snapshot(owner_id,account_id,as_of,revision,confirmed_at,
-                source_sha256,positions_complete,cash_complete,reason) VALUES(?,?,?,?,?,?,?,?,?)""",
-                (owner, aid, req.day, rev, now(), digest(v), v['positions_complete'], v['cash_complete'], req.reason)).lastrowid
-            db.executemany('INSERT INTO position(snapshot_id,ticker,shares,instrument_id,channel,cost) VALUES(?,?,?,?,?,?)',
-                [(sid, ticker(p['symbol']), int(p['shares']), p['instrument_id'], p['channel'],
-                  dump(p['cost']) if p['cost'] else None) for p in v['positions']])
-            db.executemany('INSERT INTO cash_balance VALUES(?,?,?)',
-                           [(sid, k, int(D(m) * 100)) for k, m in v['cash'].items()])
+            stamp = now()
+            sid = record_balance(db, owner, aid, req.day, rev, stamp, digest(v), req.reason, old, v)
+            if not ledger.trading(history, aid, req.day):
+                ledger.balance_entry(db, owner, aid, req.day, sid, stamp)
+        ledger.rebuild(db, owner, pid)
         return dict(saved=len(changed))
 
 PRICE_ERRORS = {'calendar_missing': '缺交易日历', 'calendar_conflict': '日历与行情冲突', 'before_listing': '尚未上市',
@@ -531,7 +565,7 @@ def holdings(day, accounts, body):
                         channel=channel(a['region'], s) if a['region'] else p['channel'],
                         value=None if issue else quantity * q['close'] * q['fx_cny'])
             cost = p['cost']
-            if not issue and cost and cost['basis'] == 'remaining' and cost['currency'] == q['currency']:
+            if not issue and cost and cost['currency'] == q['currency']:
                 item['cost_delta'] = money(quantity * q['close'] - D(cost['amount']))
             items.append(item)
         for ccy, amount in snap['cash'].items():

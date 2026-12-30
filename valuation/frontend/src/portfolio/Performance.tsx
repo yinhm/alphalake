@@ -11,7 +11,7 @@ export default function Performance({pid,day,detail,api,run}:{pid:string;day:str
   const [start,setStart]=useState(earliest??'')
   const [period,setPeriod]=useState<Period>()
   const [nav,setNav]=useState(false)
-  if(!ready) return <section className="pf-panel"><h2>收益分析</h2><p>请到“交易流水”为每个账户设置期初，并登记区间内的资金进出和成交。</p></section>
+  if(!ready) return <section className="pf-panel"><h2>收益分析</h2><p>请为每个账户完整确认持仓与现金，或从零余额开始，并登记区间内的资金进出和成交。</p></section>
   const end=period?.points.at(-1)
   const numeric=period?.points.map(r=>({day:r.day,nav:r.nav===null?null:Number(r.nav),
     ...Object.fromEntries(lines.map(([key])=>[key,r[key]===null?null:Number(r[key])]))}))

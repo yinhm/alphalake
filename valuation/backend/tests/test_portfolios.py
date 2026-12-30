@@ -93,6 +93,11 @@ def test_portfolio_daily_view_and_revisions(demo, monkeypatch):
     r.accounts[0].cash['CNY'] = '20003.33'
     assert confirm(pid, r) == 2
     assert value(pid, NEXT)['difference']['balance'] == '3.33'
+    with store.connect() as db:
+        assert db.execute('SELECT count(*) FROM reconciliation_position').fetchone()[0] == 4
+        assert db.execute('SELECT count(*) FROM reconciliation_cash').fetchone()[0] == 3
+    with pytest.raises(HTTPException, match='重新确认'):
+        perf.performance(OWNER,pid,perf.Period(start=DAY,day=NEXT))
     assert value(pid, DAY)['total'] == v['total']
     def gap(*args):
         body = prices(*args)
@@ -134,7 +139,7 @@ def test_edit_conflict_and_explicit_removal(demo):
     with pytest.raises(ValidationError):
         p.Batch.model_validate(dict(day=DAY, accounts=[dict(r.accounts[0].model_dump(), cash={'CNY': '-1'})]))
     with store.connect() as db:
-        assert db.execute('SELECT count(*) FROM account_snapshot').fetchone()[0] == 3
+        assert db.execute('SELECT count(*) FROM reconciliation').fetchone()[0] == 3
 
 
 def test_cash_only_zero_and_unverified(demo):
@@ -276,6 +281,32 @@ def test_remote_session_is_private_and_revocable(local):
     assert second.get(url).status_code == 401
 
 
+V6_BALANCES = """
+CREATE TABLE account_snapshot (
+    id INTEGER PRIMARY KEY, owner_id TEXT NOT NULL, account_id TEXT NOT NULL, as_of TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK(revision>0), confirmed_at TEXT NOT NULL, source_sha256 TEXT NOT NULL,
+    positions_complete INTEGER NOT NULL CHECK(positions_complete IN (0,1)),
+    cash_complete INTEGER NOT NULL CHECK(cash_complete IN (0,1)),
+    UNIQUE(owner_id,account_id,as_of,revision),
+    FOREIGN KEY(owner_id,account_id) REFERENCES account
+);
+CREATE TABLE position (
+    snapshot_id INTEGER REFERENCES account_snapshot, ticker TEXT NOT NULL,
+    shares INTEGER NOT NULL CHECK(typeof(shares)='integer' AND shares>0),
+    PRIMARY KEY(snapshot_id,ticker)
+);
+CREATE TABLE cash_balance (
+    snapshot_id INTEGER REFERENCES account_snapshot, currency TEXT NOT NULL CHECK(currency IN ('CNY','HKD')),
+    cents INTEGER NOT NULL CHECK(typeof(cents)='integer' AND cents>=0),
+    PRIMARY KEY(snapshot_id,currency)
+);
+"""
+
+
+def old_schema():
+    return store.SCHEMA.replace(store.LEDGER_DDL,V6_BALANCES+portfolio_setup.PORTFOLIO_DDL+portfolio_setup.LEDGER_DDL)
+
+
 OLD_ACCOUNTS = """
 CREATE TABLE account(owner_id TEXT,id TEXT,alias TEXT,PRIMARY KEY(owner_id,id));
 CREATE TABLE portfolio_account(owner_id TEXT,portfolio_id TEXT,account_id TEXT,start_date TEXT,end_date TEXT,
@@ -289,13 +320,13 @@ def test_upgrade_preserves_owners(tmp_path, monkeypatch, version):
     monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
     monkeypatch.setattr(portfolio_setup, 'KEY', tmp_path / 'key')
     with sqlite3.connect(store.database_path()) as db:
-        schema = store.SCHEMA.replace(store.ACCOUNT_DDL, OLD_ACCOUNTS)
+        schema = old_schema().replace(store.ACCOUNT_DDL, OLD_ACCOUNTS)
         if version < 4:
-            schema = schema.replace(store.LEDGER_DDL, '')
+            schema = schema.replace(portfolio_setup.LEDGER_DDL, '')
         if version < 3:
             schema = schema.replace(store.SESSION_DDL, '')
         if version == 1:
-            schema = schema.replace(store.PORTFOLIO_DDL, '')
+            schema = schema.replace(portfolio_setup.PORTFOLIO_DDL, '')
         db.executescript(schema + f'PRAGMA user_version={version};')
         db.execute("INSERT INTO portfolio VALUES('prior','main','原组合')")
         db.execute("INSERT INTO account VALUES('prior','a','旧账户')")
@@ -519,6 +550,12 @@ def test_performance_flows_benchmarks_and_partial(demo, monkeypatch):
     missing = perf.performance(OWNER,pid,period)
     assert missing['twr'] is missing['xirr'] is missing['profit'] is None
     assert missing['points'][-1]['issues']
+    with store.connect() as db:
+        assert db.execute('SELECT count(*) FROM portfolio_daily').fetchone()[0] == 2
+        assert db.execute('SELECT total_cents FROM portfolio_daily WHERE day=?',(NEXT,)).fetchone()[0] is None
+    post(pid, entry(a,'deposit','new',NEXT,currency='CNY',amount='1'))
+    with store.connect() as db:
+        assert not db.execute('SELECT 1 FROM portfolio_daily').fetchone()
     assert perf.xirr({'2025-01-01':-100,'2026-01-01':110})=='10.00'
     assert perf.xirr({'2025-01-01':-100,'2026-01-01':90})=='-10.00'
     assert perf.xirr({'2023-01-01':-100,'2024-01-01':230,'2024-12-31':-132}) is None
@@ -603,7 +640,7 @@ def test_cost_per_share_and_account_routes(demo):
     pid, batch = demo
     pos = batch.accounts[0].positions[0]
     pos.shares = '3'
-    pos.cost = p.Cost(unit_amount='78.1250', currency='CNY', basis='remaining', fees=True, source='交割单')
+    pos.cost = p.Cost(unit_amount='78.1250', currency='CNY')
     with pytest.raises(ValidationError):
         p.Holding(**pos.model_dump(), channel='hongkong')
     with pytest.raises(ValidationError):
@@ -656,7 +693,7 @@ def test_transfer_and_dividend_use_account_channel(demo):
 def test_upgrade_rejects_shared_accounts_atomically(tmp_path, monkeypatch):
     monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
     with sqlite3.connect(store.database_path()) as db:
-        db.executescript(store.SCHEMA.replace(store.ACCOUNT_DDL, OLD_ACCOUNTS) + 'PRAGMA user_version=4;')
+        db.executescript(old_schema().replace(store.ACCOUNT_DDL, OLD_ACCOUNTS) + 'PRAGMA user_version=4;')
         db.execute("INSERT INTO account VALUES('prior','a','旧账户')")
         for pid in ('left', 'right'):
             db.execute("INSERT INTO portfolio VALUES('prior',?,?)", (pid,pid))
@@ -746,25 +783,29 @@ def test_date_view_http_read_only_and_stale_action(local, demo, monkeypatch):
         assert not p.active_limits(db, OWNER, pid, DAY)
 
 
-def test_v5_upgrade_retires_only_derived_views(demo):
-    pid, batch = demo
-    confirm(pid, batch)
-    with store.connect(write=True) as db:
-        sid = p.snapshot(db, OWNER, batch.accounts[0].id, DAY)['id']
-    post(pid, entry(batch.accounts[0].id,'opening','o',snapshot_id=sid))
-    v = value(pid)
-    p.view(OWNER, pid, DAY, p.Limit(day=DAY,digest=v['digest'],subject='company:13',max_bp=4000,reason='集中度'))
-    before = value(pid)
-    with store.connect(write=True) as db:
+@pytest.mark.parametrize('version',[5,6])
+def test_upgrade_keeps_cash_and_trades(tmp_path,monkeypatch,version):
+    monkeypatch.setenv('ALPHALAKE_WORKSPACE',str(tmp_path))
+    monkeypatch.setattr(portfolio_setup,'KEY',tmp_path/'key')
+    with sqlite3.connect(store.database_path()) as db:
+        db.executescript(old_schema()+f'PRAGMA user_version={version};')
+        db.execute("INSERT INTO portfolio VALUES('local','p','测试')")
+        db.execute("INSERT INTO account VALUES('local','a','p','账户','mainland',?,NULL)",(DAY,))
+        db.execute("INSERT INTO account_snapshot VALUES(1,'local','a',?,1,'t','sha',1,1,'')",(DAY,))
+        db.execute("INSERT INTO cash_balance VALUES(1,'CNY',12000)")
         db.execute('CREATE TABLE portfolio_view (version INTEGER, result TEXT)')
-        db.execute("INSERT INTO portfolio_view VALUES(1,'{}')")
-        db.execute('PRAGMA user_version=5')
+        for i,e in enumerate([entry('a','opening','o',snapshot_id=1),entry('a','deposit','d',NEXT,currency='CNY',amount='88')],1):
+            payload=l.Entry(**e).model_dump(exclude_none=True)
+            db.execute("""INSERT INTO account_entry VALUES(?,'local','a',NULL,?,?,?,'manual',?,?,'t',NULL,NULL)""",
+                (i,e['day'],e['kind'],e.get('snapshot_id'),e['external_id'],p.dump(payload)))
     portfolio_setup.setup()
     portfolio_setup.setup()
-    assert value(pid)==before
     with store.connect() as db:
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='portfolio_view'").fetchone()
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        assert db.execute('SELECT cents FROM cash_balance').fetchone()[0]==20800
+        assert l.rolled(db,OWNER,'p',DAY)[0]['snapshot']['cash']=={'CNY':'120.00'}
+        assert db.execute("SELECT amount FROM account_entry WHERE id=2").fetchone()[0]=='88'
 
 
 def test_fund_positions_and_untracked_warnings(demo, monkeypatch):
@@ -824,3 +865,23 @@ def test_latest_price_and_later_identity_are_view_only(demo, monkeypatch):
     assert value(pid)['total'] is None
     with store.connect() as db:
         assert db.execute("SELECT instrument_id FROM position WHERE ticker='HKEX:00700'").fetchone()[0] is None
+
+
+def test_initial_diluted_cost_sale_and_void(demo):
+    pid, batch = demo
+    a = batch.accounts[0]
+    a.positions[0].cost = p.Cost(unit_amount='10', currency='CNY')
+    confirm(pid, batch)
+    post(pid, entry(a.id, 'sell', 'partial', NEXT, symbol='sh600941', shares=100, price='101', fee='5'))
+    book = get_book(pid)
+    sale = next(e for e in book['entries'] if e['kind'] == 'sell')
+    assert sale['realized'] is None
+    assert book['balances'][a.id]['cash']['CNY'] == '30095.00'
+    with store.connect() as db:
+        assert tuple(db.execute("SELECT shares,cost_cents,basis FROM position WHERE account_id=? AND cost_cents IS NOT NULL",
+                                (a.id,)).fetchone()) == (400, -509500, 'diluted')
+    assert get_book(pid, DAY)['balances'][a.id]['cash']['CNY'] == '20000.00'
+    post(pid, void_id=sale['id'], reason='重复')
+    restored = get_book(pid)['balances'][a.id]
+    assert not restored['traded']
+    assert next(x for x in restored['positions'] if x['symbol']=='sh600941')['cost']['amount']=='5000.00'

@@ -23,8 +23,8 @@ function Holding({p}:{p:Line}){
         </>}
       </p>
       {p.issue&&<p className="pf-warn">{p.issue}{p.last_close?' · 最近记录 '+Number(p.last_close)+'，未使用':''}</p>}
-      {cost&&<p>{cost.basis==='remaining'?'剩余仓位':'券商摊薄'} · 每{unit(p.ticker)} {cost.unit_amount} {cost.currency} · 合计 {fmt(cost.amount)} {cost.currency} · {cost.fees?'含费':'不含费'} · {cost.source}
-        {p.cost_delta!=null&&' · 原币未实现差额 '+fmt(p.cost_delta)}</p>}
+      {cost&&<p>{cost.basis==='remaining'?'移动加权':cost.source||'券商摊薄'} · 每{unit(p.ticker)} {cost.unit_amount} {cost.currency} · 合计 {fmt(cost.amount)} {cost.currency}
+        {p.cost_delta!=null&&(cost.basis==='remaining'?' · 原币未实现差额 ':' · 摊薄差额 ')+fmt(p.cost_delta)}</p>}
     </div>
     <small>{p.issuer&&<>{p.price_source?.toUpperCase()} {p.price_date??'无价格'} {p.price_status==='closed_carried'?'休市沿用':p.price_status==='last_available'?'沿用最近收盘价':''} {p.price_version?' #'+p.price_version:''}<br/></>}
       {p.currency==='HKD'?'SAFE '+(p.fx_date??'无汇率'):p.currency==='CNY'?'人民币原币':'身份待核'} · {pct(p.weight)}</small>

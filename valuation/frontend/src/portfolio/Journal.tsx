@@ -3,7 +3,7 @@ import { ArrowRight, BookOpen, Undo2 } from 'lucide-react'
 import { unit, channels, regions, route, fmt, symbol, type Activity, type Api, type Detail, type LedgerBalance, type Projection, type Run } from './types'
 
 const actions:Record<string,string> = {buy:'买入',sell:'卖出',dividend:'现金分红',deposit:'入金',withdraw:'出金',
-  transfer:'证券转仓',cash_transfer:'现金划转',fx:'换汇',adjust:'核定股数',opening:'期初'}
+  transfer:'证券转仓',cash_transfer:'现金划转',fx:'换汇',adjust:'核定股数',opening:'期初',balance:'收盘余额'}
 const currency=(e:Activity)=>e.currency??(e.symbol?.startsWith('HK')?'HKD':'CNY')
 const opposite=(c:string)=>c==='HKD'?'CNY':'HKD'
 type Props = {pid:string;day:string;detail:Detail;api:Api;run:Run;discard:()=>boolean;
@@ -40,6 +40,8 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
   if (!member) return <section className="pf-panel">先在“账户与持仓”添加账户。可从零余额开始，也可使用已确认的期初持仓。</section>
   const book=balances[account], snap=member.snapshot
   const name=(id:string)=>accounts.find(a=>a.id===id)?.alias??'原账户'
+  const earliest=book?.snapshot_id?new Date(Date.parse(book.opening)+86400000).toISOString().slice(0,10):book?.opening
+  const tooEarly=!!earliest&&day<earliest
   const targets=accounts.filter(a=>a.id!==account&&balances[a.id])
   const trade=['buy','sell'].includes(kind)
   const stock=trade||['transfer','dividend','adjust'].includes(kind)
@@ -78,14 +80,14 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
             if(discard()){setAccount(e.target.value);setCode('');setPending(undefined);changed(false)}
           }}>{accounts.map(a=><option key={a.id} value={a.id}>{a.alias} · {a.region?regions[a.region]:'地区待确认'}{balances[a.id]?'':' · 未启用'}</option>)}</select></label>
           {book&&<label>业务类型<select aria-label="业务类型" value={kind} onChange={e=>{setKind(e.target.value);setCode('')}}>
-            {Object.entries(actions).filter(([k])=>k!=='opening').map(([k,v])=><option key={k} value={k}>{v}</option>)}
+            {Object.entries(actions).filter(([k])=>k!=='opening'&&k!=='balance').map(([k,v])=><option key={k} value={k}>{v}</option>)}
           </select></label>}
         </div>
         {!book?<div className="pf-note">{snap?
           validOpening?'从 '+snap.as_of+' 已确认持仓开始，次日起记账。':'请先在“账户与持仓”完整确认期初持仓及现金。':
           '从 '+day+' 零余额开始，当天即可入金。已有持仓请先在“账户与持仓”确认期初快照。'}</div>:<>
         <div className="pf-inline" key={kind}>
-          <label>发生日期<input type="date" name="day" defaultValue={day} min={book.opening} max={day} required/></label>
+          <label>发生日期<input type="date" name="day" defaultValue={day} min={earliest} max={day} required/></label>
           {stock&&<label>证券代码<input name="symbol" required value={code} onChange={e=>setCode(e.target.value)} autoComplete="off" placeholder="600941 / 00700" list="pf-symbols"/></label>}
           {stock&&kind!=='dividend'&&<label>{(kind==='adjust'?'核定后总':'')+unit(code)+'数'}<input inputMode="numeric" name="shares" required pattern="[1-9][0-9]{0,11}"/></label>}
           {trade&&<label>成交单价（原币）<input name="price" required inputMode="decimal" placeholder={'每'+unit(code)} /></label>}
@@ -99,6 +101,7 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
           <label>{kind==='adjust'?'核对依据':'备注'}<input name="note" required={kind==='adjust'} maxLength={200}/></label>
         </div>
         <datalist id="pf-symbols">{book.positions.map(x=><option key={x.symbol} value={x.symbol}/>)}</datalist>
+        {!cancel&&tooEarly&&<p className="pf-alert">已登记所选日收盘余额，请切换至 {earliest} 或之后登记流水。</p>}
         {transfer&&!targets.length&&<p className="pf-alert">请先在本组合启用另一个账户。</p>}
         {stock&&<div className="pf-note">持有渠道 · <b>{route(member.region,code)}</b>
           {dividend&&' · 请按该渠道的实收记录填写税费，开户地区不能单独确定税率。'}</div>}
@@ -106,7 +109,7 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
         </>}
         </>}
         <div className="pf-inline">
-          <button className="pf-primary" disabled={!!pending||(!cancel&&(!book?!validOpening:transfer&&!targets.length))}>{cancel?'预览撤销':book?'预览入账':'预览期初'}<ArrowRight size={15}/></button>
+          <button className="pf-primary" disabled={!!pending||(!cancel&&(!book?!validOpening:tooEarly||transfer&&!targets.length))}>{cancel?'预览撤销':book?'预览入账':'预览期初'}<ArrowRight size={15}/></button>
           {cancel&&<button type="button" onClick={()=>{setCancel(undefined);setPending(undefined);changed(false)}}>取消撤销</button>}
         </div>
       </form>
@@ -131,7 +134,7 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
         <div className="pf-results">{Object.entries(book.results).map(([unit,result])=>
           <div key={unit}><small>{unit} · 期初以来</small>已实现 {result.realized==null?'待核':fmt(result.realized)} · 净分红 {fmt(result.dividends)}</div>)}</div>
         <Reconcile book={book}/>
-        <small>按剩余成本移动加权，未实现盈亏见计价后的证券明细。独立对账请在“账户与持仓”确认实际余额。</small>
+        <small>期初按券商摊薄单价登记，买入加成本，卖出减净回款，分红另列。卖出含期初的仓位，已实现盈亏待核。新建仓按移动加权成本核算。</small>
       </>:<p>请核对期初。本账户属于当前组合，后续对账快照不会覆盖流水。</p>}
     </section>
     </div>
@@ -145,9 +148,9 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
           <td>{fmt(e.shares,0)}</td><td>{e.price??'—'}</td><td>{e.tax!=null?<>{'税 '+fmt(e.tax)}<small>费 {fmt(e.fee)}</small></>:Number(e.fee)?fmt(e.fee):'—'}</td>
           <td>{e.voided_at?(e.amount??'—'):e.cash_delta?currency(e)+' '+fmt(e.cash_delta):'—'}
             {e.received&&<small>+ {opposite(currency(e))} {fmt(e.received)}</small>}</td>
-          <td>{fmt(e.realized)}</td>
+          <td>{e.kind==='sell'&&!e.voided_at&&e.realized==null?'待核':fmt(e.realized)}</td>
           <td title={e.source+' / '+e.external_id}>{e.source==='manual'?'手工':e.source}<small>{e.note}</small></td>
-          <td>{e.voided_at?'已撤销 · '+e.void_reason:<button onClick={()=>{
+          <td>{e.kind==='balance'?'在持仓中更正':e.voided_at?'已撤销 · '+e.void_reason:<button onClick={()=>{
             if(discard()){changed(false);setPending(undefined);setAccount(accounts.some(a=>a.id===e.account_id)?e.account_id:account);setCancel(e);window.scrollTo(0,0)}
           }}><Undo2 size={13}/>撤销</button>}</td>
         </tr>)}</tbody>

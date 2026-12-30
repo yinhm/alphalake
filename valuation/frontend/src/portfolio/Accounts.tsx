@@ -46,17 +46,13 @@ function Editor({value,region,set,submitted}:{value:Balance;submitted:boolean;re
         <Field label={qty} submitted={submitted} error={/^[1-9]\d{0,11}$/.test(p.shares)?undefined:'请填 1 至 12 位正整数，不填手数'}
           required aria-label={qty+' '+(i+1)} inputMode="numeric" placeholder={'按'+unit(code)+'填写'} value={p.shares} onChange={e=>update(i,{shares:e.target.value})}/>
         <div className="pf-route"><small>持有渠道</small><b>{route(region,p.symbol)}</b></div>
-        <button type="button" onClick={()=>update(i,{cost:p.cost?null:{currency:symbol(p.symbol).startsWith('HK')?'HKD':'CNY',unit_amount:'',source:'手工录入',basis:'remaining',fees:true}})}>{p.cost?'移除成本':'记录成本'}</button>
+        <button type="button" onClick={()=>update(i,{cost:p.cost?null:{currency:symbol(p.symbol).startsWith('HK')?'HKD':'CNY',unit_amount:''}})}>{p.cost?'移除成本':'记录成本'}</button>
         <button type="button" aria-label={'移除持仓 '+(i+1)} onClick={()=>set({...value,positions:positions.filter((_,k)=>k!==i)})}><Trash2 size={16}/></button>
       </div>
       {p.cost&&<div className="pf-inline">
-        <Field label={'单位成本（每'+unit(code)+'）'} submitted={submitted}
-          error={/^(0|[1-9]\d{0,13})(\.\d{1,15})?$/.test(p.cost.unit_amount)?undefined:'填非负单价，最多 15 位小数。未知请移除成本'} required inputMode="decimal" placeholder="如 78.125" value={p.cost.unit_amount} onChange={e=>update(i,{cost:{...p.cost!,unit_amount:e.target.value}})}/>
+        <Field label={'券商摊薄单价（每'+unit(code)+'）'} submitted={submitted}
+          error={/^-?(0|[1-9]\d{0,13})(\.\d{1,15})?$/.test(p.cost.unit_amount)?undefined:'填写券商单价，可为负数，最多 15 位小数。未知请移除成本'} required inputMode="decimal" placeholder="如 78.125" value={p.cost.unit_amount} onChange={e=>update(i,{cost:{...p.cost!,unit_amount:e.target.value}})}/>
         <label>币种<select value={p.cost.currency} onChange={e=>update(i,{cost:{...p.cost!,currency:e.target.value}})}><option>CNY</option><option>HKD</option></select></label>
-        <label>口径<select value={p.cost.basis} onChange={e=>update(i,{cost:{...p.cost!,basis:e.target.value==='remaining'?'remaining':'diluted'}})}>
-          <option value="remaining">剩余仓位</option><option value="diluted">券商摊薄</option></select></label>
-        <Field label="成本来源" submitted={submitted} error={p.cost.source.trim()?undefined:"请填写成本来源"} required maxLength={40} value={p.cost.source} onChange={e=>update(i,{cost:{...p.cost!,source:e.target.value}})}/>
-        <label className="pf-check"><input type="checkbox" checked={p.cost.fees} onChange={e=>update(i,{cost:{...p.cost!,fees:e.target.checked}})}/>包含费用</label>
       </div>}
     </div>})}
     <div className="pf-inline">
@@ -86,8 +82,7 @@ export default function Accounts({pid,day,detail,api,run,discard,changed,refresh
   const [editing,setEditing]=useState<Member>()
   const [region,setRegion]=useState<Region|''>('')
   const accounts=draft.filter(b=>selected.includes(b.id)).map(a=>({...a,positions:a.positions.map(p=>({
-    symbol:symbol(p.symbol),shares:p.shares,cost:p.cost&&{unit_amount:p.cost.unit_amount,currency:p.cost.currency,
-      fees:p.cost.fees,basis:p.cost.basis,source:p.cost.source}
+    symbol:symbol(p.symbol),shares:p.shares,cost:p.cost&&{unit_amount:p.cost.unit_amount,currency:p.cost.currency}
   }))}))
   const request={day,accounts,reason}
   const removal=preview?.summary.some(s=>s.changes.some(c=>c.after===null))
@@ -142,7 +137,7 @@ export default function Accounts({pid,day,detail,api,run,discard,changed,refresh
             if(window.confirm('从 '+day+' 起停用该账户？此账户将不再计入组合，历史持仓和流水保留。'))saveAccount('/'+a.id+'/close',{day},'账户已停用')
           }}>停用账户</button>}</div>
         {!a.region&&<p className="pf-alert">请先修改账户并选择开户地区，系统将按证券市场匹配持有渠道。</p>}
-        {detail.ledger.balances[a.id]&&<p className="pf-note">已启用流水。这里填写独立对账余额，买卖请到交易流水登记。</p>}
+        <p className="pf-note">{detail.ledger.balances[a.id]?.traded?'此处只核对余额，买卖请到交易流水登记。':'持仓与现金全部核对后，按当日收盘余额入账，次日起可登记交易。'}</p>
         {selected.includes(a.id)&&<Editor submitted={submitted} value={draft[i]} region={a.region} set={b=>{changed();setDraft(draft.map((d,j)=>j===i?b:d))}}/>}
       </section>)}
       </div>
@@ -156,6 +151,7 @@ export default function Accounts({pid,day,detail,api,run,discard,changed,refresh
         <h2>确认前核对 · {day}</h2>
         {preview.summary.map((s,i)=><div className="pf-preview" key={i}>
           <b>{s.alias} · {s.previous?'上次 '+s.previous:'新记录'} {s.correcting?' · 同日修订':''}</b>
+          {s.trading&&<p>仅对账，不覆盖流水推导的持仓与现金。</p>}
           <p>{accounts[i].positions.map(p=>(preview.names[p.symbol]||p.symbol)+' '+p.shares+' '+unit(p.symbol)).join('、')||'无证券行'} {Object.entries(accounts[i].cash).map(([k,v])=>v+' '+k).join('、')||'未填写现金'}</p>
           {s.changes.map(c=><p key={c.key}>{c.key} {change(c.before,c.key)} → {change(c.after,c.key)}</p>)}
           {!s.changes.length&&<p>持仓明细无变化</p>}
@@ -166,7 +162,7 @@ export default function Accounts({pid,day,detail,api,run,discard,changed,refresh
         <div className="pf-inline"><button type="button" onClick={()=>setPreview(undefined)}>返回修改</button>
         <button type="button" className="pf-primary" disabled={removal&&!remove} onClick={()=>run(async()=>{
           await api('/'+pid+'/snapshots',{...request,digest:preview.digest,remove})
-          await refresh('账户余额已确认。已启用流水的账户按账簿展示，确认余额用于对账。',true)
+          await refresh('账户余额已确认。已有交易的账户仅更新对账记录。',true)
         })}>确认保存 {selected.length} 个账户</button></div>
       </section>}
     </form>}

@@ -115,9 +115,13 @@ def period_data(db, owner, pid, req):
     books = l.replay(db, owner, [e for e in rows if e['day'] <= req.start])
     if not ids <= books.keys():
         p.fail('请先为所有账户设置期初，起始日不能早于最晚期初')
+    if any(not books[k]['complete'] for k in ids):
+        p.fail('起始日持仓和现金尚未完整确认')
     changes = defaultdict(list)
     for e in rows:
         if e['day'] > req.start:
+            if e['account_id'] in ids and e['kind'] in ('balance','opening'):
+                p.fail('区间内重新确认了期初余额，无法区分收益和资金变动。请选择最近期初之后的区间')
             changes[e['day']].append(e)
     return ids, books, changes
 
@@ -142,7 +146,7 @@ def performance(owner, pid, req):
     if len(history) != count or any(date.fromisoformat(row['day']).toordinal() !=
             date.fromisoformat(req.start).toordinal() + i for i, row in enumerate(history)):
         p.fail('缺少完整的区间行情日历', 503)
-    with connect() as db, localcontext() as ctx:
+    with connect(write=True) as db, localcontext() as ctx:
         ctx.prec = 60
         current, state, updated = period_data(db, owner, pid, req)
         if p.digest([sorted(current), state, updated]) != frozen:
@@ -198,5 +202,12 @@ def performance(owner, pid, req):
         valid = first is not None and value is not None and net is not None
         if valid:
             flows[req.day] += value
+        # NAV is relative to the requested starting close. Never serve old marks as new prices.
+        signature = p.digest([frozen,history,body.get('actions')])
+        stamp = p.now()
+        db.execute('DELETE FROM portfolio_daily WHERE owner_id=? AND portfolio_id=?',(owner,pid))
+        db.executemany('INSERT INTO portfolio_daily VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+            [(owner,pid,req.start,r['day'],p.cents(r['total']),r['nav'],r['twr'],p.cents(r['incoming']),
+              p.cents(r['outgoing']),signature,stamp) for r in points])
         return dict(points=points, net=p.money(net), profit=p.money(value-first-net) if valid else None,
                     xirr=xirr(flows) if valid else None, twr=points[-1]['twr'], currency='CNY')

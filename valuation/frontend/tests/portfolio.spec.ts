@@ -183,7 +183,7 @@ test('旧账户确认地区并改名，按每股成本提交，渠道由服务�
     }
     if(path==='/p/snapshots'){
       const [balance]=req.postDataJSON().accounts
-      const cost={unit_amount:'78.125',currency:'HKD',basis:'remaining',fees:true,source:'手工录入'}
+      const cost={unit_amount:'78.125',currency:'HKD'}
       expect(balance.positions).toEqual([{symbol:'HK.00941',shares:'3',cost}])
       return r.fulfill({json:{names:{},summary:[{alias:account.alias,warnings:[],changes:[
         {key:'HK.00941',before:null,after:['3',{...cost,amount:'234.38'},'southbound',1]}]}]}})
@@ -204,7 +204,8 @@ test('旧账户确认地区并改名，按每股成本提交，渠道由服务�
   await page.getByLabel('总股数 1').fill('3')
   await expect(page.locator('.pf-route')).toContainText('港股通')
   await click('记录成本')
-  await page.getByLabel('单位成本（每股）').fill('78.125')
+  await expect(page.getByLabel(/成本来源|包含费用|口径/)).toHaveCount(0)
+  await page.getByLabel('券商摊薄单价（每股）').fill('78.125')
   await click('预览变更')
   await expect(page.locator('.pf-preview')).toContainText('每股 78.125 HKD · 合计 234.38')
   await page.setViewportSize({width:360,height:760})
@@ -225,7 +226,7 @@ test('基金按份录入，错误定位到字段，修正后保留其他行并�
     const [a]=r.request().postDataJSON().accounts
     expect(a.positions.map((x:{symbol:string})=>x.symbol)).toEqual(['sz161130','sh511880'])
     expect(a.positions[0].shares).toBe('1000')
-    expect(a.positions[0].cost.unit_amount).toBe('4.51')
+    expect(a.positions[0].cost.unit_amount).toBe('-4.51')
     calls++
     return r.fulfill({json:{names:{sz161130:'纳指LOF',sh511880:'银华日利'},summary:[{alias:'普通',correcting:true,warnings:['sh511880 · 开市缺价。可保存持仓，补齐当日行情后刷新。'],changes:[]}]}})
   })
@@ -242,7 +243,7 @@ test('基金按份录入，错误定位到字段，修正后保留其他行并�
   await code.fill('161130')
   await page.getByLabel('总份数 1').fill('0')
   await click('记录成本')
-  await page.getByLabel('单位成本（每份）').fill('-1')
+  await page.getByLabel('券商摊薄单价（每份）').fill('-1.2.3')
   await click('添加持仓')
   await page.getByLabel('证券代码 2').fill('161130.SZ')
   await page.getByLabel('总份数 2').fill('200')
@@ -250,12 +251,12 @@ test('基金按份录入，错误定位到字段，修正后保留其他行并�
   await click('预览变更')
   await expect(page.getByLabel('总份数 1')).toBeFocused()
   await expect(page.getByText(/与第 1 行重复/)).toBeVisible()
-  await expect(page.getByText(/填非负单价/)).toBeVisible()
+  await expect(page.getByText(/填写券商单价/)).toBeVisible()
   await expect(page.getByText(/请至少填一种币种/)).toBeVisible()
   expect(calls).toBe(0)
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
   await page.getByLabel('总份数 1').fill('1000')
-  await page.getByLabel('单位成本（每份）').fill('4.51')
+  await page.getByLabel('券商摊薄单价（每份）').fill('-4.51')
   await page.getByLabel('证券代码 2').fill('511880')
   await page.getByLabel('CNY 现金').fill('0')
   await click('预览变更')

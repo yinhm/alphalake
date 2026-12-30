@@ -137,7 +137,7 @@ export default function PortfolioPage() {
         const loc=value.detail[0]?.loc??[]
         const parts=loc.map((k:string|number,i:number)=>{
           if(typeof k==='number')return loc[i-1]==='accounts'?'第 '+(k+1)+' 个提交账户':'第 '+(k+1)+' 行'
-          return ({symbol:'证券代码（沪深 6 位或港股 5 位）',shares:'数量（正整数）',price:'成交单价',unit_amount:'单位成本',
+          return ({symbol:'证券代码（沪深 6 位或港股 5 位）',shares:'数量（正整数）',price:'成交单价',unit_amount:'券商摊薄单价',
             amount:'金额',tax:'税额',fee:'费用',cash:'现金',alias:'账户名称',source:'来源',day:'业务日期',positions:'持仓（最多 600 行）'} as Record<string,string>)[k]
         }).filter(Boolean)
         throw Error((parts.join(' · ')||'输入内容')+'有误，请修正后重试')
