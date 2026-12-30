@@ -138,7 +138,7 @@ func TestPortfolioFunds(t *testing.T) {
 	}
 	day, _ := time.Parse(time.DateOnly, "2026-12-30")
 	for _, symbols := range [][]string{nil, {"sz161130", "sh511880"}} {
-		raw, e := PortfolioPrices(ctx, db, day, symbols, day, time.Time{})
+		raw, e := PortfolioPrices(ctx, db, day, symbols, day, time.Time{}, false)
 		var result struct {
 			Prices []struct {
 				Symbol string

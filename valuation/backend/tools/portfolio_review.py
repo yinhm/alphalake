@@ -61,16 +61,16 @@ def review(pid, day, start=None, window=60):
     since = p.lookback(day, 365)
     first = p.lookback(day, window * 2 + 40)
     if symbols and (window * 2 + 41) * (len(symbols) + 2) <= 120000:
-        body = p.market(day, symbols, min(first, since), first)
+        body = p.market(day, symbols, min(first, since), first, fundamentals=True)
         try:
             result['risk'] = analysis.risk(v, body, window, 'issuer')
         except HTTPException as e:
             result['risk_gap'] = e.detail
     else:
-        body = p.market(day, symbols, since) if symbols else {}
+        body = p.market(day, symbols, since, fundamentals=True) if symbols else {}
         result['risk_gap'] = '无证券或超过历史查询容量'
     result['fundamentals'] = analysis.fundamentals(
-        v, dict(actions=[x for x in body.get('actions') or [] if x['action_date'] > since])
+        v, dict(reports=body.get('reports'), actions=[x for x in body.get('actions') or [] if x['action_date'] > since])
     )
     if start:
         try:

@@ -280,9 +280,10 @@ func runPortfolioMarket(ctx context.Context, command string, args []string) erro
 		}
 		defer db.Close()
 		var input struct {
-			Symbols []string
-			Since   string
-			History string
+			Symbols      []string
+			Since        string
+			History      string
+			Fundamentals bool
 		}
 		var since time.Time
 		if holdings {
@@ -303,7 +304,7 @@ func runPortfolioMarket(ctx context.Context, command string, args []string) erro
 				return parseError(err)
 			}
 		}
-		result, err := duckstore.PortfolioPrices(ctx, db, day, input.Symbols, since, first)
+		result, err := duckstore.PortfolioPrices(ctx, db, day, input.Symbols, since, first, input.Fundamentals)
 		if err != nil {
 			return err
 		}

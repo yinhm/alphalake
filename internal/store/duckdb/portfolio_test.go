@@ -67,7 +67,7 @@ func TestPortfolioMarket(t *testing.T) {
 		t.Fatal("replay", err)
 	}
 	query := func(date, symbol string) map[string]any {
-		body, e := PortfolioPrices(ctx, db, day(date), nil, time.Time{}, time.Time{})
+		body, e := PortfolioPrices(ctx, db, day(date), nil, time.Time{}, time.Time{}, false)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -103,7 +103,7 @@ func TestPortfolioMarket(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO market.corporate_action(instrument_id,source,action_date,action_type) VALUES (2,'futu','2024-02-09','scale'),(2,'futu','2024-02-08','distribution')"); err != nil {
 		t.Fatal(err)
 	}
-	body, e := PortfolioPrices(ctx, db, day("2024-02-10"), []string{"HK.00168", "sh000300", "sh600001"}, day("2024-02-08"), time.Time{})
+	body, e := PortfolioPrices(ctx, db, day("2024-02-10"), []string{"HK.00168", "sh000300", "sh600001"}, day("2024-02-08"), time.Time{}, false)
 	var custom struct {
 		Prices, Actions []map[string]any
 		HKD             map[string]any
@@ -111,7 +111,7 @@ func TestPortfolioMarket(t *testing.T) {
 	if e != nil || json.Unmarshal(body, &custom) != nil || len(custom.Prices) != 3 || len(custom.Actions) != 1 || custom.Actions[0]["action_type"] != "scale" || custom.HKD["status"] != "missing" {
 		t.Fatal(e, string(body))
 	}
-	body, e = PortfolioPrices(ctx, db, day("2024-02-10"), []string{"HK.00168", "sh600600"}, day("2024-02-08"), day("2024-02-08"))
+	body, e = PortfolioPrices(ctx, db, day("2024-02-10"), []string{"HK.00168", "sh600600"}, day("2024-02-08"), day("2024-02-08"), false)
 	var series struct {
 		History []struct {
 			Day    string

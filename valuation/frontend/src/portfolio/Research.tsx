@@ -6,7 +6,7 @@ import type { Props } from './Dashboard'
 const labels={pe:'PE',pb:'PB',roe:'ROE',roic:'ROIC 代理',dividend:'已记录股息率',fcf:'经营净现减购建 / 市值',
   growth:'收入同比',profit:'营业利润同比',cash:'经营现金流同比',capex:'购建支出同比',margin:'营业利润率',prior_margin:'同期利润率',netDebt:'净债务 / 市值'}
 type Key=keyof typeof labels
-type Snapshot={rows:({code:string;name:string;date:string;price:number|null;weight:string|null;period?:string;comparison?:Partial<Record<Key,(number|null)[]>>}&Partial<Record<Key,number|null>>)[]
+type Snapshot={rows:({code:string;name:string;date:string;price:number|null;weight:string|null;period?:string;balance_period?:string;cashflow_period?:string;shares_date?:string;earnings?:number|null;currency?:string;gap?:string;mainland?:boolean;comparison?:Partial<Record<Key,(number|null)[]>>}&Partial<Record<Key,number|null>>)[]
   summary:Partial<Record<Key| 'matched_margin',{value:number|null;coverage:number|null}>>;warning:string|null}
 const show=(key:Key,x?:number|null)=>key==='pe'||key==='pb'?x==null?'—':fmt(x)+'×':pct(x)
 const rate=(x:number|null)=>x==null?'—':pct(x*100)
@@ -35,14 +35,21 @@ export function Fundamentals({view:v,pid,api,run}:Props){
         return <div key={k}><small>{labels[k]}</small><strong>{show(k,s?.value)}</strong><small>覆盖 {pct(s?.coverage)}</small></div>
       })}</div>
       <div className="pf-scroll"><table><thead><tr><th>持仓 · 不含基金</th><th>仓位</th><th>原币价</th><th>报告期</th>
-        {keys.map(k=><th key={k}>{labels[k]}</th>)}</tr></thead>
-        <tbody>{data.rows.map(r=><tr key={r.code}><td>{r.period?<Link to={'/stock/'+r.code}>{r.name}</Link>:r.name}<small>{r.code}</small></td>
-          <td>{pct(r.weight)}</td><td>{fmt(r.price)}<small>{r.date}</small></td><td>{r.period??'—'}</td>
+        {mode===0&&<th>归母净利 · 亿</th>}{keys.map(k=><th key={k}>{labels[k]}</th>)}</tr></thead>
+        <tbody>{data.rows.map(r=><tr key={r.code}><td>{r.period&&!r.code.startsWith('HKEX:')?<Link to={'/stock/'+r.code}>{r.name}</Link>:r.name}<small>{r.code}</small></td>
+          <td>{pct(r.weight)}</td><td>{fmt(r.price)}<small>{r.date}</small></td><td>{r.period??'—'}
+            {r.currency&&<small>{r.mainland?'境内合并表':'富途'} · {r.currency}</small>}
+            {r.gap&&<small>{r.gap}</small>}
+            {mode===0&&r.shares_date&&<small>股本 {r.shares_date}</small>}</td>
+          {mode===0&&<td>{fmt(r.earnings??null,3)}<small>{r.currency??'CNY'}</small></td>}
           {keys.map(k=><td key={k}>{show(k,r[k])}
+            {k==='pb'&&r.balance_period&&r.balance_period!==r.period&&<small>权益 {r.balance_period}</small>}
+            {k==='cash'&&r.cashflow_period&&r.cashflow_period!==r.period&&<small>现金流 {r.cashflow_period}</small>}
             {mode===1&&r.comparison?.[k]&&<small>{r.comparison[k].map(n=>fmt(n,3)).join(' → ')}</small>}</td>)}</tr>)}</tbody></table></div>
-      {mode===1&&<small>同比下方为公司实际金额（亿元），上年同期 → 本期。小基数下优先看金额与正负变化。</small>}
-      <small>最近可用 TTM，按当前持股占报告期总股本比例汇总分子、分母。覆盖率按证券市值计。持股比例固定，变化对照上年同期，组合利润率限两期可比样本。缺项或分母非正留空。</small>
-      <details><summary>指标口径与适用范围</summary><p>财务限沪深非金融企业。PE 用归母净利润，PB 用期末归母权益，ROE 用期初期末平均归母权益。负利润参与组合合计。股本按期末数，未调整期后变动。</p>
+      {mode===1&&<small>同比下方为公司 TTM 金额（亿报表币，沪深为 CNY），上年同期 → 本期。小基数下优先看金额与正负变化。</small>}
+      <small>最近可用 TTM，按持股比例和所选日汇率折成人民币后汇总分子、分母。覆盖率按证券市值计。持股比例固定，变化对照上年同期，组合利润率限两期可比样本。缺项或分母非正留空。</small>
+      <details><summary>指标口径与适用范围</summary><p>沪深取 Stock 非金融企业报表，港股取富途普通报表。PE 用归母净利润，PB 用期末归母权益，ROE 用期初期末平均归母权益。负利润参与组合合计。沪深用报告期股本，港股用所选日及以前最近的总发行股数和港元股价，反映该股类价格口径。ROE 要求利润与权益同一报告期。</p>
+        <p>富途按财年和报表准则计算滚动十二个月，仅使用已取得的版本。历史可能重列。若归母净利无法拼接，同一发行人可整套采用同期境内合并表，表中单列来源。港股未接入 DCF。</p>
         <p>ROIC 为同报告期估值快照的 EBIT 按有效税率税后化，除以一年前股东权益、少数股权与债务之和减现金类资产。未作研发资本化。净债务为债务减现金类资产。经营现金净额减购建支出未调整融资影响，不能代替估值 FCFF。</p>
         <p>股息率只计近 365 日可核同币现金分派条款，含特别股息，按原币收盘价折算。没有记录不填零，不代表账户实收或未来派息。</p></details>
     </>}

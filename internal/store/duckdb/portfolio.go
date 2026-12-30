@@ -207,7 +207,10 @@ func linkIssuer(ctx context.Context, c *sql.Conn, a, h string) error {
 //go:embed portfolio_prices.sql
 var portfolioSQL string
 
-func PortfolioPrices(ctx context.Context, db *sql.DB, date time.Time, symbols []string, since, first time.Time) (json.RawMessage, error) {
+//go:embed portfolio_reports.sql
+var portfolioReportsSQL string
+
+func PortfolioPrices(ctx context.Context, db *sql.DB, date time.Time, symbols []string, since, first time.Time, fundamentals bool) (json.RawMessage, error) {
 	var selection any
 	if symbols != nil {
 		if len(symbols) > 2000 || since.After(date) || since.IsZero() {
@@ -232,6 +235,20 @@ func PortfolioPrices(ctx context.Context, db *sql.DB, date time.Time, symbols []
 	var result string
 	if err := db.QueryRowContext(ctx, portfolioSQL, date.Format(time.DateOnly), selection, since.Format(time.DateOnly), start).Scan(&result); err != nil {
 		return nil, err
+	}
+	if fundamentals && symbols != nil {
+		var reports sql.NullString
+		if err := db.QueryRowContext(ctx, portfolioReportsSQL, date.Format(time.DateOnly), selection).Scan(&reports); err != nil {
+			return nil, err
+		}
+		if reports.Valid {
+			var body map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(result), &body); err != nil {
+				return nil, err
+			}
+			body["reports"] = json.RawMessage(reports.String)
+			return json.Marshal(body)
+		}
 	}
 	return json.RawMessage(result), nil
 }

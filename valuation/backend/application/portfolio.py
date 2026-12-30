@@ -131,7 +131,7 @@ def lookback(day, days):
     return date.fromordinal(max(1,date.fromisoformat(day).toordinal()-days)).isoformat()
 
 
-def market(day, symbols, since, history=None):
+def market(day, symbols, since, history=None, *, fundamentals=False):
     if len(symbols) > MAX_SYMBOLS:
         fail('本次证券超过批量查询上限')
     if not QUOTE_SLOT.acquire(timeout=3):
@@ -140,7 +140,7 @@ def market(day, symbols, since, history=None):
         result = subprocess.run(
             [ROOT / 'alphalake', 'portfolio-prices', workspace_path('alphalake.duckdb'),
              '--date', day, '--holdings-stdin'], capture_output=True, timeout=25, check=True,
-            input=dump(dict(symbols=sorted(symbols), since=since, history=history or '')).encode(),
+            input=dump(dict(symbols=sorted(symbols), since=since, history=history or '', fundamentals=fundamentals)).encode(),
             env=dict(os.environ, ALPHALAKE_DUCKDB_THREADS='1', ALPHALAKE_DUCKDB_MEMORY_LIMIT='256MiB',
                      GOMAXPROCS='1', GOMEMLIMIT='128MiB'))
         body = json.loads(result.stdout, parse_float=D)

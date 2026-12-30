@@ -18,7 +18,7 @@ NEXT = '2026-12-29'
 OWNER = 'local'
 
 
-def prices(day, symbols, since, history=None):
+def prices(day, symbols, since, history=None, *, fundamentals=False):
     fx = dict(value='0.85507', fixing_date=day, release_id=1, age_days=0)
     rows = []
     for i, (symbol, price, company) in enumerate([
@@ -1133,3 +1133,39 @@ def test_session_stats_threshold_and_nonzero_variance():
     assert statistics(rows[:61], 100, None)['volatility'] > 0
     assert statistics(rows[:120], 100, None)['sharpe'] is None
     assert statistics(rows, 100, None)['sharpe'] is not None
+
+
+def test_hk_fiscal_ttm_currency_and_incomplete_reports(demo):
+    from application import portfolio_analysis as analysis
+    pid, batch = demo
+    confirm(pid, batch)
+    v = value(pid)
+    hk = next(x for x in v['lines'] if x['symbol'] == 'HK.00700')
+    data = []
+    for year, period, end, income in [
+        (2027, 'H1', '2026-09-30', 40), (2026, 'FY', '2026-03-31', 100),
+        (2026, 'H1', '2025-09-30', 20), (2025, 'FY', '2025-03-31', 90),
+        (2025, 'H1', '2024-09-30', 10),
+    ]:
+        row = dict(symbol=hk['symbol'], instrument_id=hk['instrument_id'], fiscal_year=year,
+                   fiscal_period=period, report_period=end, currency='USD', fx='7', effective_date=DAY,
+                   total_shares=1000, source_layout='NORMAL_HK', accounting_standards='UAS')
+        data.append(dict(row, statement_type='income', income=income, sales=income*10, op=income*2))
+        data.append(dict(row, statement_type='balance', equity=income*10))
+    def result():
+        r = analysis.fundamentals(v, dict(reports=data))
+        return next(x for x in r['rows'] if x['code']=='HKEX:00700'), r['summary']
+
+    x, summary = result()
+    assert x['pe'] == pytest.approx(351.8 * 0.85507 * 1000 / (120 * 7))
+    assert x['pb'] == pytest.approx(351.8 * 0.85507 * 1000 / (400 * 7))
+    assert x['roe'] == 40 and x['growth'] == 20 and x['cash'] is None
+    assert summary['pe']['value'] == pytest.approx(x['pe'])
+    data[2]['accounting_standards'] = 'IAS'
+    assert result()[0]['pe'] is None
+    data[2]['accounting_standards'] = 'UAS'
+    data[0]['fx'] = None
+    x, summary = result()
+    assert x['pe'] is None and x['margin'] == 20 and 'margin' not in summary
+    data[0]['source_layout'] = 'BANK_HK'
+    assert 'pe' not in result()[0]

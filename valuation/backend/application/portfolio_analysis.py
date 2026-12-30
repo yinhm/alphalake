@@ -356,7 +356,75 @@ def capital_data(day):
         return {}
 
 
+def hk_history(rows, result):
+    """同一财年体系内拼 TTM。资产负债表和现金流表可落后于利润表。"""
+    if not rows or rows[0]['source_layout'] != 'NORMAL_HK':
+        result['gap'] = '特殊报表未覆盖' if rows else '当日无可用富途财报'
+        return {}
+    current = rows[0]
+    result.update(currency=current['currency'], shares_date=current['effective_date'])
+    rows = [r for r in rows if r['currency'] == current['currency'] and r['source_layout'] == 'NORMAL_HK']
+    by_key = {(r['statement_type'], r['fiscal_year'], r['fiscal_period']): r for r in rows}
+
+    def ttm(r, key):
+        n = r[key]
+        if n is None or r['fiscal_period'] == 'FY':
+            return n
+        t, y = r['statement_type'], r['fiscal_year'] - 1
+        fy, prior = by_key.get((t, y, 'FY')), by_key.get((t, y, r['fiscal_period']))
+        if not fy or not prior or None in (fy[key], prior[key], r['accounting_standards']):
+            return None
+        if not fy['accounting_standards'] == prior['accounting_standards'] == r['accounting_standards']:
+            return None
+        end = date.fromisoformat(r['report_period'])
+        annual = date.fromisoformat(fy['report_period'])
+        months = {'Q1': 3, 'H1': 6, '9M': 9}[r['fiscal_period']]
+        if ((end.year - annual.year) * 12 + end.month - annual.month != months
+                or prior['report_period'] != f'{end.year - 1}{end.isoformat()[4:]}'):
+            return None
+        return n + fy[key] - prior[key]
+
+    history = {}
+    latest = {}
+    for r in rows:
+        kind = r['statement_type']
+        end = r['report_period']
+        if kind in latest or kind == 'balance' and r['equity'] is None:
+            continue
+        latest[kind] = r
+        result[kind + '_period'] = end
+        prev = by_key.get((kind, r['fiscal_year'] - 1, r['fiscal_period']))
+        if prev and (prev['accounting_standards'] != r['accounting_standards']
+                     or prev['report_period'] != str(int(end[:4]) - 1) + end[4:]):
+            prev = None
+        for offset, row in enumerate((r, prev)):
+            if not row:
+                continue
+            item = history.setdefault(offset, [current['total_shares'], None, None, None, None, None, None])
+            if kind == 'income':
+                item[1], item[3], item[4] = (ttm(row, k) for k in ('income', 'sales', 'op'))
+            elif kind == 'balance':
+                item[2] = row['equity']
+            else:
+                item[5] = ttm(row, 'ocf')
+    if not history:
+        return {}
+    if not current['total_shares'] or not current['fx']:
+        result['gap'] = '缺发行股数或汇率'
+    elif history[0][1] is None:
+        result['gap'] = '归母 TTM 缺项或准则不一致'
+    if not current['fx']:
+        history[0][0] = None
+    result['period'] = result.get('income_period', current['report_period'])
+    prior_end = str(int(result['period'][:4]) - 1) + result['period'][4:]
+    return {result['period'] if i == 0 else prior_end: row for i, row in history.items()}
+
+
 def fundamentals(v, body):
+    hk = defaultdict(list)
+    for row in body.get('reports') or []:
+        hk[row['symbol'], row['instrument_id']].append(row)
+
     from data_sources.stock import pages
 
     day = v['pricing_date']
@@ -367,8 +435,18 @@ def fundamentals(v, body):
     try:
         with pages.snapshot() as (db, _):
             for code, line in lines.items():
-                if line.get('instrument_type') != 'equity' or not pages.TICKER.fullmatch(code):
+                if line.get('instrument_type') != 'equity':
                     continue
+                target, ident = code, line['instrument_id']
+                if not pages.TICKER.fullmatch(code):
+                    reports = hk[line['symbol'], ident]
+                    if not reports or not reports[0].get('mainland_id'):
+                        continue
+                    ident = reports[0]['mainland_id']
+                    matches = db.execute('SELECT ticker FROM stock_company WHERE instrument_id=?', (ident,)).fetchall()
+                    if len(matches) != 1:
+                        continue
+                    target = matches[0][0]
                 data = db.execute(
                     """SELECT f.report_period,f.total_shares,f.net_income_parent_ttm,
                     f.equity_parent,f.revenue_ttm,f.operating_profit_ttm,f.operating_cash_flow_ttm,
@@ -376,7 +454,7 @@ def fundamentals(v, body):
                     WHERE f.ticker=? AND c.instrument_id=? AND c.financial=0 AND f.report_period<=?
                     AND datetime(CASE WHEN substr(f.available_at,-3)='+00' THEN f.available_at||':00' ELSE f.available_at END,'+8 hours') < datetime(?,'+1 day')
                     ORDER BY f.report_period DESC LIMIT 6""",
-                    (code, line['instrument_id'], day, day),
+                    (target, ident, day, day),
                 )
                 records[code] = {end: tuple(D(x) if x is not None else None for x in r) for end, *r in data}
     except pages.StockError as e:
@@ -385,7 +463,7 @@ def fundamentals(v, body):
     rows = []
 
     def field(k, n, d, scale=100):
-        if n is not None and d is not None:
+        if portion and n is not None and d is not None:
             a = totals[k]
             a[0] += n * portion
             a[1] += d * portion
@@ -423,17 +501,30 @@ def fundamentals(v, body):
             )
             result['dividend'] = field('dividend', div, price)
         history = records.get(code)
+        fx = D(1)
+        if code.startswith('HKEX:'):
+            data = hk[line['symbol'], line['instrument_id']]
+            history = hk_history(data, result)
+            if data:
+                fx = D(data[0]['fx'] or 0)
+            # 同一发行人整套使用同期境内合并表，不跨准则拼接单个流量。
+            mainland = records.get(code, {})
+            end = result.get('income_period')
+            if (end in mainland and history[end][1] is None and mainland[end][1] is not None
+                    and data[0]['currency'] == 'CNY' and data[0]['total_shares']):
+                history = {k: (data[0]['total_shares'], *r[1:]) for k, r in mainland.items() if k <= end}
+                result.update(balance_period=end, cashflow_period=end, mainland=True)
+                result.pop('gap', None)
         if not history:
             continue
         end = next(iter(history))
         shares, income, equity, sales, op, ocf, capex = history[end]
-        if not shares or shares < 0:
-            continue
-        portion = qty / shares
-        size = shares * price
+        portion = qty * fx / shares if shares and shares > 0 and fx > 0 else None
+        size = amount / portion if portion else None
         prior = history.get(str(int(end[:4]) - 1) + end[4:])
         result.update(
             period=end,
+            earnings=float(income / 10**8) if income is not None else None,
             pe=field('pe', size, income, 1),
             pb=field('pb', size, equity, 1),
             margin=field('margin', op, sales),
@@ -445,13 +536,13 @@ def fundamentals(v, body):
             for k, x, y in [('growth', sales, s0), ('profit', op, o0), ('cash', ocf, c0), ('capex', capex, k0)]:
                 result['comparison'][k] = [float(n / 10**8) if n is not None else None for n in (y, x)]
                 result[k] = field(k, x - y if None not in (x, y) else None, y)
-            if eq and equity and min(eq, equity) > 0:
-                result['roe'] = field('roe', income, (eq + equity) / 2)
+            if eq and equity and min(eq, equity) > 0 and result.get('balance_period', end) == end:
+                result['roe'] = field('roe', income, (eq + equity) / D(2))
             if None not in (op, sales, s0, o0) and min(sales, s0) > 0:
                 result['prior_margin'] = ratio(o0, s0)
                 field('matched_margin', op, sales)
                 field('prior_margin', o0, s0)
-        if code in capital and capital[code][0] == end:
+        if size and code in capital and capital[code][0] == end:
             _, nopat, base, debt = capital[code]
             result['roic'] = field('roic', nopat, base)
             result['netDebt'] = field('netDebt', debt, size / D(10**6))

@@ -231,4 +231,4 @@ def fundamentals(request: Request, pid: str, day: str):
     v = p.view(request.scope['portfolio_owner'], pid, day)
     symbols = {r['symbol'] for r in v['lines'] if r['issuer']}
     since = p.lookback(day, 365)
-    return analyze(v, p.market(day, symbols, since) if symbols else {})
+    return analyze(v, p.market(day, symbols, since, fundamentals=True) if symbols else {})
