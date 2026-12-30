@@ -14,6 +14,8 @@ const rate=(x:number|null)=>x==null?'—':pct(x*100)
 export function Fundamentals({view:v,pid,api,run}:Props){
   const [data,update]=useState<Snapshot>()
   const [mode,setMode]=useState(0)
+  const [details,setDetails]=useState(false)
+  const shortDate=(date?:string)=>date?.startsWith(v.pricing_date.slice(0,4)+'-')?date.slice(5):date??'—'
   const keys:Key[]=mode===0?['pe','pb','roe','roic','dividend','fcf']:['growth','profit','margin','prior_margin','cash','capex','netDebt']
   return <section className="pf-panel">
     <div className="pf-row"><div className="pf-tabs">
@@ -21,13 +23,13 @@ export function Fundamentals({view:v,pid,api,run}:Props){
     </div>
     {mode!==2&&<button className="pf-primary" onClick={()=>run(async()=>update(await api<Snapshot>('/'+pid+'/fundamentals?day='+v.pricing_date)))}>{data?'更新分析':'读取持仓财务'}</button>}</div>
     {mode===2?<><div className="pf-scroll"><table>
-      <thead><tr>{['证券','仓位','报告日','条件价值 / 元','同版价差','首年增长','首年利润率','WACC','永续增长'].map(k=><th key={k}>{k}</th>)}</tr></thead>
+      <thead><tr>{['证券','仓位','报告日','条件价值 / 元','口径','同版价差','首年增长','首年利润率','WACC','永续增长'].map(k=><th key={k}>{k}</th>)}</tr></thead>
       <tbody>{v.securities.map(g=>{
         const r=v.research[g.key],a=r?.assumptions??{}
         return <tr key={g.key}><td>{g.name}<small>{g.key}</small></td><td>{pct(g.weight)}</td>
-          {r?<><td><Link to={'/research/'+r.report_id}>{r.date}</Link></td>
-            <td>{fmt(r.condition)}<small>{r.historical?'历史研究':r.grade==='C'?'条件待核':r.grade==='B'?'代理口径':r.status}</small></td>
-            <td>{pct(r.difference)}</td>{['first_year_growth_rate','first_year_adjusted_margin_rate','initial_wacc_rate','terminal_growth_rate'].map(k=><td key={k}>{rate(a[k])}</td>)}</>:<td colSpan={7}>无对应股类的估值</td>}</tr>
+          {r?<><td><Link to={'/research/'+r.report_id} title={r.date}>{shortDate(r.date)}</Link></td>
+            <td>{fmt(r.condition)}</td><td>{r.historical?'历史研究':r.grade==='C'?'条件待核':r.grade==='B'?'代理口径':r.status}</td>
+            <td>{pct(r.difference)}</td>{['first_year_growth_rate','first_year_adjusted_margin_rate','initial_wacc_rate','terminal_growth_rate'].map(k=><td key={k}>{rate(a[k])}</td>)}</>:<td colSpan={8}>无对应股类的估值</td>}</tr>
       })}</tbody></table></div><small>条件价值沿用对应报告。同版可比占证券市值 {pct(v.comparable)}，港股不套用 A 股结果。</small></>:
     !data?<p>按 {v.pricing_date} 持仓与价格读取可用财报，展示组合指标及各自覆盖的证券市值比例。</p>:<>
       {data.warning&&<p className="pf-alert">{data.warning}</p>}
@@ -35,14 +37,16 @@ export function Fundamentals({view:v,pid,api,run}:Props){
         const s=data.summary[mode===1&&k==='margin'?'matched_margin':k]
         return <div key={k}><small>{labels[k]}</small><strong>{show(k,s?.value)}</strong><small>覆盖 {pct(s?.coverage)}</small></div>
       })}</div>
-      <div className="pf-scroll"><table><thead><tr><th>持仓 · 不含基金</th><th>仓位</th><th>原币价</th><th>报告期</th>
+      <label className="pf-inline"><input type="checkbox" checked={details} onChange={e=>setDetails(e.target.checked)}/>显示明细</label>
+      <div className="pf-scroll"><table className={details?'pf-expanded':'pf-compact'}><thead><tr><th>持仓 · 不含基金</th><th>仓位</th><th>原币价</th><th>报告期</th>
         {mode===0&&<th>归母净利 · 亿</th>}{keys.map(k=><th key={k}>{labels[k]}</th>)}</tr></thead>
-        <tbody>{data.rows.map(r=><tr key={r.code}><td>{r.period&&!r.code.endsWith('.HK')?<Link to={'/stock/'+r.code}>{r.name}</Link>:r.name}<small>{r.code}</small></td>
-          <td>{pct(r.weight)}</td><td>{fmt(r.price)}<small>{r.date}</small></td><td>{r.period??'—'}
+        <tbody>{data.rows.map(r=><tr key={r.code}><td>{r.period&&!r.code.endsWith('.HK')?<Link to={'/stock/'+r.code}>{r.name}</Link>:r.name}<small className="pf-code">{r.code}</small></td>
+          <td>{pct(r.weight)}</td><td title={r.date}>{fmt(r.price)}<small>{r.date}</small></td><td title={r.period}>{shortDate(r.period)}
             {r.currency&&<small>{r.mainland?'境内合并表':'富途'} · {r.currency}</small>}
             {r.gap&&<small>{r.gap}</small>}
+            {(r.gap||r.fixed_only)&&!details&&<sup title={r.gap||'仅固定资产'}> *</sup>}
             {mode===0&&r.shares_date&&<small>股本 {r.shares_date}</small>}</td>
-          {mode===0&&<td>{fmt(r.earnings??null,3)}<small>{r.currency??'CNY'}</small></td>}
+          {mode===0&&<td>{fmt(r.earnings??null,3)} {r.currency??'CNY'}</td>}
           {keys.map(k=><td key={k}>{show(k,r[k])}
             {k==='roic'&&<small>{r.roic_gap??(r.invested!=null?`${fmt(r.nopat??null,2)} / ${fmt(r.invested,2)} 亿`:'')}</small>}
             {k==='roic'&&r.roic_period&&r.roic_period!==r.period&&<small>{r.roic_period}</small>}
@@ -52,11 +56,12 @@ export function Fundamentals({view:v,pid,api,run}:Props){
             {k==='pb'&&r.balance_period&&r.balance_period!==r.period&&<small>权益 {r.balance_period}</small>}
             {k==='cash'&&r.cashflow_period&&r.cashflow_period!==r.period&&<small>现金流 {r.cashflow_period}</small>}
             {mode===1&&r.comparison?.[k]&&<small>{r.comparison[k].map(n=>fmt(n,3)).join(' → ')}</small>}</td>)}</tr>)}</tbody></table></div>
-      {mode===1&&<small>同比下方为公司 TTM 金额（亿报表币，沪深为 CNY），上年同期 → 本期。小基数下优先看金额与正负变化。</small>}
+      {!details&&data.rows.some(r=>r.gap||r.fixed_only)&&<small>* 存在缺项或购建仅含固定资产，勾选「显示明细」查看口径。</small>}
+      {details&&mode===1&&<small>同比下方为公司 TTM 金额（亿报表币，沪深为 CNY），上年同期 → 本期。小基数下优先看金额与正负变化。</small>}
       <small>最近可用 TTM，按持股比例和所选日汇率折成人民币后汇总分子、分母。覆盖率按证券市值计。持股比例固定，变化对照上年同期，组合利润率限两期可比样本。缺项或分母非正留空。</small>
-      <small>ROIC 下方为税后经营利润 / 期初投入资本（亿报表币）。港股净债务仅计单列融资项，购建明细不足时标明「仅固定资产」，组合合计含这些代理。</small>
+      {details&&mode===0&&<small>ROIC 下方为税后经营利润 / 期初投入资本（亿报表币）。港股净债务仅计单列融资项，购建明细不足时标明「仅固定资产」，组合合计含这些代理。</small>}
       <details><summary>指标口径与适用范围</summary><p>沪深取 Stock 非金融企业报表，港股取富途普通报表。PE 用归母净利润，PB 用期末归母权益，ROE 用期初期末平均归母权益。负利润参与组合合计。沪深用报告期股本，港股用所选日及以前最近的总发行股数和港元股价，反映该股类价格口径。ROE 要求利润与权益同一报告期。</p>
-        <p>富途按财年和报表准则计算滚动十二个月，仅使用已取得的版本。历史可能重列。若归母净利无法拼接，同一发行人可整套采用同期境内合并表，表中单列来源。港股未接入 DCF。</p>
+        <p>富途按财年和报表准则计算滚动十二个月，仅使用已取得的版本。历史可能重列。若归母净利无法拼接，同一发行人可整套采用同期境内合并表，明细中注明来源。港股未接入 DCF。</p>
         <p>沪深及境内合并表 ROIC 为同报告期估值快照的 EBIT 按有效税率税后化，除以一年前股东权益、少数股权与债务之和减现金类资产。未作研发资本化。港股富途口径用 TTM 营业利润乘以（1 − 所得税费用 / 税前利润），除以上年同期总权益加单列债务减现金及等价物。净债务取单列借款、透支、租赁及债券减现金及等价物，未含另列定存、短期投资，可能漏计合并列报的融资项。</p>
         <p>港股购建按最近可用的固定资产及可核无形资产购置现金流计算，现金流减购建使用同一期间。经营现金净额减购建支出未调整融资影响，不能代替估值 FCFF。</p>
         <p>股息率只计近 365 日可核同币现金分派条款，含特别股息，按原币收盘价折算。没有记录不填零，不代表账户实收或未来派息。</p></details>

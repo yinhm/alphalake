@@ -124,13 +124,12 @@ function Holdings({v}:{v:View}){
               {mode===0&&g.fund&&<em>基金未穿透</em>}
               {g.issue&&<em>{g.issue}</em>}
               {limit?.over&&<em>超限</em>}
-              <small>{account?account.date:cash?first?.currency:g.codes.join(' / ')}
+              <small>{account?null:cash?first?.currency:g.codes.join(' / ')}
                 {mode===1&&!cash&&lines.length>0&&<span className="pf-compact-qty"> · {fmt(quantity,0)}</span>}
               </small>
             </span></span>
             <span className="pf-extra">{account?(account.date?count:'—'):merged||cash?'—':lines.length?fmt(quantity,0):'—'}</span>
-            <span className="pf-extra">{account?g.codes[0]:merged?'分股类计价':cash?'—':price?<>{Number(price.close)} {price.currency}
-              {price.price_date&&price.price_date!==v.pricing_date&&<small>沿用 {price.price_date}</small>}</>:'—'}</span>
+            <span className="pf-extra" title={account||merged||cash?undefined:price?.price_date}>{account?g.codes[0]:merged?'分股类计价':cash||!price?'—':Number(price.close)+' '+price.currency}</span>
             {mode!==2&&<span className="pf-move" data-direction={Math.sign(Number(move??0))}>{Number(move)>0?'+':''}{pct(move)}</span>}
             <b>{g.issue&&g.amount!==null&&<small>已知</small>}{fmt(g.amount)}</b>
             {account?<span>{sources[account.source]}</span>:<span className="pf-weight">
@@ -139,10 +138,12 @@ function Holdings({v}:{v:View}){
                 {limit&&<span style={{left:limit.max_bp/100+'%'}}/>}
               </span>}
               {pct(g.weight)}
-              {mode===1&&v.daily?.contribution[g.key]!=null&&<small>贡献 {v.daily.contribution[g.key]}pp</small>}
-              {target!=null&&<small>目标 {pct(target/100)} {g.weight!=null&&"· 偏离 "+fmt(Number(g.weight)-target/100)+"pp"}</small>}
             </span>}
           </summary>
+          {(target!=null||(mode===1&&v.daily?.contribution[g.key]!=null))&&<div className="pf-breakdown">
+              {mode===1&&v.daily?.contribution[g.key]!=null&&<small>贡献 {v.daily.contribution[g.key]}pp</small>}
+              {target!=null&&<small>目标 {pct(target/100)} {g.weight!=null&&"· 偏离 "+fmt(Number(g.weight)-target/100)+"pp"}</small>}
+          </div>}
           {lines.map(p=><Holding key={p.account_id+p.ticker} p={p}/>)}
           {!lines.length&&<p className="pf-breakdown">该日暂无可展示的持仓行。</p>}
         </details>

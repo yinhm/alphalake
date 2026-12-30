@@ -31,7 +31,7 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
     const day=new URL(request.url()).searchParams.get('day')
     if(path==='/p/risk')return route.fulfill({json:{count:60,window:60,rows:[{name:'样本风险',key:'test',weight:100,risk:100,stress:100,vol:13}],
       effective:1,pairs:[],full:[[1]],calm:[[1]],stress:[[1]],pressure:12}})
-    if(path==='/p/fundamentals')return route.fulfill({json:{summary:{pb:{value:1.23,coverage:32.25}},rows:[{code:'00700.HK',name:'腾讯控股',period:'2026-09-30',currency:'CNY',balance_period:'2026-06-30',cashflow_period:'2026-06-30',earnings:123,pe:18,capex_period:'2026-06-30',fixed_only:true,roic_gap:'税前利润非正'} ]}})
+    if(path==='/p/fundamentals')return route.fulfill({json:{summary:{pb:{value:1.23,coverage:32.25}},rows:[{code:'00700.HK',name:'腾讯控股',period:'2026-09-30',date:'2026-12-24',price:123.45,currency:'CNY',balance_period:'2026-06-30',cashflow_period:'2026-06-30',earnings:123,pe:18,capex_period:'2026-06-30',fixed_only:true,roic_gap:'税前利润非正'},{code:'00001.HK',name:'跨年样本',period:'2025-12-31'} ]}})
     if(path==='/p/decisions'){
       expect(request.postDataJSON()).toMatchObject({action:'设置目标',target_bp:2000,reason:'复盘验证'})
       return route.fulfill({json:{id:1}})
@@ -88,6 +88,11 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await openTab('基本面与估值')
   await openTab('读取持仓财务')
   await expect(page.locator('.pf-facts')).toContainText('1.23×')
+  const cells=page.locator('.pf-scroll tbody tr').first().locator('td')
+  expect(await cells.nth(2).innerText()).toBe('123.45')
+  expect(await cells.nth(3).innerText()).toMatch(/^09-30\s*\*$/)
+  await expect(page.locator('.pf-scroll tbody tr').last().locator('td').nth(3)).toHaveText('2025-12-31')
+  await page.getByLabel('显示明细').check()
   await expect(page.locator('.pf-scroll')).toContainText('富途 · CNY')
   await expect(page.locator('.pf-scroll')).toContainText('仅固定资产 2026-06-30')
   await expect(page.locator('.pf-scroll')).toContainText('税前利润非正')

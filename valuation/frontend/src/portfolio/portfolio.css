@@ -163,7 +163,13 @@
 .pf-move[data-direction="-1"] {color:#08734e}
 .pf-line>:first-child {text-align:left}
 .pf-line .pf-identity {display:flex;align-items:center;gap:8px}
-.pf-line .pf-identity small {margin-top:1px}
+.pf-line .pf-identity>span {min-width:0}
+.pf-line .pf-identity small {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (min-width:821px){
+  .pf-line .pf-identity small:not(:empty) {display:inline;margin-left:6px}
+  .pf-line .pf-identity>span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+.pf-line>b small {display:inline;margin-right:3px}
 .pf-identity svg {color:#62768a;transform:rotate(-90deg)}
 .pf-table details[open] svg {transform:none}
 .pf-table details[open] summary {background:#f0f8fa}
@@ -292,7 +298,9 @@
 .pf-scroll th {background:#f1f5f9;color:var(--muted);font-size:12px;font-weight:500}
 .pf-scroll :is(td,th):first-child,.pf-journal .pf-scroll :is(td,th):nth-child(-n+4) {text-align:left}
 .pf-scroll tbody tr:hover {background:#f5fafb}
-.pf-scroll td small {max-width:170px;white-space:normal}
+.pf-scroll td small {display:inline;margin-left:6px}
+.pf-scroll .pf-compact small:not(.pf-code) {display:none}
+.pf-scroll .pf-expanded small:not(.pf-code) {display:block;margin:0;max-width:170px;white-space:normal}
 .pf-scroll button {min-height:26px;padding:2px 7px}
 .pf-void {color:var(--muted);background:#f3f5f7}
 .pf-metrics {display:grid;grid-template-columns:repeat(5,1fr);margin:16px 0 20px;padding:15px 0;gap:12px;border-block:1px solid var(--line)}
@@ -353,8 +361,6 @@
 .pf-facts strong {font-size:19px}
 .pf-facts div:last-child {grid-column:auto}
 .pf .pf-preview {overflow-wrap:anywhere}
-.pf .pf-weight:has(small) {flex-wrap:wrap}
-.pf .pf-weight small {flex-basis:100%;text-align:right;white-space:normal}
 @media(max-width:600px){
  .pf-nav[aria-label="组合分析"] {display:grid;grid-template-columns:repeat(3,1fr)}
  .pf-config {width:100%;align-items:start;flex-direction:column}
