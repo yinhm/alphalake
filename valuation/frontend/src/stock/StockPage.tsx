@@ -49,9 +49,12 @@ function Search({ initial = '', submit }: { initial?: string; submit: (q: string
   </form>;
 }
 
+const directoryColumns = ['报告期', '营业收入', '营收同比', '归母净利', '净利同比', '扣非净利', '经营现金流', '毛利率', '收盘价 (元)', '申万行业', '营业利润率', '研发费用率', '资产负债率'];
+
 const completeness = { full: '齐备', partial: '缺项或待核', empty: '暂无数据' };
 
 function DirectoryRow({ co, labels }: { co: StockDirectory['results'][number]; labels: StockDirectory['status_labels'] }) {
+  const [expanded, setExpanded] = useState(false);
   const metrics = co.quarter;
   const applicable = Object.values(metrics).filter(p => p.status !== 'not_applicable');
   const missing = applicable.filter(p => p.value === null).length;
@@ -66,19 +69,26 @@ function DirectoryRow({ co, labels }: { co: StockDirectory['results'][number]; l
     const value = number(growth ? p.yoy : p.value);
     const reason = growth && p.comparison_status ? labels[p.comparison_status] ?? p.comparison_status : status(p, labels);
     const text = value === null ? '—' : type === 'amount' ? displayNumber(value / 1e8, 2) : format(value, 'fraction');
-    return <td title={reason} data-trend={growth && value ? value > 0 ? 'up' : 'down' : undefined}>
-      {growth && value !== null && value > 0 ? '+' : ''}{text}{p.warning && !growth && <sup>※</sup>}
-    </td>;
+    const shown = (growth && value !== null && value > 0 ? '+' : '') + text + (p.warning && !growth ? '※' : '');
+    return { text: shown, title: `${shown} · ${reason}`, trend: growth && value ? value > 0 ? 'up' : 'down' : undefined };
   }
-  return <tr>
-    <th scope="row"><span className="stock-dot" data-state={state} role="img" aria-label={note} title={note}/>
-      <Link to={`/stock/${co.ticker}`}>{co.name}</Link> <small>{co.ticker}</small></th>
-    <td title={reportLabel(co.latest_report_period)}>{co.latest_report_period ? co.latest_report_period.slice(0, 2) + quarterLabel(co.latest_report_period) : '—'}</td>
-    {cell('revenue')}{cell('revenue', 'growth')}{cell('net_income_parent')}{cell('net_income_parent', 'growth')}
-    {cell('adjusted_net_income')}{cell('operating_cash_flow')}{cell('gross_margin', 'ratio')}
-    <td title={co.quote_date ?? '报价未知'}>{number(co.stock_price)?.toFixed(2) ?? '—'}</td>
-    <td className="stock-industry" title={co.industry ?? '未关联'}>{co.industry ?? '—'}</td>
-    {cell('operating_margin', 'ratio')}{cell('research_expense_ratio', 'ratio')}{cell('asset_liability_ratio', 'ratio')}
+  const cells = [
+    { text: co.latest_report_period ? co.latest_report_period.slice(0, 2) + quarterLabel(co.latest_report_period) : '—', title: reportLabel(co.latest_report_period) },
+    cell('revenue'), cell('revenue', 'growth'), cell('net_income_parent'), cell('net_income_parent', 'growth'),
+    cell('adjusted_net_income'), cell('operating_cash_flow'), cell('gross_margin', 'ratio'),
+    { text: number(co.stock_price)?.toFixed(2) ?? '—', title: co.quote_date ?? '报价未知' },
+    { text: co.industry ?? '—', title: co.industry ?? '未关联' },
+    cell('operating_margin', 'ratio'), cell('research_expense_ratio', 'ratio'), cell('asset_liability_ratio', 'ratio'),
+  ];
+  return <tr className={expanded ? 'stock-expanded' : undefined}>
+    <th scope="row">
+      <button type="button" aria-expanded={expanded} aria-label={`${co.name}全部指标`} onClick={() => setExpanded(!expanded)}>{expanded ? '−' : '+'}</button>
+      <span className="stock-dot" data-state={state} role="img" aria-label={note} title={note}/>
+      <Link to={`/stock/${co.ticker}`} title={co.name}>{co.name}</Link> <small>{co.ticker}</small>
+    </th>
+    {cells.map((item, i) => <td key={directoryColumns[i]} title={item.title} data-trend={'trend' in item ? item.trend : undefined}>
+      <span>{directoryColumns[i]}</span>{item.text}
+    </td>)}
   </tr>;
 }
 
@@ -116,10 +126,8 @@ function Directory() {
           {Object.entries(completeness).map(([key, label]) => <span key={key}><i className="stock-dot" data-state={key}/>{label}</span>)}
         </div>
       </div>
-      <div className="stock-table-wrap stock-directory"><table aria-label="最新单季财务指标"><thead><tr>
-        <th>公司 / 代码</th><th>报告期</th>
-        <th>营业收入</th><th>营收同比</th><th>归母净利</th><th>净利同比</th><th>扣非净利</th><th title="经营活动产生的现金流量净额">经营现金流</th>
-        <th>毛利率</th><th title="未复权，悬停查看交易日">收盘价 (元)</th><th className="stock-industry">申万行业</th><th>营业利润率</th><th>研发费用率</th><th>资产负债率</th>
+      <div className="stock-directory"><table aria-label="最新单季财务指标"><thead><tr>
+        <th>公司 / 代码</th>{directoryColumns.map(label => <th key={label}>{label}</th>)}
       </tr></thead><tbody>
         {data.results.map(co => <DirectoryRow key={co.ticker} co={co} labels={data.status_labels} />)}
       </tbody></table></div>

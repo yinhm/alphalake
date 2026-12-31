@@ -48,7 +48,7 @@ test('stock directory and company load without valuation; cards, charts, tables 
   await expect(page.getByRole('heading', { name: '个股财务', exact: true })).toBeVisible();
   const table = page.getByRole('table', { name: '最新单季财务指标' });
   await expect(table.getByRole('img')).toHaveAccessibleName(/齐备.*8\/8/);
-  await expect(table.locator('tbody td')).toHaveText(['2026Q2','1','+10%','2','+10%','0','-2','25%','123.45','消费电子','25%','25%','25%']);
+  await expect(table.locator('tbody td')).toHaveText(['报告期2026Q2','营业收入1','营收同比+10%','归母净利2','净利同比+10%','扣非净利0','经营现金流-2','毛利率25%','收盘价 (元)123.45','申万行业消费电子','营业利润率25%','研发费用率25%','资产负债率25%']);
   await page.getByRole('link', { name: '合成消费公司', exact: true }).click();
   await expect(page.getByRole('heading', { name: /合成消费公司 \d{6}\.SZ/ })).toBeVisible();
   await expect(page.getByText('2026半年报（2026-06-30）', { exact: true })).toBeVisible();
@@ -101,4 +101,21 @@ test('stock publication change retries coherently; keyboard legend and mobile la
   await page.locator('.stock-chart').first().getByText('查看数据', { exact: true }).click();
   await expect(page.locator('.stock-chart').first().getByRole('table')).toBeVisible();
   expect(unexpected).toEqual([]);
+});
+
+test('个股目录分屏无内部滚动，展开保留全部指标', async ({ page }) => {
+  await mock(page);
+  await page.goto('/stock');
+  const panel = page.locator('.stock-directory');
+  const toggle = panel.getByRole('button', { name: '合成消费公司全部指标' });
+  for (const width of [1600, 1280, 960, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(panel.getByText('归母净利', { exact: true }).first()).toBeVisible();
+    for (const expanded of [false, true]) {
+      if (expanded) await toggle.click();
+      expect(await panel.evaluate(n => n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight)).toBe(true);
+    }
+    await expect(panel.locator('tbody td:visible')).toHaveCount(13);
+    await toggle.click();
+  }
 });
