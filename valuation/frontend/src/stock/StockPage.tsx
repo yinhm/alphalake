@@ -51,7 +51,7 @@ function Search({ initial = '', submit }: { initial?: string; submit: (q: string
 
 const directoryColumns = ['报告期', '营业收入', '营收同比', '归母净利', '净利同比', '扣非净利', '经营现金流', '毛利率', '收盘价 (元)', '申万行业', '营业利润率', '研发费用率', '资产负债率'];
 
-const completeness = { full: '齐备', partial: '缺项或待核', empty: '暂无数据' };
+const completeness = { partial: '缺项或待核', empty: '暂无数据' };
 
 function DirectoryRow({ co, labels }: { co: StockDirectory['results'][number]; labels: StockDirectory['status_labels'] }) {
   const [expanded, setExpanded] = useState(false);
@@ -61,7 +61,7 @@ function DirectoryRow({ co, labels }: { co: StockDirectory['results'][number]; l
   const blocked = co.financial_status === 'blocked_security_identity';
   const state = blocked ? 'partial' : missing === applicable.length ? 'empty'
     : missing || applicable.some(p => p.warning) ? 'partial' : 'full';
-  const note = blocked ? STATE.blocked_security_identity :
+  const note = state === 'full' ? undefined : blocked ? STATE.blocked_security_identity :
     `${completeness[state]} · 可用 ${applicable.length - missing}/${applicable.length} 项适用指标（不含同比）`;
   function cell(id: string, type: 'amount' | 'ratio' | 'growth' = 'amount') {
     const p = metrics[id];
@@ -83,7 +83,7 @@ function DirectoryRow({ co, labels }: { co: StockDirectory['results'][number]; l
   return <tr className={expanded ? 'stock-expanded' : undefined}>
     <th scope="row">
       <button type="button" aria-expanded={expanded} aria-label={`${co.name}全部指标`} onClick={() => setExpanded(!expanded)}>{expanded ? '−' : '+'}</button>
-      <span className="stock-dot" data-state={state} role="img" aria-label={note} title={note}/>
+      {note ? <span className="stock-dot" data-state={state} role="img" aria-label={note} title={note}/> : <span aria-hidden="true"/>}
       <Link to={`/stock/${co.ticker}`} title={co.name}>{co.name}</Link> <small>{co.ticker}</small>
     </th>
     {cells.map((item, i) => <td key={directoryColumns[i]} title={item.title} data-trend={'trend' in item ? item.trend : undefined}>

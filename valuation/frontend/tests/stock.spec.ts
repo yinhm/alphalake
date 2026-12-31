@@ -47,7 +47,8 @@ test('stock directory and company load without valuation; cards, charts, tables 
   await page.goto('/stock');
   await expect(page.getByRole('heading', { name: '个股财务', exact: true })).toBeVisible();
   const table = page.getByRole('table', { name: '最新单季财务指标' });
-  await expect(table.getByRole('img')).toHaveAccessibleName(/齐备.*8\/8/);
+  await expect(table.locator('.stock-dot')).toHaveCount(0);
+  await expect(page.locator('.stock-directory-key .stock-dot')).toHaveCount(2);
   await expect(table.locator('tbody td')).toHaveText(['报告期2026Q2','营业收入1','营收同比+10%','归母净利2','净利同比+10%','扣非净利0','经营现金流-2','毛利率25%','收盘价 (元)123.45','申万行业消费电子','营业利润率25%','研发费用率25%','资产负债率25%']);
   await page.getByRole('link', { name: '合成消费公司', exact: true }).click();
   await expect(page.getByRole('heading', { name: /合成消费公司 \d{6}\.SZ/ })).toBeVisible();
