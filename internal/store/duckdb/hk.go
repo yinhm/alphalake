@@ -22,14 +22,36 @@ type HKResult struct {
 	Quota                                        futu.Quota
 }
 
-func hkDataset(pricesOnly bool) string {
+func hkDataset(pricesOnly bool, scope string) string {
+	if scope != "" {
+		return "hk_prices:" + scope
+	}
 	if pricesOnly {
 		return "hk_prices"
 	}
 	return "daily_ohlcv"
 }
 
-func SyncHKTracking(ctx context.Context, db *sql.DB, end string, pricesOnly bool, log io.Writer) (HKResult, error) {
+func hkPriceScope(stocks []futu.Stock, symbols []string) ([]futu.Stock, string, error) {
+	wanted := map[string]bool{}
+	for _, v := range symbols {
+		wanted[v] = true
+	}
+	var codes []string
+	var subset []futu.Stock
+	for _, s := range stocks {
+		if wanted[s.Code+".HK"] {
+			codes = append(codes, s.Code)
+			subset = append(subset, s)
+		}
+	}
+	if len(subset) == 0 || len(subset) != len(symbols) {
+		return nil, "", errors.New("港股代码为空、重复或超出已批准名单")
+	}
+	return subset, fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(codes, ",")))), nil
+}
+
+func SyncHKTracking(ctx context.Context, db *sql.DB, end string, pricesOnly bool, symbols []string, log io.Writer) (HKResult, error) {
 	root, err := FinancialArchiveRoot(ctx, db)
 	if err != nil {
 		return HKResult{}, err
@@ -39,10 +61,20 @@ func SyncHKTracking(ctx context.Context, db *sql.DB, end string, pricesOnly bool
 		universe = futu.PriceUniverse
 	}
 	stocks, err := universe(root)
-	dataset := hkDataset(pricesOnly)
 	if err != nil {
 		return HKResult{}, err
 	}
+	var scope string
+	if symbols != nil {
+		if !pricesOnly {
+			return HKResult{}, errors.New("仅行情允许指定港股子集")
+		}
+		stocks, scope, err = hkPriceScope(stocks, symbols)
+		if err != nil {
+			return HKResult{}, err
+		}
+	}
+	dataset := hkDataset(pricesOnly, scope)
 	if err = checkHKCutoff(ctx, db, end); err != nil {
 		return HKResult{}, err
 	}
@@ -53,11 +85,6 @@ func SyncHKTracking(ctx context.Context, db *sql.DB, end string, pricesOnly bool
 		return HKResult{}, err
 	}
 	start := futu.Since
-	if pricesOnly && last == "" {
-		if err = db.QueryRowContext(ctx, "SELECT coalesce(min(history_through)::VARCHAR,?) FROM market.tracking_status WHERE list_code='southbound_100' AND provider='futu'", start).Scan(&start); err != nil {
-			return HKResult{}, err
-		}
-	}
 	if last != "" {
 		parts := strings.Split(last, ":")
 		if len(parts) != 3 || end < parts[0] {
@@ -69,21 +96,37 @@ func SyncHKTracking(ctx context.Context, db *sql.DB, end string, pricesOnly bool
 		}
 	}
 	added := map[string]bool{}
-	if pricesOnly && last != "" {
-		for _, s := range stocks {
-			if s.Sector != futu.PortfolioSector {
-				continue
-			}
-			var tracked bool
-			if err = db.QueryRowContext(ctx, "SELECT EXISTS(FROM classification.watchlist WHERE provider='futu' AND list_code='portfolio_hk' AND symbol=?)", "HK."+s.Code).Scan(&tracked); err != nil {
+	if pricesOnly {
+		rows, err := db.QueryContext(ctx, `SELECT symbol,history_through::VARCHAR FROM market.tracking_status WHERE provider='futu' AND list_code IN ('southbound_100','portfolio_hk') AND history_through IS NOT NULL`)
+		if err != nil {
+			return HKResult{}, err
+		}
+		defer rows.Close()
+		dates := map[string]string{}
+		for rows.Next() {
+			var symbol, day string
+			if err := rows.Scan(&symbol, &day); err != nil {
 				return HKResult{}, err
 			}
-			if !tracked {
+			dates[symbol] = day
+		}
+		if err := rows.Err(); err != nil {
+			return HKResult{}, err
+		}
+		var earliest string
+		for _, s := range stocks {
+			through := dates["HK."+s.Code]
+			if through == "" {
 				added[s.Code] = true
+			} else if earliest == "" || through < earliest {
+				earliest = through
 			}
 		}
+		if last == "" && earliest != "" {
+			start = earliest
+		}
 	}
-	batch, err := futu.Acquire(ctx, root, start, end, stocks, pricesOnly, pricesOnly && last == "", added, log)
+	batch, err := futu.Acquire(ctx, root, start, end, stocks, pricesOnly, pricesOnly && last == "" && scope == "", added, scope, log)
 	if err != nil {
 		return HKResult{}, err
 	}
@@ -93,7 +136,7 @@ func SyncHKTracking(ctx context.Context, db *sql.DB, end string, pricesOnly bool
 // The two receipts advance independently, but both replace the same action histories.
 func checkHKCutoff(ctx context.Context, db snapshotDB, end string) error {
 	var newer bool
-	if err := db.QueryRowContext(ctx, `SELECT EXISTS(FROM meta.ingest_run WHERE source='futu' AND dataset IN ('hk_prices','daily_ohlcv') AND status='completed' AND left(checkpoint_after,10)>?)`, end).Scan(&newer); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(FROM meta.ingest_run WHERE source='futu' AND (dataset IN ('hk_prices','daily_ohlcv') OR starts_with(dataset,'hk_prices:')) AND status='completed' AND left(checkpoint_after,10)>?)`, end).Scan(&newer); err != nil {
 		return err
 	}
 	if newer {
@@ -103,7 +146,7 @@ func checkHKCutoff(ctx context.Context, db snapshotDB, end string) error {
 }
 
 func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock, b futu.Batch, last string, added map[string]bool) (HKResult, error) {
-	dataset := hkDataset(b.PricesOnly)
+	dataset := hkDataset(b.PricesOnly, b.Scope)
 	out := HKResult{Quota: b.After}
 	if len(stocks) == 0 || len(stocks) != len(b.Pages) {
 		return out, errors.New("港股范围不一致")
@@ -155,10 +198,25 @@ func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock
 				return e
 			}
 		}
-		ids, err := trackSouthbound(ctx, c, root, stocks, out.Run, out.Replayed)
+		members := stocks
+		if b.Scope != "" {
+			members, err = futu.PriceUniverse(root)
+			if err != nil {
+				return err
+			}
+		}
+		ids, err := trackSouthbound(ctx, c, root, members, out.Run, out.Replayed || b.Scope != "")
 		if err != nil {
 			return err
 		}
+		var selected []int64
+		for _, s := range stocks {
+			if ids[s.Code] == 0 {
+				return errors.New("未登记的港股")
+			}
+			selected = append(selected, ids[s.Code])
+		}
+		selection, _ := json.Marshal(selected)
 		var bars []domain.DailyBar
 		for _, s := range stocks {
 			id := ids[s.Code]
@@ -239,8 +297,8 @@ func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock
 				var lost bool
 				if err := c.QueryRowContext(ctx, `SELECT EXISTS(
  SELECT 1 FROM market.corporate_action a JOIN classification.watchlist w USING(instrument_id)
- WHERE a.source='futu' AND w.list_code IN ('portfolio_hk','southbound_100')
- AND NOT EXISTS(FROM hk_actions b WHERE b.instrument_id=a.instrument_id))`).Scan(&lost); err != nil {
+ WHERE a.source='futu' AND a.instrument_id IN (SELECT unnest(?::BIGINT[])) AND w.list_code IN ('portfolio_hk','southbound_100')
+ AND NOT EXISTS(FROM hk_actions b WHERE b.instrument_id=a.instrument_id))`, string(selection)).Scan(&lost); err != nil {
 					return err
 				}
 				if lost {
@@ -259,7 +317,7 @@ func publishHK(ctx context.Context, db *sql.DB, root string, stocks []futu.Stock
 		}
 		if e := c.QueryRowContext(ctx, `SELECT count(*),coalesce(sum(daily_rows),0),coalesce(sum(statements),0),coalesce(sum(actions),0),
  (SELECT count(*) FROM meta.validation_result WHERE ingest_run_id=? AND rule_code='invalid_ohlcv')
- FROM market.tracking_status WHERE provider='futu' AND daily_rows>0 AND ((? AND list_code IN ('southbound_100','portfolio_hk')) OR (NOT ? AND list_code='southbound_100' AND income_through IS NOT NULL AND balance_through IS NOT NULL AND cashflow_through IS NOT NULL))`, out.Run, b.PricesOnly, b.PricesOnly).Scan(&out.Stocks, &out.Daily, &out.Statements, &out.Actions, &out.Excluded); e != nil {
+ FROM market.tracking_status WHERE provider='futu' AND instrument_id IN (SELECT unnest(?::BIGINT[])) AND daily_rows>0 AND ((? AND list_code IN ('southbound_100','portfolio_hk')) OR (NOT ? AND list_code='southbound_100' AND income_through IS NOT NULL AND balance_through IS NOT NULL AND cashflow_through IS NOT NULL))`, out.Run, string(selection), b.PricesOnly, b.PricesOnly).Scan(&out.Stocks, &out.Daily, &out.Statements, &out.Actions, &out.Excluded); e != nil {
 			return e
 		}
 		if out.Stocks != len(stocks) {

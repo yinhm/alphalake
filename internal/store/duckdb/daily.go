@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	duckdbgo "github.com/duckdb/duckdb-go/v2"
@@ -204,7 +205,7 @@ func mergeDailyBarsOnConn(ctx context.Context, conn *sql.Conn, bars []domain.Dai
 			open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,
 			volume=excluded.volume,amount=excluded.amount,up_count=excluded.up_count,down_count=excluded.down_count,
 			version_id=excluded.version_id,history_synced=ohlcv_daily.history_synced OR excluded.history_synced,
-			ingest_run_id=excluded.ingest_run_id,ingested_at=now()`, dataset == "daily_ohlcv" || dataset == "hk_prices")
+			ingest_run_id=excluded.ingest_run_id,ingested_at=now()`, dataset == "daily_ohlcv" || dataset == "hk_prices" || strings.HasPrefix(dataset, "hk_prices:"))
 	if err != nil {
 		return fmt.Errorf("merge daily bars and receipts: %w", err)
 	}

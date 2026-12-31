@@ -1453,5 +1453,8 @@ def test_upgrade_v11_and_watchlist_batch(local, monkeypatch, capsys):
     monkeypatch.setattr('sys.argv', ['watchlist','--tdx-symbols'])
     watchlist.main()
     assert capsys.readouterr().out.strip() == 'sh600941'
+    monkeypatch.setattr('sys.argv', ['watchlist','--hk-symbols'])
+    watchlist.main()
+    assert capsys.readouterr().out.strip() == '00941.HK'
     with store.connect() as db:
         assert db.execute('SELECT name FROM portfolio').fetchone()[0] == '组合'

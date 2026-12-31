@@ -332,7 +332,7 @@ func fetch(ctx context.Context, root string, s Stock, start, end string, pricesO
 }
 
 func (b Batch) StartFor(s Stock) string {
-	if b.PricesOnly && s.Sector == PortfolioSector && (b.Bootstrap || b.Backfill[s.Code]) {
+	if b.PricesOnly && (b.Backfill[s.Code] || s.Sector == PortfolioSector && b.Bootstrap) {
 		return Since
 	}
 	return b.Start
@@ -365,6 +365,7 @@ func (b Batch) Replay(root string, s Stock, consume func(Page, []byte) error) er
 }
 
 type Batch struct {
+	Scope         string          `json:",omitempty"`
 	Backfill      map[string]bool `json:",omitempty"`
 	Bootstrap     bool            `json:",omitempty"`
 	PricesOnly    bool            `json:",omitempty"`
@@ -380,7 +381,7 @@ func (q Quota) check(pending int) error {
 	return nil
 }
 
-func Acquire(ctx context.Context, root, start, end string, stocks []Stock, pricesOnly, bootstrap bool, additions map[string]bool, log io.Writer) (Batch, error) {
+func Acquire(ctx context.Context, root, start, end string, stocks []Stock, pricesOnly, bootstrap bool, additions map[string]bool, scope string, log io.Writer) (Batch, error) {
 	var err error
 	for _, d := range []string{start, end} {
 		if _, err = time.Parse(time.DateOnly, d); err != nil {
@@ -393,7 +394,7 @@ func Acquire(ctx context.Context, root, start, end string, stocks []Stock, price
 	}
 	dir := filepath.Join(root, "derived", "hk-tracking")
 	if pricesOnly {
-		dir = filepath.Join(dir, "prices")
+		dir = filepath.Join(dir, "prices", scope)
 	}
 	for _, d := range []string{dir, filepath.Join(root, "futu")} {
 		if err = os.MkdirAll(d, 0700); err != nil {
@@ -401,16 +402,16 @@ func Acquire(ctx context.Context, root, start, end string, stocks []Stock, price
 		}
 	}
 	file := filepath.Join(dir, start+"_"+end+".json")
-	batch := Batch{Bootstrap: bootstrap, PricesOnly: pricesOnly, Start: start, End: end, Pages: make(map[string][]Page)}
+	batch := Batch{Scope: scope, Bootstrap: bootstrap, PricesOnly: pricesOnly, Start: start, End: end, Pages: make(map[string][]Page)}
 	raw, err := os.ReadFile(file)
 	if err == nil {
-		if json.Unmarshal(raw, &batch) != nil || (bootstrap && !batch.Bootstrap) || batch.PricesOnly != pricesOnly || batch.Start != start || batch.End != end || batch.Pages == nil {
+		if json.Unmarshal(raw, &batch) != nil || (bootstrap && !batch.Bootstrap) || batch.Scope != scope || batch.PricesOnly != pricesOnly || batch.Start != start || batch.End != end || batch.Pages == nil {
 			return Batch{}, errors.New("港股采集收据不匹配")
 		}
 	} else if !os.IsNotExist(err) {
 		return Batch{}, err
 	}
-	if !batch.Bootstrap && len(additions) > 0 {
+	if len(additions) > 0 {
 		if batch.Backfill == nil {
 			batch.Backfill = map[string]bool{}
 		}

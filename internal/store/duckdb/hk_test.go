@@ -273,3 +273,20 @@ func TestMarketModelUpgradeRejectsOrphans(t *testing.T) {
 		t.Fatal("repeated upgrade accepted")
 	}
 }
+
+func TestHKPriceScope(t *testing.T) {
+	stocks := []futu.Stock{{Code: "00700"}, {Code: "00668"}, {Code: "02400"}}
+	subset, a, err := hkPriceScope(stocks, []string{"00668.HK", "00700.HK"})
+	if err != nil || len(subset) != 2 || subset[0].Code != "00700" || a == "" {
+		t.Fatal(subset, a, err)
+	}
+	_, b, err := hkPriceScope(stocks, []string{"00700.HK", "00668.HK"})
+	if err != nil || a != b || hkDataset(true, a) == hkDataset(true, "") {
+		t.Fatal(b, err)
+	}
+	for _, bad := range [][]string{{}, {"00700.HK", "00700.HK"}, {"00001.HK"}} {
+		if _, _, err := hkPriceScope(stocks, bad); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}

@@ -4,6 +4,8 @@
 
 ## 行情范围契约
 
+日常历史维护按[同步指南](../../skills/alphalake/references/daily-sync.md)读取当前自选，显式传 `--symbols`。下表为底层命令语义，省略范围会恢复正式池同步。
+
 | 入口 | 无范围参数的行为 | 明确指定 |
 |---|---|---|
 | `sync-daily-all` | 正式池逐股取最近十年可得历史，已有历史按证券续传 | `--symbols` 或 `--all-market` |

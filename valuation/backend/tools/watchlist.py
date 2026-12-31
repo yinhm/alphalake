@@ -1,4 +1,4 @@
-"""显式批量加入用户自选，或导出当前沪深自选的 TDX 行情参数。"""
+"""显式批量加入用户自选，或导出当前沪深或港股自选的 行情参数。"""
 import argparse
 import json
 from pathlib import Path
@@ -13,7 +13,14 @@ def main():
     cmd.add_argument('--import-prices', type=Path, help='本地查价结果，仅导入证券代码，排除指数')
     cmd.add_argument('--add', nargs='+', help='规范证券代码')
     cmd.add_argument('--tdx-symbols', action='store_true')
+    cmd.add_argument('--hk-symbols', action='store_true')
     args = parser.parse_args()
+    if args.hk_symbols:
+        codes = sorted(r['ticker'] for r in listing()['items'] if r['ticker'].endswith('.HK'))
+        if not codes:
+            parser.error('港股自选为空，跳过同步')
+        print(','.join(codes))
+        return
     if args.tdx_symbols:
         codes = [r['ticker'] for r in listing()['items'] if r['ticker'].endswith(('.SH','.SZ'))]
         if not codes:

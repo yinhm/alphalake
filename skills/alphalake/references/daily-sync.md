@@ -104,7 +104,14 @@ cmp "$ALPHALAKE_RECEIPTS/market.json" "$ALPHALAKE_RECEIPTS/market-replay.json"
 
 如东方财富断连且当前任务允许继续使用已发布对照，可显式加 `--reuse-pairs` 重新执行第一条，报告 `pairs_fetched_at` 和名单沿用，不能声称本轮更新了对应关系。
 
-明确刷新组合行情时，沪深按下文历史日线范围同步。香港时间 17 点后运行 `./alphalake futu sync-prices "$ALPHALAKE_DB" "$TO"`，覆盖港股通 100 只及独立登记的 `portfolio_hk`（HK.00668、HK.02400、HK.09658），不刷新财务。先执行个股，再同步上面的指数、日历和 A/H 关联，按组合折算需要核对当日外管局汇率。仅查询时不触发同步。
+明确刷新港股自选时，香港时间 17 点后在项目根目录执行以下命令。只允许已批准且已登记的港股，空名单停止，不刷新财务。
+
+```bash
+hk=$(PYTHONPATH=valuation/backend .venv/bin/python -m tools.watchlist --hk-symbols) || exit 1
+./alphalake futu sync-prices "$ALPHALAKE_DB" "$TO" --symbols "$hk"
+```
+
+先执行个股，再同步上面的指数、日历和 A/H 关联，按组合折算需要核对当日外管局汇率。仅查询时不触发同步。
 
 核对收据的两条指数、日历跨度及 A/H 配对变化。收据不一致或交易日不符先核原件及交易所公告。按各追踪名单分别报告当日收盘、前价估算、无可用历史、报价日和汇率日。`last_available` 只算可展示，不算当日同步。休市沿用须对应最近开市日，港股通关闭不能代替香港休市。缺日不能自行解释为停牌。指数为价格点位，不计入股票和人民币金额。重开核对后按主库切换约定发布，保持网页与研究范围不变。
 
@@ -121,14 +128,13 @@ cmp "$ALPHALAKE_RECEIPTS/market.json" "$ALPHALAKE_RECEIPTS/market-replay.json"
 
 ## 行情、参考与公告
 
-**仅刷新用户自选**。明确要求按自选维护时，在项目根目录运行 `codes=$(PYTHONPATH=valuation/backend .venv/bin/python -m tools.watchlist --tdx-symbols) || exit 1`，确认非空，给下述三个命令分别追加 `--symbols "$codes"`。名单含沪深基金，不能用作估值分母。空名单或读取失败时停止，不回落到默认名单。港股仍须明确授权。网页和后台批量加入都是用户操作，不按持仓或研究批次回填自选。
-
-**历史行情与公司行动**。日常维护在隔离服务中按顺序执行，默认校验冻结指针、两份文件的哈希、500 家身份及主库分组。组合增补股票按 `workspace/portfolio/equities.json` 与 `portfolio_equities` 核验，组合基金按 `workspace/portfolio/funds.json` 与主库 `portfolio_funds` 核验，三个命令均自动包含两类已登记标的。仅在明确批准时按 `docs/guides/valuation-quote-window.md` 登记名单。定向同步只用 `--symbols`，分别核验日线、行动和复权，基金份额不乘 100。首次建库先核对身份与名单，再用 `import-coverage-watchlist` 登记。正常续传不重新选样或登记。
+**历史行情与公司行动**。日常维护以当前用户自选为准，含沪深基金。在项目根目录的隔离服务中固定一次名单，顺序执行三步。读取失败或为空时停止，禁止省略范围回落到研究池。移出自选不自动删除历史，清理须单独授权并保留指数和估值短窗证据。自选不改组合、研究及估值分母。
 
 ```bash
-./alphalake sync-daily-all "$ALPHALAKE_DB"
-./alphalake sync-actions "$ALPHALAKE_DB"
-./alphalake calc-adjustments "$ALPHALAKE_DB"
+codes=$(PYTHONPATH=valuation/backend .venv/bin/python -m tools.watchlist --tdx-symbols) || exit 1
+./alphalake sync-daily-all "$ALPHALAKE_DB" --symbols "$codes"
+./alphalake sync-actions "$ALPHALAKE_DB" --symbols "$codes"
+./alphalake calc-adjustments "$ALPHALAKE_DB" --symbols "$codes"
 ```
 
 复权命令批量核对输入签名，按证券重算和提交。核验时分清签名未变与没有历史日线，两者都计入 `skipped`。不能用跳过数证明历史覆盖。
