@@ -1,8 +1,9 @@
+import ReadingTable from '../components/ReadingTable';
 /**
  * Upload sources and reload reference data. AlphaLake publishes financial snapshots separately.
  * Access: requires AD_CC_ADMIN_TOKEN env var set on the server + the
  * corresponding token stored in localStorage (see setAdminToken). Non-admin
- * users never reach this route — the sidebar hides the link entirely.
+ * users never reach this route — the header hides the link entirely.
  *
  * Zero LLM in the refresh loop; see plan §6d/§6g.
  */
@@ -215,7 +216,7 @@ export default function AdminDataSources() {
 
   if (authError) {
     return (
-      <div className="max-w-lg mx-auto p-6 space-y-4">
+      <div className="max-w-lg mx-auto break-words p-3 sm:p-6 space-y-4">
         <h1 className="text-xl font-bold">Admin Data Sources</h1>
         <div className="bg-amber-50 border border-amber-300 rounded-md p-3 text-sm text-amber-900">
           {authError}
@@ -239,7 +240,7 @@ export default function AdminDataSources() {
           </button>
           <button
             onClick={() => { setAdminToken(null); void refreshStatus(); }}
-            className="text-xs text-slate-500 hover:text-slate-700"
+            className="text-sm text-slate-500 hover:text-slate-700"
           >
             Clear stored token
           </button>
@@ -251,12 +252,12 @@ export default function AdminDataSources() {
   if (!status) return null;
 
   return (
-    <div className="max-w-5xl mx-auto p-6 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="max-w-5xl mx-auto break-words p-3 sm:p-6 space-y-6">
+      <div className="flex flex-wrap items-center justify-between">
         <h1 className="text-xl font-bold">Data Sources</h1>
         <button
           onClick={() => { setAdminToken(null); void refreshStatus(); }}
-          className="text-xs text-slate-500 hover:text-slate-700"
+          className="text-sm text-slate-500 hover:text-slate-700"
           title="Clear the stored admin token from this browser."
         >
           Sign out
@@ -286,7 +287,7 @@ export default function AdminDataSources() {
         selectedFiles={selectedFiles}
         results={uploadResults}
       >
-        <div className="flex items-center gap-4 pt-2 text-xs flex-wrap">
+        <div className="flex flex-wrap items-center gap-4 pt-2 text-sm">
           <div>
             Active DB:&nbsp;
             {status.database.exists ? (
@@ -299,7 +300,7 @@ export default function AdminDataSources() {
         </div>
 
         {status.last_ingest && (
-          <div className="mt-2 text-[11px] text-slate-500 font-mono">
+          <div className="mt-2 text-[13px] text-slate-500 font-mono">
             Last ingest: {status.last_ingest.timestamp_utc?.replace('T', ' ').slice(0, 19)} ·
             {' '}{status.last_ingest.duration_ms}ms · {status.last_ingest.n_companies.toLocaleString()} companies
             {status.last_ingest.unmapped_columns.length > 0 && (
@@ -328,12 +329,12 @@ export default function AdminDataSources() {
         selectedFiles={selectedFiles}
         results={uploadResults}
       >
-        <div className="flex items-center gap-4 pt-2 text-xs">
+        <div className="flex flex-wrap items-center gap-4 pt-2 text-sm">
           <div>{status.knowledge_base_damodaran.files.length} files</div>
           <button
             onClick={onRefresh}
             disabled={busy !== null}
-            className="ml-auto px-3 py-1.5 bg-blue-600 text-white rounded-md text-xs hover:bg-blue-700 disabled:opacity-40"
+            className="ml-auto px-3 py-1.5 bg-blue-600 text-white rounded-md text-sm hover:bg-blue-700 disabled:opacity-40"
           >
             {busy === 'refresh-knowledge-base' ? '…' : '↻ Reload Damodaran + industry lookup'}
           </button>
@@ -362,9 +363,9 @@ export default function AdminDataSources() {
 
       {/* === Last refresh report === */}
       {report && (
-        <section className="bg-slate-50 border border-slate-200 rounded-md p-4 text-xs">
+        <section className="bg-slate-50 border border-slate-200 rounded-md p-4 text-sm">
           <h2 className="font-semibold text-sm mb-2">Last refresh — {report.kind}</h2>
-          <pre className="whitespace-pre-wrap font-mono text-[11px] text-slate-800 overflow-x-auto">
+          <pre className="whitespace-pre-wrap font-mono text-[13px] text-slate-800 overflow-x-auto">
             {JSON.stringify(report.report, null, 2)}
           </pre>
         </section>
@@ -412,10 +413,10 @@ function DataSourceSection({
 
   return (
     <section className="bg-white border border-slate-200 rounded-md p-4">
-      <div className="flex items-baseline justify-between mb-1 gap-3">
+      <div className="flex flex-wrap items-baseline justify-between mb-1 gap-3">
         <h2 className="font-semibold">{title}</h2>
         {files.length > 0 && (
-          <div className="flex items-center gap-4 text-[11px]">
+          <div className="flex flex-wrap items-center gap-4 text-[13px]">
             {someSelected && (
               <button
                 onClick={() => onDeleteSelected(kind)}
@@ -437,7 +438,7 @@ function DataSourceSection({
           </div>
         )}
       </div>
-      <div className="text-xs text-slate-500 font-mono mb-3">{subtitle}</div>
+      <div className="text-sm text-slate-500 font-mono mb-3">{subtitle}</div>
 
       <label
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -461,7 +462,7 @@ function DataSourceSection({
         <div className="text-sm text-slate-700">
           {busy === `upload-${kind}` ? 'Uploading…' : '📁 Drop files here or click to browse'}
         </div>
-        <div className="text-[11px] text-slate-500 mt-1">{uploadHelp}</div>
+        <div className="text-[13px] text-slate-500 mt-1">{uploadHelp}</div>
       </label>
 
       {/* Per-file result list for the most recent upload batch. Stays visible
@@ -470,13 +471,13 @@ function DataSourceSection({
           were rejected with the reason inline. */}
       {myResults.length > 0 && (
         <div className="mt-3 border border-slate-200 rounded-md overflow-hidden">
-          <div className={`px-2 py-1 text-[11px] font-semibold ${
+          <div className={`px-2 py-1 text-[13px] font-semibold ${
             failCount > 0 ? 'bg-amber-50 text-amber-900 border-b border-amber-200' : 'bg-emerald-50 text-emerald-900 border-b border-emerald-200'
           }`}>
             {successCount} uploaded
             {failCount > 0 && <>, <span className="text-red-700">{failCount} rejected</span></>}
           </div>
-          <ul className="text-xs font-mono divide-y divide-slate-100">
+          <ul className="text-sm font-mono divide-y divide-slate-100">
             {myResults.map((r, i) => (
               <li key={i} className={`px-2 py-1 flex items-start gap-2 ${r.ok ? '' : 'bg-red-50/60'}`}>
                 <span className={r.ok ? 'text-emerald-600' : 'text-red-600'}>
@@ -488,7 +489,7 @@ function DataSourceSection({
                     <span className="text-slate-500"> → saved as {r.savedAs}</span>
                   )}
                   {!r.ok && r.error && (
-                    <div className="text-red-700 text-[11px] mt-0.5 whitespace-pre-wrap">{r.error}</div>
+                    <div className="text-red-700 text-[13px] mt-0.5 whitespace-pre-wrap">{r.error}</div>
                   )}
                 </span>
               </li>
@@ -498,11 +499,11 @@ function DataSourceSection({
       )}
 
       {files.length > 0 && (
-        <div className="mt-3 text-xs font-mono border border-slate-200 rounded-md overflow-hidden">
-          <table className="w-full">
+        <div className="admin-files mt-3 border border-slate-200 rounded-md">
+          <ReadingTable className="w-full">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[10px] text-slate-500 uppercase">
-                <th className="px-2 py-1 text-left" style={{ width: '2rem' }}>
+              <tr className="bg-slate-50 border-b border-slate-200 text-sm text-slate-500 uppercase">
+                <th title="选择" className="px-2 py-1 text-left" style={{ width: '2rem' }}>
                   <input
                     type="checkbox"
                     checked={allSelected}
@@ -512,9 +513,9 @@ function DataSourceSection({
                     title={allSelected ? 'Clear all' : 'Select all'}
                   />
                 </th>
-                <th className="px-2 py-1 text-left font-normal">File</th>
-                <th className="px-2 py-1 text-right font-normal" style={{ width: '5rem' }}>Size</th>
-                <th className="px-2 py-1 text-right font-normal" style={{ width: '11rem' }}>Modified</th>
+                <th className="px-2 py-1 text-left font-normal">文件</th>
+                <th className="px-2 py-1 text-right font-normal" style={{ width: '5rem' }}>大小</th>
+                <th className="px-2 py-1 text-right font-normal" style={{ width: '11rem' }}>修改时间</th>
                 <th style={{ width: '2.5rem' }}></th>
               </tr>
             </thead>
@@ -553,7 +554,7 @@ function DataSourceSection({
                 );
               })}
             </tbody>
-          </table>
+          </ReadingTable>
         </div>
       )}
 

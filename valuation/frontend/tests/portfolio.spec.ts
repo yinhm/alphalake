@@ -6,6 +6,7 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   const account = {id:'a',alias:'账户一',region:'hongkong',source:'confirmed',date:'2026-12-28',revision:1};
   const requests:string[]=[];
   let unlocked=false;
+  let waitForView = Promise.resolve();
   const context=page.context();
   await context.route('**/api/admin/whoami', route => route.fulfill({json:{admin:false}}));
   await context.route('**/api/knowledge/index', route => route.fulfill({json:{status:'ready',release_id:'test',schema_version:1,terms:[]}}));
@@ -30,14 +31,18 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
     if(!path) return route.fulfill({json:catalog});
     const day=new URL(request.url()).searchParams.get('day')
     if(path==='/p')return route.fulfill({json:{accounts:[account],ledger:{balances:{a:{opening:day,positions:[{symbol:'00941.HK',shares:310}]}},entries:[]}}})
-    if(path==='/p/risk')return route.fulfill({json:{count:60,window:60,rows:[{name:'样本风险',key:'test',weight:100,risk:100,stress:100,vol:13}],
-      effective:1,pairs:[],full:[[1]],calm:[[1]],stress:[[1]],pressure:12}})
+    if(path==='/p/risk'){
+      const rows=Array.from({length:6},(_,i)=>({name:'样本风险'+i,key:'test'+i,weight:100/6,risk:100/6,stress:100/6,vol:13}))
+      const matrix=rows.map((_,i)=>rows.map((_,j)=>i===j?1:0))
+      return route.fulfill({json:{count:60,window:60,rows,effective:6,pairs:[],full:matrix,calm:matrix,stress:matrix,pressure:12}})
+    }
     if(path==='/p/fundamentals')return route.fulfill({json:{summary:{pb:{value:1.23,coverage:32.25}},rows:[{code:'00700.HK',name:'腾讯控股',period:'2026-09-30',date:'2026-12-24',price:123.45,currency:'CNY',balance_period:'2026-06-30',cashflow_period:'2026-06-30',earnings:123,pe:18,capex_period:'2026-06-30',fixed_only:true,roic_gap:'税前利润非正'},{code:'00001.HK',name:'跨年样本',period:'2025-12-31'} ]}})
     if(path==='/p/decisions'){
       expect(request.postDataJSON()).toMatchObject({action:'设置目标',target_bp:2000,reason:'复盘验证'})
       return route.fulfill({json:{id:1}})
     }
     expect(path).toBe('/p/view')
+    await waitForView
     expect(request.method()).toBe('GET')
     const missing=day==='2026-12-29'
     const row={key:'00941.HK',name:'持仓样本',amount:missing?null:'31005.85',weight:missing?null:'100.00',
@@ -85,6 +90,11 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await openTab('风险与试算')
   await openTab('计算风险')
   await expect(page.locator('.pf-matrix')).toContainText('样本风险')
+  const nextGroup=page.getByRole('button',{name:'下一组',exact:true})
+  await expect(nextGroup).toBeEnabled()
+  for(let i=0;i<6 && await nextGroup.isEnabled();i++) await nextGroup.click()
+  await expect(page.locator('.pf-matrix thead th').last()).toHaveText('6')
+  expect(await page.locator('.pf-matrix').evaluate(n=>n.scrollWidth<=n.clientWidth)).toBe(true)
   await openTab('压力期')
   await openTab('基本面与估值')
   await expect(page).toHaveURL(/portfolio\/fundamentals$/)
@@ -99,6 +109,13 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await expect(page.locator('.pf-scroll')).toContainText('税前利润非正')
   await expect(page.locator('.pf-scroll')).toContainText('权益 2026-06-30')
   await expect(page.locator('a[href*=".HK"]')).toHaveCount(0)
+  for (const width of [1440,960,768,390,320]) {
+    await page.setViewportSize({width,height:850})
+    for(const selector of ['.pf-scroll','.pf-business','main']) {
+      expect(await page.locator(selector).first().evaluate(n=>n.scrollWidth<=n.clientWidth), selector+width).toBe(true)
+    }
+  }
+  await expect(cells.nth(3)).toHaveAttribute('data-label','报告期')
   await openTab('经营变化')
   await expect(page.locator('.pf-scroll')).toContainText('现金流 2026-06-30')
   await openTab('目标与调仓')
@@ -136,10 +153,14 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   expect(await page.locator('main').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBeTruthy();
   await page.getByLabel('持仓排序').selectOption('amount')
   await expect(row.first()).toContainText('00941.HK')
+  let releaseView!: () => void
+  waitForView = new Promise<void>(resolve => {releaseView=resolve})
   await row.first().locator('.pf-ticker').click()
   await expect(page).toHaveURL(/holdings\/00941.HK$/)
   await expect(page.locator('.pf-archive')).toContainText('账户与交易')
   await page.goBack()
+  await expect(page).toHaveURL(/\/portfolio$/)
+  releaseView()
   await expect(page.locator('.pf-table')).toBeVisible()
   await page.getByRole('button',{name:'今天'}).click()
   await expect(page.getByLabel('业务日期')).toHaveValue('2026-12-29')
@@ -246,6 +267,9 @@ test('交易入账后持仓自动反映账面余额，收益按指定日期单�
   await page.reload()
   await page.getByLabel('期初收盘日').fill(account.start_date)
   await page.getByLabel('证券 1',{exact:true}).fill('00700.HK')
+  await page.getByLabel('方案甲名称').fill('低波动')
+  await expect(page.getByLabel('低波动 权重 1').locator('..')).toHaveAttribute('data-label','低波动')
+  await page.getByLabel('方案甲名称').fill('方案甲')
   await page.getByLabel('方案甲 权重 1').fill('100')
   await page.getByLabel('方案乙 权重 1').fill('50')
   await click('对比至 '+day)

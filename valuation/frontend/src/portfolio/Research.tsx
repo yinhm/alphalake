@@ -1,3 +1,4 @@
+import ReadingTable from '../components/ReadingTable';
 import { useRead } from './useRead'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -25,7 +26,7 @@ export function Fundamentals({view:v,pid,api}:Props){
       {['基本面','经营变化','研究估值','穿透经营'].map((x,i)=><button key={x} aria-pressed={i===mode} onClick={()=>setMode(i)}>{x}</button>)}
     </div>
     {mode!==2&&<button className="pf-primary" onClick={reload}>{data?'更新分析':'读取持仓财务'}</button>}</div>
-    {mode===2?<><div className="pf-scroll"><table>
+    {mode===2?<><div className="pf-scroll"><ReadingTable>
       <thead><tr>{['证券','仓位','报告日','条件价值 / 元','口径','同版价差','首年增长','首年利润率','WACC','永续增长'].map(k=><th key={k}>{k}</th>)}</tr></thead>
       <tbody>{v.securities.map(g=>{
         const r=v.research[g.key],a=r?.assumptions??{}
@@ -33,20 +34,20 @@ export function Fundamentals({view:v,pid,api}:Props){
           {r?<><td><Link to={'/research/'+r.report_id} title={r.date}>{shortDate(r.date)}</Link></td>
             <td>{fmt(r.condition)}</td><td>{r.historical?'历史研究':r.grade==='C'?'条件待核':r.grade==='B'?'代理口径':r.status}</td>
             <td>{pct(r.difference)}</td>{['first_year_growth_rate','first_year_adjusted_margin_rate','initial_wacc_rate','terminal_growth_rate'].map(k=><td key={k}>{rate(a[k])}</td>)}</>:<td colSpan={8}>无对应股类的估值</td>}</tr>
-      })}</tbody></table></div><small>条件价值沿用对应报告。同版可比占证券市值 {pct(v.comparable)}，港股不套用 A 股结果。</small></>:
+      })}</tbody></ReadingTable></div><small>条件价值沿用对应报告。同版可比占证券市值 {pct(v.comparable)}，港股不套用 A 股结果。</small></>:
     !data?<p>按 {v.pricing_date} 持仓与价格读取可用财报，展示组合指标及各自覆盖的证券市值比例。</p>:<>
       {data.warning&&<p className="pf-alert">{data.warning}</p>}
       {mode===3?<><h3>当前持仓对应的经营规模 · 人民币元</h3>
         <small>各公司最近可用 TTM × 当前持股比例 × 当日换算汇率。同比按同一组公司、当前股本与汇率重算，报告期可能不同。反映经营来源，不能当作账户收益。</small>
-        <div className="pf-scroll"><table><thead><tr>{['指标','当期','市值覆盖','可比上期','可比增量','同比','可比覆盖','主要来源'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+        <div className="pf-scroll"><ReadingTable><thead><tr>{['指标','当期','市值覆盖','可比上期','可比增量','同比','可比覆盖','主要来源'].map(x=><th key={x}>{x}</th>)}</tr></thead>
           <tbody>{data.lookthrough?.map(x=><tr key={x.label}><td>{x.label}</td><td>{fmt(x.value)}</td><td>{pct(x.coverage)}</td><td>{fmt(x.prior)}</td><td>{fmt(x.change)}</td><td>{pct(x.growth)}</td><td>{pct(x.matched)}</td>
-            <td>{x.drivers.length?<details><summary>{x.drivers[0].symbol} · {fmt(x.drivers[0].amount)}</summary>{x.drivers.map(r=><p key={r.symbol}>{r.symbol} · {fmt(r.amount)}</p>)}</details>:'—'}</td></tr>)}</tbody></table></div>
+            <td>{x.drivers.length?<details><summary>{x.drivers[0].symbol} · {fmt(x.drivers[0].amount)}</summary>{x.drivers.map(r=><p key={r.symbol}>{r.symbol} · {fmt(r.amount)}</p>)}</details>:'—'}</td></tr>)}</tbody></ReadingTable></div>
         {!data.lookthrough?.length&&<p>暂无可穿透的财报及股本。</p>}</>:<><div className="pf-metrics pf-facts">{keys.map(k=>{
         const s=data.summary[mode===1&&k==='margin'?'matched_margin':k]
         return <div key={k}><small>{labels[k]}</small><strong>{show(k,s?.value)}</strong><small>覆盖 {pct(s?.coverage)}</small></div>
       })}</div>
       <label className="pf-inline"><input type="checkbox" checked={details} onChange={e=>setDetails(e.target.checked)}/>显示明细</label>
-      <div className="pf-scroll"><table className={details?'pf-expanded':'pf-compact'}><thead><tr><th>持仓 · 不含基金</th><th>仓位</th><th>原币价</th><th>报告期</th>
+      <div className="pf-scroll"><ReadingTable className={details?'pf-expanded':'pf-compact'}><thead><tr><th>持仓 · 不含基金</th><th>仓位</th><th>原币价</th><th>报告期</th>
         {mode===0&&<th>归母净利 · 亿</th>}{keys.map(k=><th key={k}>{labels[k]}</th>)}</tr></thead>
         <tbody>{data.rows.map(r=><tr key={r.code}><td>{r.period&&!r.code.endsWith('.HK')?<Link to={'/stock/'+r.code}>{r.name}</Link>:r.name}<small className="pf-code">{r.code}</small></td>
           <td>{pct(r.weight)}</td><td title={r.date}>{fmt(r.price)}<small>{r.date}</small></td><td title={r.period}>{shortDate(r.period)}
@@ -63,7 +64,7 @@ export function Fundamentals({view:v,pid,api}:Props){
             {k==='capex'&&!r.comparison?.capex&&r.purchases!=null&&<small>{fmt(r.purchases,3)} 亿</small>}
             {k==='pb'&&r.balance_period&&r.balance_period!==r.period&&<small>权益 {r.balance_period}</small>}
             {k==='cash'&&r.cashflow_period&&r.cashflow_period!==r.period&&<small>现金流 {r.cashflow_period}</small>}
-            {mode===1&&r.comparison?.[k]&&<small>{r.comparison[k].map(n=>fmt(n,3)).join(' → ')}</small>}</td>)}</tr>)}</tbody></table></div>
+            {mode===1&&r.comparison?.[k]&&<small>{r.comparison[k].map(n=>fmt(n,3)).join(' → ')}</small>}</td>)}</tr>)}</tbody></ReadingTable></div>
       {!details&&data.rows.some(r=>r.gap||r.fixed_only)&&<small>* 存在缺项或购建仅含固定资产，勾选「显示明细」查看口径。</small>}
       {details&&mode===1&&<small>同比下方为公司 TTM 金额（亿报表币，沪深为 CNY），上年同期 → 本期。小基数下优先看金额与正负变化。</small>}
       <small>最近可用 TTM，按持股比例和所选日汇率折成人民币后汇总分子、分母。覆盖率按证券市值计。持股比例固定，变化对照上年同期，组合利润率限两期可比样本。缺项或分母非正留空。</small>
@@ -101,9 +102,9 @@ export function Decisions({view:v,api,run,pid,refresh}:Props){
   return <section className="pf-panel">
     <h2>目标与调仓</h2>
     <p>目标按证券或发行人独立设置，偏离为当前仓位减目标。目标不改变观察上限，也不产生交易。</p>
-    {!!goals.length&&<div className="pf-scroll"><table><thead><tr><th>对象</th><th>当前</th><th>目标</th><th>偏离（百分点）</th></tr></thead>
+    {!!goals.length&&<div className="pf-scroll"><ReadingTable><thead><tr><th>对象</th><th>当前</th><th>目标</th><th>偏离（百分点）</th></tr></thead>
       <tbody>{goals.map(g=><tr key={g.key}><td>{g.label}</td><td>{pct(g.weight)}</td><td>{pct(v.targets[g.key]/100)}</td>
-        <td>{g.weight==null?'—':fmt(Number(g.weight)-v.targets[g.key]/100)}</td></tr>)}</tbody></table></div>}
+        <td>{g.weight==null?'—':fmt(Number(g.weight)-v.targets[g.key]/100)}</td></tr>)}</tbody></ReadingTable></div>}
     {item&&<form className="pf-decision" onSubmit={e=>{
       e.preventDefault()
       const form=e.currentTarget,d=new FormData(form),t=d.get('target')

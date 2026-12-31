@@ -10,7 +10,7 @@ import './stock.css';
 
 const COLORS = ['#24558c', '#118477', '#b56a27', '#80649a'];
 const BASIS: Record<string, string> = { quarter: '单季', ytd: '年初累计', ttm: '滚动一年', annual: '年度', instant: '期末余额' };
-const STATE: Record<string, string> = { available: '有标准数据', partial: '部分缺项', missing_source: '暂无核心数据', blocked_security_identity: '证券身份待核验' };
+const STATE: Record<string, string> = { partial: '部分缺项', missing_source: '暂无核心数据', blocked_security_identity: '证券身份待核验' };
 const CARDS = ['revenue', 'net_income_parent', 'adjusted_net_income', 'operating_cash_flow', 'gross_margin', 'operating_margin', 'research_expense_ratio', 'asset_liability_ratio'];
 
 function number(value: unknown): number | null {
@@ -259,7 +259,7 @@ function Company({ ticker }: { ticker: string }) {
     <Search submit={q => navigate(`/stock?q=${encodeURIComponent(q)}`)} />
     {current?.error ? <div className="stock-message" role="alert">{current.error} <button onClick={() => setAttempt(attempt + 1)}>重试</button></div> : !co || !overview ? <div className="stock-loading" role="status">正在读取公司财务与季度图表…</div> : <>
       <header className="stock-company-header"><div><h1>{co.name} <small>{co.ticker}</small></h1><p>申万：{co.industry ?? '未关联'}{co.financial ? ' · 金融企业，仅作事实阅读' : ''}</p>
-        <p>最新正式报告期：<strong>{reportLabel(co.latest_report_period)}</strong> · {STATE[co.financial_status] ?? co.financial_status}</p></div>
+        <p>最新正式报告期：<strong>{reportLabel(co.latest_report_period)}</strong>{co.financial_status !== 'available' && <span> · {STATE[co.financial_status] ?? co.financial_status}</span>}</p></div>
         <div className="stock-price"><span>未复权收盘价</span><strong>{co.stock_price === null ? '—' : `${number(co.stock_price)?.toFixed(2)}元`}</strong><small>交易日 {co.quote_date ?? '未知'}</small></div></header>
       <div className="stock-toolbar"><div role="group" aria-label="期间口径">{['quarter', 'ytd', 'ttm', 'annual'].map(b => <button key={b} aria-pressed={overview.basis === b} onClick={() => update('basis', b)}>{BASIS[b]}</button>)}</div>
         {basis !== 'annual' && <div role="group" aria-label="历史窗口">{[12, 20, 40].map(w => <button key={w} aria-pressed={limit === w} onClick={() => update('window', String(w))}>近{w}季</button>)}</div>}

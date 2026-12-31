@@ -1,3 +1,4 @@
+import ReadingTable from '../components/ReadingTable';
 import type { Snapshot } from './Research'
 import { useRead } from './useRead'
 import { useNavigate } from 'react-router-dom'
@@ -37,13 +38,13 @@ export function Comparison({period:p}:{period:Period}){
     <div className="pf-row"><h3>实盘与期初持仓对照</h3><span>期初 ¥{fmt(p.points[0].total)} · {data[0].day} — {last.day}</span></div>
     {columns.map(([name,r])=>r.gap&&<p className="pf-alert" key={name}>{name}中断 · {r.gap}</p>)}
     <div className="pf-grid pf-comparison">
-      <div className="pf-scroll"><table><thead><tr><th>人民币</th>{columns.map(([k],i)=><th key={k} style={{color:['#087d83','#4565c4','#a05a0d'][i]}}>{k}</th>)}<th>实盘 − 不操作</th></tr></thead>
+      <div className="pf-scroll"><ReadingTable><thead><tr><th>人民币</th>{columns.map(([k],i)=><th key={k} style={{color:['#087d83','#4565c4','#a05a0d'][i]}}>{k}</th>)}<th>实盘 − 不操作</th></tr></thead>
         <tbody>{metrics.map(([k,label])=>{
           const ratio=k==='twr'||k==='drawdown'
           const delta=valid&&actual[k]!=null&&h[k]!=null?Number(actual[k])-Number(h[k]):null
           return <tr key={k}><td>{label}</td>{columns.map(([name,r])=><td key={name}>{ratio?pct(r[k]):fmt(r[k])}</td>)}
             <td className="pf-move" data-direction={Math.sign(delta??0)}><b>{delta!=null&&delta>0?'+':''}{fmt(delta)}{delta!=null&&ratio?' pp':''}</b></td></tr>
-        })}</tbody></table></div>
+        })}</tbody></ReadingTable></div>
       <ResponsiveContainer width="100%" height={227} minWidth={0}>
         <LineChart data={data} margin={{top:16,right:18,bottom:0,left:0}}>
           <CartesianGrid vertical={false} stroke="#e4eaf0"/><XAxis dataKey="day" minTickGap={40} tickFormatter={d=>d.slice(5)} tick={{fontSize:11}}/>
@@ -58,13 +59,13 @@ export function Comparison({period:p}:{period:Period}){
     {t&&!t.gap&&<details open><summary>目标执行 · {t.first_signal} 起 · {t.fills?.length} 笔模拟记录</summary>
       <div className="pf-inline">{t.drift?.map(r=><span key={r.symbol}>{r.symbol} 期末 {pct(r.weight)} / 目标 {pct(r.target)}</span>)}</div>
       {!!t.pending?.length&&<p>等待交易日 · {t.pending.join('、')}</p>}
-      <div className="pf-scroll"><table><thead><tr>{['证券','信号日','执行日','计划数量','模拟数量','原币价','费用'].map(k=><th key={k}>{k}</th>)}</tr></thead>
-        <tbody>{t.fills?.map(r=><tr key={r.day+r.symbol}><td>{r.symbol}</td><td>{r.signal}</td><td>{r.day}</td><td>{r.requested}</td><td>{r.shares}</td><td>{r.price}</td><td>{r.fee}</td></tr>)}</tbody></table></div>
+      <div className="pf-scroll"><ReadingTable><thead><tr>{['证券','信号日','执行日','计划数量','模拟数量','原币价','费用'].map(k=><th key={k}>{k}</th>)}</tr></thead>
+        <tbody>{t.fills?.map(r=><tr key={r.day+r.symbol}><td>{r.symbol}</td><td>{r.signal}</td><td>{r.day}</td><td>{r.requested}</td><td>{r.shares}</td><td>{r.price}</td><td>{r.fee}</td></tr>)}</tbody></ReadingTable></div>
       <small>正数买入，负数卖出。数量不足时仅执行可负担的整手，未完成部分不借款补足。</small></details>}
     <h3>差额来自哪里 · 实盘减不操作</h3>
     {!p.difference?<p>两条路径尚未完整对账，暂不分摊。</p>:!p.difference.length?<p>两条路径均无损益贡献。</p>:
-      <div className="pf-scroll"><table><thead><tr>{['证券 / 现金',...parts,'合计（元）','贡献差（pp）'].map(k=><th key={k}>{k}</th>)}</tr></thead>
-        <tbody>{p.difference.map(r=><tr key={r.ticker}><td>{r.name}</td>{parts.map(k=><td key={k}>{fmt(r.parts[k]??0)}</td>)}<td><b>{fmt(r.amount)}</b></td><td>{fmt(r.points,3)}</td></tr>)}</tbody></table></div>}
+      <div className="pf-scroll"><ReadingTable><thead><tr>{['证券 / 现金',...parts,'合计（元）','贡献差（pp）'].map(k=><th key={k}>{k}</th>)}</tr></thead>
+        <tbody>{p.difference.map(r=><tr key={r.ticker}><td>{r.name}</td>{parts.map(k=><td key={k}>{fmt(r.parts[k]??0)}</td>)}<td><b>{fmt(r.amount)}</b></td><td>{fmt(r.points,3)}</td></tr>)}</tbody></ReadingTable></div>}
   </>
 }
 
@@ -73,13 +74,13 @@ export function Windows({period:p}:{period:Period}){
   if(!stats)return <p>净值有缺口，无法核对完整区间。</p>
   return <>
     <h3>回撤事件 · 按跌幅排序</h3>
-    {!stats.episodes.length?<p>区间内未发生回撤。</p>:<div className="pf-scroll"><table><thead><tr>{['前高','低点','恢复','跌幅','下跌天数','修复天数','水下天数','前高至低点贡献（pp）'].map(k=><th key={k}>{k}</th>)}</tr></thead>
+    {!stats.episodes.length?<p>区间内未发生回撤。</p>:<div className="pf-scroll"><ReadingTable><thead><tr>{['前高','低点','恢复','跌幅','下跌天数','修复天数','水下天数','前高至低点贡献（pp）'].map(k=><th key={k}>{k}</th>)}</tr></thead>
       <tbody>{stats.episodes.map(r=><tr key={r.start}><td>{r.start}</td><td>{r.bottom}</td><td>{r.recovery??'尚未恢复'}</td><td>{pct(r.drop)}</td><td>{r.fall}</td><td>{r.recovery?r.duration-r.fall:'—'}</td><td>{r.duration}</td><td>{r.drivers.length?<details><summary>{r.drivers[0].symbol} {fmt(r.drivers[0].points)}</summary>
-        {r.drivers.slice(1).map(d=><div key={d.symbol}>{d.symbol} {fmt(d.points)}</div>)}</details>:'—'}</td></tr>)}</tbody></table></div>}
+        {r.drivers.slice(1).map(d=><div key={d.symbol}>{d.symbol} {fmt(d.points)}</div>)}</details>:'—'}</td></tr>)}</tbody></ReadingTable></div>}
     <h3>滚动持有表现</h3>
     {!stats.windows.length?<p>不足 21 个完整交易日，暂无滚动窗口。</p>:<>
-      <div className="pf-scroll"><table><thead><tr>{['交易日','窗口数','最差','中位','最好','正收益占比'].map(k=><th key={k}>{k}</th>)}</tr></thead>
-        <tbody>{stats.windows.map(r=><tr key={r.width}><td>{r.width}</td><td>{r.count}</td><td>{pct(r.worst)}</td><td>{pct(r.median)}</td><td>{pct(r.best)}</td><td>{pct(r.positive)}</td></tr>)}</tbody></table></div>
+      <div className="pf-scroll"><ReadingTable><thead><tr>{['交易日','窗口数','最差','中位','最好','正收益占比'].map(k=><th key={k}>{k}</th>)}</tr></thead>
+        <tbody>{stats.windows.map(r=><tr key={r.width}><td>{r.width}</td><td>{r.count}</td><td>{pct(r.worst)}</td><td>{pct(r.median)}</td><td>{pct(r.best)}</td><td>{pct(r.positive)}</td></tr>)}</tbody></ReadingTable></div>
       <small>每个窗口显示累计收益，窗口重叠。正收益占比是历史频率，不代表未来概率。</small>
       {stats.windows.some(w=>w.width===63&&w.count>1)&&<>
         <h3>滚动 63 个交易日 · 收益与年化波动</h3>
@@ -124,9 +125,9 @@ export function Archive({period,detail,view,ticker,income,pid,api}:{pid?:string;
       <input type="search" placeholder="证券名称或代码" aria-label="查找持仓档案" value={filter} onChange={e=>setFilter(e.target.value)}/></div>
     {!period&&<small>截至所选日的账户记录。计算收益后可按区间核对期初、期末与已清仓证券的贡献。</small>}
     {!selected?<p>无匹配证券。</p>:<div className="pf-grid pf-archive">
-      <div className="pf-scroll"><table><thead><tr><th>证券</th>{period&&<th>期初</th>}<th>期末</th>{period&&<th>损益 · 元</th>}</tr></thead>
+      <div className="pf-scroll"><ReadingTable><thead><tr><th>证券</th>{period&&<th>期初</th>}<th>期末</th>{period&&<th>损益 · 元</th>}</tr></thead>
         <tbody>{list.map(r=><tr key={r.symbol}><td><button aria-pressed={selected===r} onClick={()=>{choose(r.symbol);if(location.pathname.startsWith('/portfolio/holdings'))navigate('/portfolio/holdings/'+r.symbol)}}>{r.name}{r.name!==r.symbol&&' '+r.symbol}</button></td>
-          {period&&<td>{fmt(r.initial,0)}</td>}<td>{r.final?fmt(r.final,0):'已清仓'}</td>{period&&<td>{fmt(period.attribution?gains.get(r.symbol)??0:null)}</td>}</tr>)}</tbody></table></div>
+          {period&&<td>{fmt(r.initial,0)}</td>}<td>{r.final?fmt(r.final,0):'已清仓'}</td>{period&&<td>{fmt(period.attribution?gains.get(r.symbol)??0:null)}</td>}</tr>)}</tbody></ReadingTable></div>
       <div><h3>{selected.name} · 账户与交易</h3>
         <p>{selected.symbol} · 市值 ¥{fmt(currentRow?.amount)} · 仓位 {pct(currentRow?.weight)}</p>
         {facts.error&&<small>{facts.error}</small>}
@@ -150,22 +151,22 @@ export function Archive({period,detail,view,ticker,income,pid,api}:{pid?:string;
         </>}
         {!period&&view?.decisions?.filter(d=>d.subject===selected.symbol||d.entries.some(e=>!e.voided_at&&e.symbol===selected.symbol)).map(d=><p key={d.id}>{d.day} · {d.action} · {d.reason}</p>)}
         {trace?.decisions.map((d,i)=><p key={i}>{d.day} · {d.action} · {d.reason} {d.report_id&&<a href={'/research/'+d.report_id}>查看研究</a>}</p>)}
-        {!operations.length?<small>暂无区间内成交或分派流水。</small>:<div className="pf-scroll"><table><thead><tr><th>日期</th><th>账户</th><th>类型</th><th>数量</th><th>单价</th><th>现金变动</th></tr></thead>
-          <tbody>{operations.map(e=><tr key={e.id}><td>{e.day}</td><td>{detail.accounts.find(a=>a.id===e.account_id)?.alias}</td><td>{labels[e.kind]}</td><td>{fmt(e.shares,0)}</td><td>{e.price??'—'}</td><td>{fmt(e.cash_delta)} {e.currency??(selected.symbol.endsWith('.HK')?'HKD':'CNY')}</td></tr>)}</tbody></table></div>}
+        {!operations.length?<small>暂无区间内成交或分派流水。</small>:<div className="pf-scroll"><ReadingTable><thead><tr><th>日期</th><th>账户</th><th>类型</th><th>数量</th><th>单价</th><th>现金变动</th></tr></thead>
+          <tbody>{operations.map(e=><tr key={e.id}><td>{e.day}</td><td>{detail.accounts.find(a=>a.id===e.account_id)?.alias}</td><td>{labels[e.kind]}</td><td>{fmt(e.shares,0)}</td><td>{e.price??'—'}</td><td>{fmt(e.cash_delta)} {e.currency??(selected.symbol.endsWith('.HK')?'HKD':'CNY')}</td></tr>)}</tbody></ReadingTable></div>}
       </div>
     </div>}
     </>}
     {(!ticker||income)&&<>
     <h3>应收核对 · 除息前持股</h3>
-    {!period?.receivables?.length?<small>暂无可核对的区间权益。</small>:<div className="pf-scroll"><table><thead><tr>{['除息','账户','证券','股数','币种','税前应收','派付日','到账匹配','税费','实收'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+    {!period?.receivables?.length?<small>暂无可核对的区间权益。</small>:<div className="pf-scroll"><ReadingTable><thead><tr>{['除息','账户','证券','股数','币种','税前应收','派付日','到账匹配','税费','实收'].map(x=><th key={x}>{x}</th>)}</tr></thead>
       <tbody>{period.receivables.map((r,i)=><tr key={i}><td>{r.day}</td><td>{r.account}</td><td>{r.symbol}</td><td>{fmt(r.shares,0)}</td><td>{r.currency??'—'}</td><td>{fmt(r.gross)}</td><td>{r.due??'—'}</td>
-        <td>{r.received??(r.due&&r.due>period.points.at(-1)!.day?'待派付':'待核对')}</td><td>{r.received?fmt(Number(r.tax)+Number(r.fee)):'—'}</td><td>{fmt(r.net)}</td></tr>)}</tbody></table></div>}
+        <td>{r.received??(r.due&&r.due>period.points.at(-1)!.day?'待派付':'待核对')}</td><td>{r.received?fmt(Number(r.tax)+Number(r.fee)):'—'}</td><td>{fmt(r.net)}</td></tr>)}</tbody></ReadingTable></div>}
     <small>仅按账户、证券、币种、税前金额与派付时间唯一匹配。跨币种、跨区间或拆笔实收请对照流水。应收不计入现金。</small>
     <h3>股息与派付 · 全组合</h3>
-    {!payouts.length?<small>没有已登记的分红流水。</small>:<div className="pf-scroll"><table><thead><tr>{['到账日','证券','账户','币种','税前','税额','费用','实收'].map(k=><th key={k}>{k}</th>)}</tr></thead>
-      <tbody>{payouts.map(e=><tr key={e.id}><td>{e.day}</td><td>{e.symbol}</td><td>{detail.accounts.find(a=>a.id===e.account_id)?.alias}</td><td>{e.currency}</td><td>{fmt(e.amount)}</td><td>{fmt(e.tax)}</td><td>{fmt(e.fee)}</td><td>{fmt(e.cash_delta)}</td></tr>)}</tbody></table></div>}
-    {!!actions.length&&<><h3>分派日历 · 公告不计入现金</h3><div className="pf-scroll"><table><thead><tr>{['除权日','证券','派付日','每十股','特别股息','币种'].map(k=><th key={k}>{k}</th>)}</tr></thead>
-      <tbody>{actions.map((e,i)=><tr key={i}><td>{e.action_date}</td><td>{e.symbol}</td><td>{e.payable_date??'未披露'}</td><td>{fmt(e.cash_dividend_per_10,4)}</td><td>{fmt(e.special_dividend_per_10,4)}</td><td>{e.distribution_currency??'—'}</td></tr>)}</tbody></table></div></>}
+    {!payouts.length?<small>没有已登记的分红流水。</small>:<div className="pf-scroll"><ReadingTable><thead><tr>{['到账日','证券','账户','币种','税前','税额','费用','实收'].map(k=><th key={k}>{k}</th>)}</tr></thead>
+      <tbody>{payouts.map(e=><tr key={e.id}><td>{e.day}</td><td>{e.symbol}</td><td>{detail.accounts.find(a=>a.id===e.account_id)?.alias}</td><td>{e.currency}</td><td>{fmt(e.amount)}</td><td>{fmt(e.tax)}</td><td>{fmt(e.fee)}</td><td>{fmt(e.cash_delta)}</td></tr>)}</tbody></ReadingTable></div>}
+    {!!actions.length&&<><h3>分派日历 · 公告不计入现金</h3><div className="pf-scroll"><ReadingTable><thead><tr>{['除权日','证券','派付日','每十股','特别股息','币种'].map(k=><th key={k}>{k}</th>)}</tr></thead>
+      <tbody>{actions.map((e,i)=><tr key={i}><td>{e.action_date}</td><td>{e.symbol}</td><td>{e.payable_date??'未披露'}</td><td>{fmt(e.cash_dividend_per_10,4)}</td><td>{fmt(e.special_dividend_per_10,4)}</td><td>{e.distribution_currency??'—'}</td></tr>)}</tbody></ReadingTable></div></>}
     </>}
   </>
 }

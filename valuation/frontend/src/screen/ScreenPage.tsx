@@ -65,6 +65,7 @@ export default function ScreenPage() {
   const [result, setResult] = useState<{ key: string; data?: ScreenResults; error?: string } | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const immediate = useRef(false);
+  const [composition, setComposition] = useState<string | null>(null);
   const query = new URLSearchParams(params);
   query.delete('dataset'); query.delete('assumptions');
   const queryString = query.toString();
@@ -136,8 +137,8 @@ export default function ScreenPage() {
   };
 
   return <section className="screen-page">
-    <header className="screen-header"><p className="screen-eyebrow">ALPHALAKE · SCREEN</p><h1>选股</h1>
-      <p>按行业、条件价值与经营假设筛选研究候选，再阅读公司报告。已计算不等于预测获得经济认证。</p></header>
+    <header className="screen-header"><h1>选股</h1>
+      <p>条件价值与收盘价对照 · 人民币元／股</p></header>
     <div className="screen-toolbar">
       <label>研究批次<select value={dataset} onChange={event => update('dataset', event.target.value)}>
         {!dataset && <option value="">选择已发布批次</option>}
@@ -145,8 +146,10 @@ export default function ScreenPage() {
         {catalog?.datasets.map(item => <option key={item.id} value={item.id}>{item.research_date ?? '日期未知'} · {item.title}</option>)}
       </select></label>
       <form role="search" onSubmit={event => { event.preventDefault(); immediate.current = true; setAttempt(value => value + 1); }}>
-        <label>搜索公司<input type="search" value={params.get('q') ?? ''} maxLength={160}
-          placeholder="公司名、六位代码或完整证券代码" onChange={event => update('q', event.target.value)} /></label>
+        <label>搜索公司<input type="search" value={composition ?? params.get('q') ?? ''} maxLength={160}
+          onCompositionStart={e => setComposition(e.currentTarget.value)}
+          onCompositionEnd={e => { setComposition(null); update('q', e.currentTarget.value); }}
+          placeholder="公司名、六位代码或完整证券代码" onChange={event => composition === null ? update('q', event.target.value) : setComposition(event.target.value)} /></label>
         <button type="submit">搜索</button>
       </form>
       <button type="button" onClick={() => setParams(dataset ? { dataset } : {})}>重置筛选</button>
@@ -174,7 +177,8 @@ export default function ScreenPage() {
           onClick={() => toggle('comparison', 'capital_date_proxy')}>筛选代理价差</button>
         <small>D 级含 {data.admission_counts.diagnostic ?? 0} 家仅诊断、{data.admission_counts.outdated ?? 0} 家过期、{data.admission_counts.not_calculated ?? 0} 家未计算。C、D 级不参与比较。</small>
       </div>}
-      <div className="screen-snapshot">
+      <details className="screen-snapshot">
+        <summary>数据与口径 · 财务基期 {date(data.dataset.financial_period)} · 研究快照不随行情更新</summary>
         <dl><div><dt>财务基期</dt><dd>{date(data.dataset.financial_period)}</dd></div>
           <div><dt>股本基期（家数）</dt><dd>{Object.entries(data.dataset.share_dates).map(([key, count]) => `${key === 'unknown' ? '未知' : key}（${count}）`).join('；')}</dd></div>
           <div><dt>报价交易日（家数）</dt><dd>{Object.entries(data.dataset.quote_dates).map(([key, count]) => `${key === 'unknown' ? '无合格报价' : key}（${count}）`).join('；')}</dd></div>
@@ -187,7 +191,7 @@ export default function ScreenPage() {
           </> : <div><dt>研究冻结</dt><dd>{date(data.dataset.research_frozen_at)}</dd></div>}</dl>
         <p>批次：{data.dataset.id} · {data.dataset.research_date ?? '研究日期未知'}。{data.dataset.condition_type}。此表沿冻结研究快照，财务库刷新不会自动重估；资本基期代理价差不代表预期收益。</p>
         <div className="screen-links"><Link to={data.dataset.report_url}>{progress ? '查看覆盖范围' : '阅读批次说明'}</Link>{dataset !== catalog?.current && catalog?.current && <Link to="/screen">返回当前覆盖</Link>}{data.dataset.csv_url && <a href={data.dataset.csv_url}>下载来源完整CSV</a>}</div>
-      </div>
+      </details>
       <div className="screen-counts" aria-label="完整批次状态">
         <span>全部 <strong>{data.universe_count.toLocaleString()}</strong></span>
         {Object.entries(data.labels.admission).map(([key, title]) => <button key={key} type="button" aria-pressed={params.getAll('admission').includes(key)}
@@ -218,19 +222,23 @@ export default function ScreenPage() {
         </form>
       </details>
       {Object.keys(data.range_unknown_counts).length > 0 && <p className="screen-muted">各条件排除的未知值（重叠不相加）：{Object.entries(data.range_unknown_counts).map(([key, count]) => `${ranges.find(range => range.key === key)?.label ?? key} ${count}家`).join('；')}</p>}
-      <div className="screen-table-tools"><p aria-live="polite">匹配 <strong>{data.filtered_count.toLocaleString()}</strong> 家 / 完整批次 {data.universe_count.toLocaleString()} 家<small className="block text-slate-500">金额单位：人民币元／股</small></p>
-        <label><input type="checkbox" checked={showAssumptions} onChange={event => update('assumptions', event.target.checked ? '1' : null)} /> 显示更多假设</label>
+      <div className="screen-table-tools"><p aria-live="polite">匹配 <strong>{data.filtered_count.toLocaleString()}</strong> 家 / 完整批次 {data.universe_count.toLocaleString()} 家</p>
+        <label>排序<select value={params.get('sort') ?? 'ticker'} onChange={event => sort(event.target.value)}>
+          {[['ticker','公司代码'],['value','每股价值'],['close','收盘价'],['difference','价差'], ...extraColumns, ['initial_wacc_rate','初始WACC']].map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
+        <button type="button" onClick={() => sort(params.get('sort') ?? 'ticker')}>{params.get('direction') === 'desc' ? '降序 ↓' : '升序 ↑'}</button>
+        <label className="screen-show-more"><input type="checkbox" checked={showAssumptions} onChange={event => update('assumptions', event.target.checked ? '1' : null)} /> 显示更多假设</label>
         <label>每页<select value={params.get('limit') ?? '50'} onChange={event => update('limit', event.target.value)}>{[25, 50, 100].map(value => <option key={value}>{value}</option>)}</select></label>
       </div>
       <div className="screen-difference-legend" aria-label="价差底色说明"><span>价差底色</span>{differenceBands.map(([band, label]) => <span key={band} className={`screen-gap-${band}`}>{label}</span>)}<span className="screen-gap-nonpositive">权益非正</span><span className="screen-gap-unavailable">未比较</span></div>
       <p className="screen-muted screen-difference-note">{progress && '仅使用已登记的故事条件。待复核值沿原假设，需重研或仅诊断的金额见详情。未核对股本和报价可比性时不显示价差。'}每股差额＝条件价值－收盘价；百分比沿已保存结果。底色只表示数值区间，不代表预期收益或置信度；默认比较为资本基期代理。悬浮查看完整内容，点击行内＋展开。</p>
       {data.issues.map((item, index) => <p key={index} role="status">{item.message}</p>)}
-      {!data.rows.length ? <p className="screen-message" role="status">没有匹配的公司，请调整或重置筛选条件。</p> : <div className="screen-scroll" tabIndex={0} role="region" aria-busy={pending} aria-label="选股结果表，可横向滚动">
+      {!data.rows.length ? <p className="screen-message" role="status">没有匹配的公司，请调整或重置筛选条件。</p> : <div className="screen-scroll" tabIndex={0} role="region" aria-busy={pending} aria-label="选股结果表" data-more={showAssumptions}>
         <table><caption className="sr-only">冻结批次条件估值。表头按钮可排序；金额为人民币元每股，非实时行情。</caption>
-          <thead><tr>{heading('ticker', '公司／代码', 'screen-company')}<th scope="col" className="screen-industry">估值参考行业</th><th scope="col" className="screen-status">{progress ? '研究状态' : '计算状态'}</th>{progress && <th>研究基期</th>}
-            {heading('value', progress ? '故事值／股' : '每股条件价值', 'screen-value')}{heading('close', '来源收盘价')}<th scope="col" title="每股条件价值减来源收盘价；仅在来源已允许比较时显示">每股差额</th>{heading('difference', '描述性价差')}
+          <thead><tr>{heading('ticker', '公司／代码', 'screen-company')}<th scope="col" className="screen-industry">估值参考行业</th><th scope="col" className="screen-status">{progress ? '研究状态' : '计算状态'}</th>{progress && <th className="screen-period">研究基期</th>}
+            {heading('value', progress ? '故事值／股' : '每股条件价值', 'screen-value')}{heading('close', '来源收盘价')}<th className="screen-amount" scope="col" title="每股条件价值减来源收盘价；仅在来源已允许比较时显示">每股差额</th>{heading('difference', '描述性价差')}
             {primaryAssumptions.map(([key, title]) => <Fragment key={key}>{heading(key, title, 'screen-assumption')}</Fragment>)}{heading('initial_wacc_rate', '初始WACC', 'screen-wacc')}
-            <th scope="col" className="screen-review">审阅提示</th>{showAssumptions && additionalAssumptions.map(([key, title]) => <Fragment key={key}>{heading(key, title)}</Fragment>)}</tr></thead>
+            <th scope="col" className="screen-review">审阅提示</th>{showAssumptions && additionalAssumptions.map(([key, title]) => <Fragment key={key}>{heading(key, title, 'screen-more')}</Fragment>)}</tr></thead>
           <tbody>{data.rows.map(row => {
             const nonpositive = row.condition_value_cny_per_share !== null && row.condition_value_cny_per_share <= 0;
             const comparable = row.comparison_display_status === 'capital_date_proxy' && row.descriptive_difference_pct !== null
@@ -247,16 +255,16 @@ export default function ScreenPage() {
             <td className="screen-company"><div className="screen-company-heading"><small title={row.ticker}><Link title={`${row.name}研究与条件估值`} aria-label={`${row.name}研究`} to={row.url} state={{ screenReturn: location.pathname + location.search }}>{row.ticker}</Link></small><Link title={`${row.name} · ${row.ticker} · 个股财务`} to={`/stock/${row.ticker}`}>{row.name}</Link>
               <button type="button" aria-label={`详情${expanded === row.ticker ? ' −' : ' ＋'}`} title={expanded === row.ticker ? '收起详情' : '展开完整数据与适用边界'} aria-expanded={expanded === row.ticker} onClick={() => setExpanded(expanded === row.ticker ? null : row.ticker)}>{expanded === row.ticker ? '−' : '＋'}</button></div></td>
             <td className="screen-industry"><span className="screen-ellipsis" title={row.reference_industry ?? '未知'}>{row.reference_industry ?? '未知'}</span></td><td className="screen-status" data-state={row.admission} title={`${data.labels.admission[row.admission]}：${row.reason}`}>{row.grade ? row.grade+' '+(row.grade === 'D' ? data.labels.admission[row.admission] : grades[row.grade]) : data.labels.admission[row.admission]}</td>
-            {progress && <td title={`研究日期 ${row.research?.date} · ${row.reason}`}>{row.financial_period}</td>}
+            {progress && <td className="screen-period" title={`研究日期 ${row.research?.date} · ${row.reason}`}>{row.financial_period}</td>}
             <td className={`screen-number screen-value ${nonpositive ? 'screen-caution' : ''}`} title={`每股条件价值：${money(row.condition_value_cny_per_share)} 元${nonpositive ? '；条件权益非正' : ''}`}>{money(row.condition_value_cny_per_share)}</td>
             <td className="screen-number" title={quote}>{money(row.close_cny)}{quote.includes('较旧报价') && <span className="screen-old-quote" aria-label="较旧报价">旧</span>}</td>
-            <td className={gapClass} title={`每股差额：${signed(amount)} 元；${comparison}`}>{signed(amount)}</td>
+            <td className={gapClass + " screen-amount"} title={`每股差额：${signed(amount)} 元；${comparison}`}>{signed(amount)}</td>
             <td className={gapClass} title={comparison}>{difference === null ? <span className="screen-ellipsis">{data.labels.comparison[row.comparison_display_status] ?? '未比较'}</span> : `${signed(difference)}%`}</td>
             {primaryAssumptions.map(([key]) => <td className="screen-number screen-assumption" key={key} title={row.assumption_missing_reasons[key]}>{percent(row.assumptions[key])}</td>)}
             <td className="screen-number screen-wacc" title={row.assumption_missing_reasons.initial_wacc_rate}>{percent(row.assumptions.initial_wacc_rate)}</td>
             <td className="screen-review">{review ? <button className="screen-ellipsis screen-review-summary" title={review} onClick={() => setExpanded(row.ticker)}>{reviews[0]}{reviews.length > 1 ? ` +${reviews.length - 1}` : ''}</button> : '—'}</td>
-            {showAssumptions && additionalAssumptions.map(([key]) => <td className="screen-number" key={key} title={row.assumption_missing_reasons[key]}>{key === 'first_year_funding_sales_to_capital' ? money(row.assumptions[key]) : percent(row.assumptions[key])}</td>)}
-          </tr>{expanded === row.ticker && <tr><td colSpan={11 + Number(!!progress) + (showAssumptions ? additionalAssumptions.length : 0)}><RowDetails row={row} data={data} /></td></tr>}</Fragment>;
+            {showAssumptions && additionalAssumptions.map(([key]) => <td className="screen-number screen-more" key={key} title={row.assumption_missing_reasons[key]}>{key === 'first_year_funding_sales_to_capital' ? money(row.assumptions[key]) : percent(row.assumptions[key])}</td>)}
+          </tr>{expanded === row.ticker && <tr><td colSpan={11 + Number(!!progress) + (showAssumptions ? additionalAssumptions.length : 0)}><RowDetails row={row} data={data} amount={amount} difference={difference} /></td></tr>}</Fragment>;
           })}</tbody>
         </table>
       </div>}
@@ -267,12 +275,12 @@ export default function ScreenPage() {
   </section>;
 }
 
-function RowDetails({ row, data }: { row: ScreenRow; data: ScreenResults }) {
+function RowDetails({ row, data, amount, difference }: { row: ScreenRow; data: ScreenResults; amount: number | null; difference: number | null }) {
   const location = useLocation();
   const research = row.research;
   const {renewal, monitor, capital_path: capital} = row;
   const stages = research?.stages ?? data.dataset.runtime_stages;
-  const facts = { 证券代码: row.ticker, 估值参考行业: row.reference_industry ?? '未知', 每股条件价值: money(row.condition_value_cny_per_share), 来源收盘价: money(row.close_cny), 报价交易日: date(row.close_date), 初始WACC: percent(row.assumptions.initial_wacc_rate),
+  const facts = { 证券代码: row.ticker, 估值参考行业: row.reference_industry ?? '未知', 每股条件价值: money(row.condition_value_cny_per_share), 来源收盘价: money(row.close_cny), 每股差额: signed(amount), 描述性价差: percent(difference, 1), 报价交易日: date(row.close_date), 初始WACC: percent(row.assumptions.initial_wacc_rate),
     ...Object.fromEntries(extraColumns.map(([key, label]) => [label, key === 'first_year_funding_sales_to_capital' ? money(row.assumptions[key]) : percent(row.assumptions[key])])),
     财务基期: row.financial_period, 股本基期: date(row.share_date), 信息截止: row.information_as_of,
     ...(research ? { 研究日期: research.date, 登记时间: research.published_at, 研究原报价: money(research.source_price),
@@ -285,7 +293,7 @@ function RowDetails({ row, data }: { row: ScreenRow; data: ScreenResults }) {
     计算版本: renewal?.calculation ?? stages.calculation, 原审阅版本: stages.review,
     'run ID': row.run_id, 模型文件哈希: row.model_source.sha256 };
   return <div className="screen-row-detail"><strong>{row.name} · 输入与适用边界</strong>
-    <p>{data.labels.admission[row.admission]}{row.missing_fields.length > 0 ? `：${row.missing_fields.map(key => fields[key] ?? key).join('、')}` : ''}</p>
+    <p>{data.labels.admission[row.admission]}{row.reason && ' · ' + row.reason}{row.missing_fields.length > 0 ? `：${row.missing_fields.map(key => fields[key] ?? key).join('、')}` : ''}</p>
     {renewal && <section className="screen-renewal">
       <strong>融资条件更新 · {money(renewal.original.value_per_share)} → {money(renewal.updated.value_per_share)} 元／股</strong>
       <p>依次改变无风险利率 {signed(renewal.rf_delta)}、债务成本 {signed(renewal.debt_delta)}、终值联动 {signed(renewal.terminal_delta)} 元／股。各项按显示精度取整。</p>

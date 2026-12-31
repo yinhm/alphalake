@@ -1,3 +1,4 @@
+import ReadingTable from '../components/ReadingTable';
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, BookOpen, Undo2 } from 'lucide-react'
 import { unit, channels, regions, route, fmt, symbol, type Activity, type Api, type Detail, type LedgerBalance, type Projection, type Run } from './types'
@@ -139,7 +140,7 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
     </div>
     <section className="pf-panel">
       <div className="pf-row"><h2>全部流水 · {filtered.length}</h2><input aria-label="筛选流水" value={query} onChange={e=>setQuery(e.target.value)} placeholder="账户、代码、日期或备注"/></div>
-      <div className="pf-scroll"><table>
+      <div className="pf-scroll"><ReadingTable>
         <thead><tr>{['日期','账户','类别','证券 / 对方','数量','单价','税费','现金变动','已实现盈亏','来源 / 备注','操作'].map(x=><th key={x}>{x}</th>)}</tr></thead>
         <tbody>{filtered.map(e=><tr key={e.id} className={e.voided_at?'pf-void':''}>
           <td>{e.day}</td><td>{name(e.account_id)}</td><td>{actions[e.kind]}</td>
@@ -153,7 +154,7 @@ export default function Journal({pid,day,detail,api,run,changed,discard,refresh,
             if(discard()){changed(false);setPending(undefined);setAccount(accounts.some(a=>a.id===e.account_id)?e.account_id:account);setCancel(e);window.scrollTo(0,0)}
           }}><Undo2 size={13}/>撤销</button>}</td>
         </tr>)}</tbody>
-      </table></div>
+      </ReadingTable></div>
       {!filtered.length&&<p>没有符合条件的流水。</p>}
     </section>
   </div>

@@ -1,3 +1,4 @@
+import ReadingTable from '../components/ReadingTable';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
@@ -99,9 +100,9 @@ function Chart({ title, subtitle, series, mode = 'line', benchmark }: {
         </ResponsiveContainer>
       </div>
       {rows.length === 1 && <p className="macro-caption">仅有一期观测，不能据此判断趋势。</p>}
-      <details className="macro-chart-data"><summary>查看图表数据与期间</summary><div className="macro-table-wrap"><table><thead><tr><th>指标</th><th>统计期</th><th>数值</th></tr></thead><tbody>
+      <details className="macro-chart-data"><summary>查看图表数据与期间</summary><div className="macro-table-wrap"><ReadingTable><thead><tr><th>指标</th><th>统计期</th><th>数值</th></tr></thead><tbody>
         {series.flatMap(s => s.points.filter(p => mode === 'bar' ? p === s.points.at(-1) : rows.some(r => r.date === Date.parse(p.period_end + 'T00:00:00Z'))).map(p => <tr key={s.series_code + p.period_end}><td>{s.name_zh}</td><td>{periodLabel(s, p)}</td><td>{valueLabel(s, p)}</td></tr>))}
-      </tbody></table></div></details>
+      </tbody></ReadingTable></div></details>
     </>}
   </section>;
 }
@@ -142,12 +143,12 @@ function PublicationComparison({ page, catalog }: { page: MacroPublication; cata
         <p className="macro-caption"><Link to={`/macro/${value.before.id}`}>基准 {value.before.id}</Link> → 本期 {value.after.id} · {value.commentary_changed ? '点评有更新' : '点评未变'}</p>
         <div className="macro-change-counts">{Object.entries(CHANGE_KIND).map(([kind, name]) => <span key={kind}>{name}<strong>{value.summary[kind] ?? 0}</strong></span>)}</div>
         {!value.total ? <p>未检测到标准数值、统计范围或来源内容变化。解读更新不代表经济数据又改善了一次。</p> : <>
-          <div className="macro-table-wrap"><table><thead><tr><th>指标／统计期</th><th>变化类别</th><th>基准值</th><th>本期值</th><th>修订差</th></tr></thead><tbody>{value.changes.slice(offset, offset + 10).map(row => <tr key={row.series_code + row.period_end}>
+          <div className="macro-table-wrap"><ReadingTable><thead><tr><th>指标／统计期</th><th>变化类别</th><th>基准值</th><th>本期值</th><th>修订差</th></tr></thead><tbody>{value.changes.slice(offset, offset + 10).map(row => <tr key={row.series_code + row.period_end}>
             <td>{row.name_zh}<small className="macro-source-hash">{row.period_end ?? `口径：${row.changed_fields.join('、')}`}</small></td><td>{CHANGE_KIND[row.kind]}</td>
             <td>{row.before ? <a href={row.before.source_url} target="_blank" rel="noopener noreferrer">{valueLabel(row, row.before)}</a> : '无该观测'}</td>
             <td>{row.after ? <a href={row.after.source_url} target="_blank" rel="noopener noreferrer">{valueLabel(row, row.after)}</a> : '无该观测'}</td>
             <td>{revisionLabel(row)}</td>
-          </tr>)}</tbody></table></div>
+          </tr>)}</tbody></ReadingTable></div>
           <div className="macro-pagination"><button disabled={!offset} onClick={() => setOffset(offset - 10)}>上一组变化</button><span>{offset + 1}—{Math.min(offset + 10, value.total)} / {value.total}</span><button disabled={offset + 10 >= value.total} onClick={() => setOffset(offset + 10)}>下一组变化</button></div>
         </>}
         <p className="macro-caption">这是发布之间的记录比较；同期间修订差不是经济环比，新增覆盖不是景气改善。“当前投影未含”不等于官方撤回。定义变更暂停数值比较；实际来源与期间以固定原页为准。</p>
@@ -168,7 +169,7 @@ function Dashboard({ page, current, catalog }: { page: MacroPublication; current
     window.setTimeout(() => document.getElementById('macro-selected')?.scrollIntoView({ block: 'start' }), 0);
   };
   return <>
-    <header className="macro-hero"><div className="macro-kicker">CHINA · MACRO OBSERVATORY</div>
+    <header className="macro-hero">
       <p className="macro-caption">{current ? '最新已发布' : '固定历史期次'} · {new Date(page.published_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}（北京时间）</p>
       <h1>{page.commentary.title}</h1><p className="macro-summary">{page.commentary.summary}</p>
       <div className="macro-meta"><span>{series.length}个标准系列</span><span>{page.snapshot.releases.length}个来源版本</span><span>数据导出：{new Date(page.snapshot.exported_at).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })}</span></div>
@@ -197,27 +198,27 @@ function Dashboard({ page, current, catalog }: { page: MacroPublication; current
     <div className="macro-charts">{CHARTS.map(chart => <Chart key={chart.title} title={chart.title} subtitle={chart.subtitle} mode={chart.mode} benchmark={chart.benchmark} series={chart.codes.map(byCode).filter((s): s is MacroSeries => !!s)} />)}</div>
     <section className="macro-dictionary" aria-label="指标检索"><div className="macro-section-heading"><h2>指标与历史数据</h2><label>搜索指标<input aria-label="搜索宏观指标" value={query} onChange={e => { setQuery(e.target.value); setOffset(0); }} placeholder="例如：社会融资、可支配收入、PMI" /></label></div>
       <p className="macro-caption">找到{filtered.length}项，每页10项。点击指标名称查看全部已存历史及口径。</p>
-      <div className="macro-table-wrap"><table><thead><tr><th>指标</th><th>最新统计期</th><th>数值</th><th>来源</th></tr></thead><tbody>{filtered.slice(offset, offset + 10).map(s => <tr key={s.series_code}>
+      <div className="macro-table-wrap"><ReadingTable><thead><tr><th>指标</th><th>最新统计期</th><th>数值</th><th>来源</th></tr></thead><tbody>{filtered.slice(offset, offset + 10).map(s => <tr key={s.series_code}>
         <td><button type="button" onClick={() => showSeries(s.series_code)}>{s.name_zh}</button></td><td>{periodLabel(s, s.points.at(-1))}</td><td>{valueLabel(s, s.points.at(-1))}</td><td>{SOURCE[s.source]}</td>
-      </tr>)}</tbody></table></div>
+      </tr>)}</tbody></ReadingTable></div>
       {!filtered.length && <p>没有匹配的标准指标。</p>}
       <div className="macro-pagination"><button disabled={!offset} onClick={() => setOffset(offset - 10)}>上一页</button><span>{filtered.length ? `${offset + 1}—${Math.min(offset + 10, filtered.length)}` : '0'} / {filtered.length}</span><button disabled={offset + 10 >= filtered.length} onClick={() => setOffset(offset + 10)}>下一页</button></div>
       {selectedSeries && <div className="macro-selected" id="macro-selected" aria-live="polite"><div className="macro-section-heading"><h3>{selectedSeries.name_zh} · 历史与定义</h3><button onClick={() => setSelected('')}>收起指标</button></div>
         <p>{selectedSeries.definition}</p><p className="macro-caption">{BASIS[selectedSeries.period_basis]} · {PRICE[selectedSeries.price_basis]} · {selectedSeries.seasonal_adjustment === 'seasonally_adjusted' ? '已季调' : selectedSeries.seasonal_adjustment === 'not_seasonally_adjusted' ? '未季调' : '目录未标季调'} · 标准名称 {selectedSeries.series_code}</p>
         <Chart title={selectedSeries.name_zh} subtitle={`单位：${unit(selectedSeries)} · 图示最近12期，完整历史见下表`} series={[selectedSeries]} />
-        <div className="macro-table-wrap"><table><thead><tr><th>统计区间</th><th>数值</th><th>原始来源</th></tr></thead><tbody>{selectedSeries.points.map(p => {
+        <div className="macro-table-wrap"><ReadingTable><thead><tr><th>统计区间</th><th>数值</th><th>原始来源</th></tr></thead><tbody>{selectedSeries.points.map(p => {
           const r = page.snapshot.releases.find(r => r.release_id === p.release_id);
           return <tr key={p.period_end}><td>{p.period_start} — {p.period_end}</td><td>{valueLabel(selectedSeries, p)}</td><td>{r && <a href={r.url} target="_blank" rel="noopener noreferrer">{SOURCE[r.source]} · 版本{r.release_id}</a>}</td></tr>;
-        })}</tbody></table></div>
+        })}</tbody></ReadingTable></div>
       </div>}
     </section>
     <section className="macro-sources"><h2>来源与阅读边界</h2><ul>{page.commentary.limitations.map(text => <li key={text}>{text}</li>)}</ul>
-      <details><summary>查看全部来源版本与取得时间</summary><div className="macro-table-wrap"><table><thead><tr><th>官方发布</th><th>最新统计期</th><th>原文发布时间</th><th>首次取得</th></tr></thead><tbody>{page.snapshot.releases.map(r => <tr key={r.release_id}>
+      <details><summary>查看全部来源版本与取得时间</summary><div className="macro-table-wrap"><ReadingTable><thead><tr><th>官方发布</th><th>最新统计期</th><th>原文发布时间</th><th>首次取得</th></tr></thead><tbody>{page.snapshot.releases.map(r => <tr key={r.release_id}>
         <td><a href={r.url} target="_blank" rel="noopener noreferrer">{SOURCE[r.source]} · {r.dataset.replace(/^macro_|_v\d+$/g, '')}</a><small className="macro-source-hash">SHA-256 {r.sha256}</small></td>
         <td>{series.flatMap(s => s.points.filter(p => p.release_id === r.release_id).map(p => p.period_end)).sort().at(-1)}</td>
         <td>{r.source_published_at ? new Date(r.source_published_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '原文未标明'}</td>
         <td>{new Date(r.first_acquired_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</td>
-      </tr>)}</tbody></table></div></details>
+      </tr>)}</tbody></ReadingTable></div></details>
       <p className="macro-caption">本期ID：{page.id} · 内容版本：{page.content_hash.slice(0, 16)} · 宏观观察不自动修改公司估值参数。</p>
     </section>
   </>;
@@ -244,7 +245,7 @@ export default function MacroPage() {
   }, [id, history, requestKey]);
   return <div className="macro-page"><nav aria-label="宏观页面" className="macro-navigation"><Link to="/macro">宏观概览</Link><Link to="/macro/history">历史发布</Link>{page && <Link to={`/macro/${page.id}`}>本期固定链接</Link>}</nav>
     {loading ? <p role="status">正在读取宏观发布…</p> : error ? <div className="macro-error" role="alert"><p>{error}</p><button onClick={() => setAttempt(attempt + 1)}>重试读取</button></div> : history ? <>
-      <header className="macro-hero"><div className="macro-kicker">PUBLICATION ARCHIVE</div><h1>宏观历史发布</h1><p>每期保留当时发布的数据与点评。历史曲线采用该期来源版本，不能当作严格历史PIT。</p></header>
+      <header className="macro-hero"><h1>宏观历史发布</h1><p>每期保留当时发布的数据与点评。历史曲线采用该期来源版本，不能当作严格历史PIT。</p></header>
       {!catalog?.publications.length ? <p>尚无已发布宏观页面。</p> : <div className="macro-archive">{catalog.publications.map(entry => <article key={entry.id}><p className="macro-caption">发布 {new Date(entry.published_at).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })} · {entry.id === catalog.current_id ? '当前期' : '历史期'}</p><h2><Link to={`/macro/${entry.id}`}>{entry.title}</Link></h2><p>{entry.summary}</p><small>{entry.series_count}个系列 · {entry.observation_count}条观测 · 各系列最新统计期最晚至{entry.latest_statistical_period}</small></article>)}</div>}
     </> : page && catalog ? <Dashboard key={page.id} page={page} current={!id} catalog={catalog} /> : <div className="macro-hero"><h1>宏观概览</h1><p>尚未发布宏观阅读页。数据入库后，需要核对点评并发布阅读快照。</p></div>}
   </div>;

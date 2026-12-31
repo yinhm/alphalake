@@ -107,11 +107,19 @@ export default function PortfolioPage() {
     }
   })
   const back=useEffectEvent(()=>{
-    if(!catalog||pathname===loadedPath.current)return
-    if(busy||!discard()){navigate(loadedPath.current,{replace:true});return}
-    run(()=>open(pid,day,false,route()))
+    // BrowserRouter may still be committing our own navigation when a fast read finishes.
+    if(!catalog||busy||pathname!==window.location.pathname||pathname===loadedPath.current)return
+    if(!discard()){navigate(loadedPath.current,{replace:true});return}
+    const previous=loadedPath.current
+    run(async()=>{
+      try {await open(pid,day,false,route())}
+      catch (error) {
+        if(loadedPath.current===previous) navigate(previous,{replace:true})
+        throw error
+      }
+    })
   })
-  useEffect(()=>{back()},[pathname])
+  useEffect(()=>{back()},[pathname,busy])
   useEffect(()=>{
     const invalidate=()=>{generation.current++}
     const events = 'BroadcastChannel' in window ? new BroadcastChannel('portfolio') : null

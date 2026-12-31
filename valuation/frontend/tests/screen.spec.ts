@@ -231,3 +231,30 @@ test('proxy renewal separates prior story and financing attribution', async ({pa
   await expect(page.locator('.screen-capital')).toContainText('融资复算后稳态净投入 4.00');
   await expect(page.getByText('对照原故事版本')).toHaveAttribute('href', /dataset=previous/);
 });
+
+test('选股分屏收列后可排序、展开，输入法组词不发起搜索', async ({page})=>{
+  const {queries}=await mock(page);
+  await page.goto('/screen?dataset=screen-test');
+  await expect(page.locator('.screen-scroll')).toBeVisible();
+  const search=page.getByRole('searchbox',{name:'搜索公司'});
+  await search.focus();
+  const ime=await page.context().newCDPSession(page);
+  await ime.send('Input.imeSetComposition',{text:'he',selectionStart:2,selectionEnd:2});
+  await expect(search).toHaveValue('he');
+  expect(new URL(page.url()).searchParams.has('q')).toBe(false);
+  await ime.send('Input.insertText',{text:'合成'});
+  await expect.poll(()=>queries.at(-1)?.get('q')).toBe('合成');
+  await search.clear();
+  await expect.poll(()=>queries.at(-1)?.has('q')).toBe(false);
+  await page.locator('.screen-company button[aria-expanded]').first().click();
+  await expect(page.locator('.screen-row-detail')).toContainText('每股差额');
+  for(const width of [1536,1440,1280,1024,960,820,768,480,390,320]){
+    await page.setViewportSize({width,height:820});
+    for(const selector of ['main','.screen-scroll']) {
+      expect(await page.locator(selector).evaluate(n=>n.scrollWidth<=n.clientWidth),selector+width).toBe(true);
+    }
+    await expect(page.locator('td.screen-value').first()).toBeVisible();
+  }
+  await page.getByRole('combobox',{name:'排序'}).selectOption('terminal_growth_rate');
+  await expect.poll(()=>queries.at(-1)?.get('sort')).toBe('terminal_growth_rate');
+});

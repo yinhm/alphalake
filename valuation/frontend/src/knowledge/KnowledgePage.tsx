@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useKnowledge } from './context';
 import { KnowledgeArticle, KnowledgeEmpty } from './KnowledgeArticle';
@@ -68,16 +68,14 @@ export function KnowledgePage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
-  const pageRef = useRef<HTMLDivElement>(null);
-  const articleRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { (articleRef.current ?? pageRef.current)?.scrollIntoView({ block: 'start' }); }, [termId]);
+  useEffect(() => { window.scrollTo(0, 0); }, [termId]);
   if (!knowledge) return null;
   const { index, indexError, refreshIndex } = knowledge;
   const matches = searchTerms(query, index?.terms ?? []);
   const presentation = searchParams.get('view') === 'slides' && index?.terms.some(term => term.term_id === termId && term.kind === '课程讲义');
-  return <div ref={pageRef} className="knowledge-page">
-    <header className="knowledge-page-header"><p className="knowledge-eyebrow">ALPHALAKE · 估值知识</p><h1>{termId ? '估值词汇与方法' : '估值知识库'}</h1><p>从报表到每股价值，学习生意怎样创造现金、增长需要多少投入，以及风险如何影响今天的价值。</p>
-      {!termId && index?.status === 'ready' && <a href="#knowledge-search" className="knowledge-link">已有问题？直接搜索词条 →</a>}
+  return <div className="knowledge-page">
+    <header className="knowledge-page-header"><h1>{termId ? '估值词汇与方法' : '估值知识库'}</h1>
+      {!termId && index?.status === 'ready' && <a href="#knowledge-search" className="knowledge-link">搜索词条</a>}
     </header>
     {indexError ? <div role="status" className="knowledge-empty"><p>{indexError}</p><button type="button" className="knowledge-link" onClick={() => void refreshIndex()}>重试读取词条库</button></div>
       : !index ? <p role="status">正在读取词条目录…</p>
@@ -92,7 +90,7 @@ export function KnowledgePage() {
             <strong>{term.title_zh || term.title_en}</strong>{term.title_en && <span>{term.title_en}</span>}<p>{term.summary}</p>
           </Link></li>)}</ul>}
         </section>
-        {termId && <div ref={articleRef} className="knowledge-page-article"><Link to="/knowledge" className="knowledge-back">← 知识库首页</Link><KnowledgeArticle key={termId} termId={termId} presentation={Boolean(presentation)} onTerm={id => navigate(`/knowledge/${id}${presentation && index.terms.some(term => term.term_id === id && term.kind === '课程讲义') ? '?view=slides' : ''}`)} /></div>}
+        {termId && <div className="knowledge-page-article"><Link to="/knowledge" className="knowledge-back">← 知识库首页</Link><KnowledgeArticle key={termId} termId={termId} presentation={Boolean(presentation)} onTerm={id => navigate(`/knowledge/${id}${presentation && index.terms.some(term => term.term_id === id && term.kind === '课程讲义') ? '?view=slides' : ''}`)} /></div>}
       </div>}
   </div>;
 }

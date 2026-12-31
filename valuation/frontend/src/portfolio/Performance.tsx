@@ -1,3 +1,4 @@
+import ReadingTable from '../components/ReadingTable';
 import { useRead } from './useRead'
 import { Archive, Comparison, Policy, Windows } from './Comparison'
 import { Attribution, Statistics } from './Diagnostics'
@@ -106,10 +107,10 @@ export default function Performance({pid,day,detail,api,run,view,page,ticker}:{p
       <div className="pf-metrics">{lines.slice(1).map(([k,name])=><div key={k}><small>相对 {name}</small><strong>{end[k]==null||end.twr==null?'—':fmt(Number(end.twr)-Number(end[k]))+' pp'}</strong><small>{period.points.filter(x=>x[k]!=null).length} / {period.points.length} 日可比</small></div>)}</div>
       <small>XIRR 为实际间隔天数折算的年化收益率，不足 60 个交易日暂不展示。资金流无有效解、检测到多解或关键金额缺失时留空。</small>
       <details><summary>每日估值和资金进出 · {period.points.length} 日</summary>
-        <div className="pf-scroll"><table><thead><tr>{['日期','总资产','流入','流出','净值','累计收益',basis[1][1],basis[2][1],'汇率日'].map(x=><th key={x}>{x}</th>)}</tr></thead>
+        <div className="pf-scroll"><ReadingTable><thead><tr>{['日期','总资产','流入','流出','净值','累计收益',basis[1][1],basis[2][1],'汇率日'].map(x=><th key={x}>{x}</th>)}</tr></thead>
           <tbody>{period.points.map(r=><tr key={r.day}><td>{r.day}</td><td>{fmt(r.total)}</td><td>{fmt(r.incoming)}</td><td>{fmt(r.outgoing)}</td>
             <td>{fmt(r.nav,6)}</td><td>{pct(r.twr)}</td><td>{pct(r[basis[1][0]])}</td><td>{pct(r[basis[2][0]])}</td><td>{r.fx_date??'—'}</td></tr>)}</tbody>
-        </table></div>
+        </ReadingTable></div>
       </details>
     </>}
   </section>

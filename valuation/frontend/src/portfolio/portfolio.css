@@ -2,7 +2,7 @@
   --navy:#10283f; --ink:#162f46; --muted:#52677b; --line:#dae3eb;
   --teal:#087d83; --hk:#4565c4; --warn:#935006; --cash:#8599ae;
   min-height:calc(100dvh - 52px); background:#f0f4f8; color:var(--ink);
-  font:14px/1.5 "Inter","Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  font:15px/1.5 "Inter","Helvetica Neue",Arial,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
   font-variant-numeric:tabular-nums;
 }
 .pf {max-width:1580px;margin:auto;padding:0 clamp(16px,3vw,48px)}
@@ -11,11 +11,11 @@
 .pf {padding-block:18px 32px;overflow-wrap:anywhere}
 .pf :is(fieldset,form,label,section,input,select) {min-width:0}
 .pf h1,.pf h2,.pf h3,.pf b,.pf button {font-weight:600}
-.pf h1 {font-size:22px;letter-spacing:-.3px}
+.pf h1 {font-size:26px;letter-spacing:-.3px}
 .pf h2 {font-size:16px}
 .pf h3 {margin:18px 0 8px}
 .pf p {color:var(--muted);margin:8px 0}
-.pf small {display:block;color:var(--muted);font-size:12px}
+.pf small {display:block;color:var(--muted);font-size:13px}
 .pf svg {display:inline;vertical-align:middle;flex:none}
 .pf :where(button,select,input:not([type=checkbox])) {
   border:1px solid #c6d3de;border-radius:5px;padding:5px 10px;min-height:34px;
@@ -67,7 +67,7 @@
 .pf .pf-alert,.pf .pf-note,.pf-signals {display:block;padding:9px 12px;margin:10px 0;border-radius:4px;background:#fff2da;color:#784105;font-size:13px}
 .pf .pf-note {background:#e0f2f1;color:#125f60}
 .pf .pf-warn,.pf em {color:var(--warn);font-style:normal}
-.pf em {display:inline-block;font-size:12px;background:#fff3da;padding:1px 5px;border-radius:3px;margin-left:6px}
+.pf em {display:inline-block;font-size:13px;background:#fff3da;padding:1px 5px;border-radius:3px;margin-left:6px}
 .pf-position,.pf-preview {padding:10px 0;border-bottom:1px solid var(--line)}
 .pf-position .pf-inline:first-child {margin-top:0}
 .pf-preview p {font-size:13px}
@@ -92,12 +92,12 @@
 .pf-access summary {display:inline-block;color:#0a6b70;font-size:13px}
 .pf-access details p {font-size:13px}
 .pf-example {background:var(--navy);color:white}
-.pf-example time,.pf-example small {font-size:12px;color:#adc2d5}
+.pf-example time,.pf-example small {font-size:13px;color:#adc2d5}
 .pf-example h2 {font-size:18px}
 .pf-example p {font-size:14px;line-height:1.8;color:#e0eaf3;border-top:1px solid #345169;padding-top:18px}
 .pf-example b {color:#fff}
 .pf-example p b {color:#ffd28c;white-space:nowrap}
-.pf-legend {display:flex;align-items:center;gap:12px;font-size:12px}
+.pf-legend {display:flex;align-items:center;gap:12px;font-size:13px}
 .pf-legend span {display:flex;align-items:center;gap:5px}
 .pf-legend span:before {content:"";width:9px;height:9px;border-radius:2px;background:var(--teal)}
 .pf-legend span:nth-child(2):before {background:var(--hk)}
@@ -116,7 +116,7 @@
 .pf-demo-chart b {text-align:right}
 .pf-demo-chart .pf-track {height:11px;background:#254259}
 .pf-demo-chart .pf-track:after {content:"";position:absolute;left:80%;border-left:1px dashed #ffcd83;top:-12px;bottom:-12px}
-.pf-demo-chart .pf-axis {display:flex;justify-content:space-between;padding-right:20%;color:#b4cce0;font-size:12px}
+.pf-demo-chart .pf-axis {display:flex;justify-content:space-between;padding-right:20%;color:#b4cce0;font-size:13px}
 .pf-axis span {white-space:nowrap;width:0;text-indent:-9px}
 .pf-axis span:first-child {text-indent:0}
 .pf-axis span:last-child {color:#ffcf85}
@@ -163,8 +163,8 @@
 .pf-identity svg {color:#62768a;transform:rotate(-90deg)}
 .pf-table details[open] svg {transform:none}
 .pf-table details[open] summary {background:#f0f8fa}
-.pf-caption {color:#41586d;font-size:12px;background:#f4f7fa;border-block:1px solid var(--line)}
-.pf-line .pf-extra {font-size:13px}
+.pf-caption {color:#41586d;font-size:14px;background:#f4f7fa;border-block:1px solid var(--line)}
+.pf-line .pf-extra {font-size:15px}
 .pf-compact-qty {display:none}
 .pf-weight {padding-left:10px;display:flex;align-items:center;justify-content:end;gap:12px}
 .pf-weight .pf-track {flex:1;margin-right:auto;max-width:calc(100% - 78px)}
@@ -191,9 +191,9 @@
   .pf-compact-qty {display:inline}
 }
 @media (max-width:550px){
-  .pf-line {grid-template-columns:minmax(0,1fr) 32% 22%;padding:8px 10px;gap:4px;font-size:13px}
+  .pf-line {grid-template-columns:minmax(0,1fr) 32% 22%;padding:8px 10px;gap:4px;font-size:15px}
   .pf-table[data-quotes=true] .pf-line {grid-template-columns:minmax(0,1fr) 56px 28% 19%}
-  .pf-move {font-size:12px}
+  .pf-move {font-size:13px}
   .pf-line .pf-identity {gap:3px}
   .pf-weight .pf-track {max-width:none;width:100%;flex:none;height:4px}
   .pf-weight .pf-track>span {height:8px;top:-2px}
@@ -201,7 +201,7 @@
   .pf-tools {padding:10px}
   .pf-tools {gap:6px}
   .pf-tools .pf-search {flex:1;min-width:105px}
-  .pf-search input[type=search] {width:100%;font-size:12px}
+  .pf-search input[type=search] {width:100%;font-size:15px}
   .pf-tabs button {padding:2px 7px;min-height:30px}
   .pf-table footer {padding:10px}
   .pf-table>small {padding:0 10px}
@@ -239,7 +239,7 @@
   .pf-summary {padding-block:10px;row-gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
   .pf-summary>div {padding-inline:8px}
   .pf-summary>div:nth-child(2) b {font-size:15px;line-height:26px}
-  .pf-summary :is(span,small) {font-size:11px}
+  .pf-summary :is(span,small) {font-size:13px}
   .pf-summary b {font-size:17px;line-height:26px}
   .pf-nav {justify-content:space-between;gap:2px}
   .pf-nav button {padding:8px 1px;font-size:13px}
@@ -249,10 +249,10 @@
 }
 @media(max-width:365px) {
   .pf-welcome section {padding:18px}
-  .pf-demo-chart>div {font-size:12px;gap:4px}
+  .pf-demo-chart>div {font-size:13px;gap:4px}
   .pf-summary strong {font-size:20px}
   .pf-summary>div:nth-child(2) b {font-size:13px}
-  .pf-tabs button {padding-inline:5px;font-size:12px}
+  .pf-tabs button {padding-inline:5px;font-size:13px}
   .pf-legend {gap:8px}
 }
 
@@ -269,10 +269,11 @@
 .pf-projection,.pf-results {background:#f2f7fa;margin-top:14px;padding:10px 14px;border-left:3px solid var(--teal)}
 .pf-projection p {margin:0 0 4px}
 .pf-results {display:flex;gap:8px 20px;flex-wrap:wrap;margin-bottom:12px}
-.pf-scroll {overflow-x:auto;margin-top:12px}
-.pf-scroll table {width:100%;white-space:nowrap;text-align:right;border-collapse:collapse}
+.pf-scroll {margin-top:12px}
+.pf-matrix {min-width:0}
+.pf-scroll table {width:100%;text-align:right;border-collapse:collapse}
 .pf-scroll :is(th,td) {padding:8px 10px;border-bottom:1px solid var(--line);text-align:right}
-.pf-scroll th {background:#f1f5f9;color:var(--muted);font-size:12px;font-weight:500}
+.pf-scroll th {background:#f1f5f9;color:var(--muted);font-size:13px;font-weight:500}
 .pf-scroll :is(td,th):first-child,.pf-journal .pf-scroll :is(td,th):nth-child(-n+4) {text-align:left}
 .pf-scroll tbody tr:hover {background:#f5fafb}
 .pf-scroll td small {display:inline;margin-left:6px}
@@ -307,13 +308,13 @@
 .pf-accounts .pf-row small {flex:1 1 148px}
 .pf .pf-add button {white-space:nowrap}
 
-.pf-position-title {display:flex;align-items:baseline;gap:10px;font-size:12px;color:var(--muted)}
+.pf-position-title {display:flex;align-items:baseline;gap:10px;font-size:13px;color:var(--muted)}
 .pf-position-title b {color:var(--teal)}
 .pf-position .pf-position-title+.pf-inline {margin-top:6px}
 .pf-accounts .pf-inline:has(.pf-field-error) {align-items:start}
 .pf-position .pf-inline:has(.pf-field-error) button {margin-top:24px}
 .pf input[aria-invalid=true] {border-color:#b64030;background:#fff8f6}
-.pf-field-error {color:#a02e22;font-size:12px;line-height:1.5}
+.pf-field-error {color:#a02e22;font-size:13px;line-height:1.5}
 .pf-position:has(.pf-field-error) {border-left:3px solid #b64030;padding-left:10px}
 .pf-accounts input {scroll-margin-block:70px}
 
@@ -325,10 +326,10 @@
 .pf-config details {max-width:520px;min-width:0}
 .pf-config input[type=number] {width:105px}
 .pf-months {gap:3px;margin-bottom:18px}
-.pf-months div {padding:5px 10px;font-size:12px;text-align:right;border-radius:3px}
+.pf-months div {padding:5px 10px;font-size:13px;text-align:right;border-radius:3px}
 .pf-months b {display:block;font-size:14px}
 .pf-meter {display:block;min-width:100px;padding:4px 8px}
-.pf-matrix :is(th,td) {padding:5px;font-size:12px;border:1px solid white}
+.pf-matrix :is(th,td) {padding:5px;font-size:13px;border:1px solid white}
 .pf-matrix th:first-child {position:sticky;left:0;background:#eef3f7;text-align:left}
 .pf-water {position:relative;height:12px;background:#eef3f7;min-width:80px}
 .pf-water i {position:absolute;top:0;bottom:0}
@@ -342,7 +343,7 @@
  .pf-nav[aria-label="组合分析"] {display:grid;grid-template-columns:repeat(3,1fr)}
  .pf-config {width:100%;align-items:start;flex-direction:column}
  .pf-decision select {max-width:100%}
- .pf-cascade {gap:5px;font-size:12px}
+ .pf-cascade {gap:5px;font-size:13px}
 }
 .pf-comparison,.pf-archive {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .pf-comparison tbody tr:nth-child(3) {background:#e9f5f3;font-weight:600}
@@ -363,6 +364,29 @@
 .pf button.pf-ticker:hover{text-decoration:underline}
 @media(max-width:1180px){
  .pf-work{display:block}
- .pf-work .pf-business{display:flex;position:static;flex-wrap:nowrap;overflow:auto;justify-content:flex-start}
+ .pf-work .pf-business{display:flex;position:static;flex-wrap:wrap;justify-content:flex-start}
  .pf-business button{flex:none;padding:7px 9px}
+ .pf-work .pf-business{gap:4px}
 }
+.pf :is(input[type=search],input[placeholder],select),.pf .pf-access input:not([type=checkbox]) {font-size:15px}
+.pf .pf-caption .pf-extra,.pf .pf-business button {font-size:14px}
+.pf-work>*,.pf-grid>*,.pf-nav,.pf-inline>* {min-width:0}
+.pf-table {container-type:inline-size}
+@container (width < 860px) {
+  .pf-table .pf-line {grid-template-columns:minmax(0,1fr) 28% 23%}
+  .pf-table[data-quotes=true] .pf-line {grid-template-columns:minmax(0,1fr) 16% 27% 21%}
+  .pf-table .pf-extra {display:none}
+  .pf-table .pf-compact-qty {display:inline}
+  .pf-line .pf-identity small:not(:empty) {display:block;margin:0}
+}
+@container (width < 500px) {
+  .pf-table[data-quotes=true] .pf-line {grid-template-columns:minmax(0,1fr) 72px 27%}
+  .pf-table[data-quotes=true] .pf-line>b {grid-column:1/-1;grid-row:2;text-align:left}
+  .pf-table[data-quotes=true] .pf-line>b::before {content:'金额（元） · ';color:var(--muted);font-size:13px;font-weight:400}
+  .pf-table[data-quotes=true] .pf-caption>:nth-child(5) {display:none}
+  .pf-line .pf-weight {grid-column:3;grid-row:1}
+}
+.pf .pf-scroll input {width:100%;min-width:0}
+.pf .pf-matrix table {table-layout:fixed}
+.pf .pf-matrix th:first-child {width:min(126px,45%);white-space:normal}
+.pf .pf-matrix td {font-variant-numeric:tabular-nums}

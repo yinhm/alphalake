@@ -263,7 +263,7 @@ test('knowledge home offers published learning, category and topic links while k
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(learning).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByRole('link', { name: '已有问题？直接搜索词条 →' }).click();
+  await page.getByRole('link', { name: '搜索词条' }).click();
   const search = page.getByRole('searchbox', { name: '搜索词条' });
   await expect(search).toBeFocused();
   await expect(page.locator('.knowledge-directory-list li')).toHaveCount(10);

@@ -1,0 +1,33 @@
+:is(.pf-scroll,.macro-table-wrap,.admin-files) {container-type:inline-size;min-width:0}
+:is(.pf-scroll,.macro-table-wrap,.admin-files) .reading-table {
+  width:100%;white-space:normal;overflow-wrap:anywhere;font-size:15px;font-variant-numeric:tabular-nums
+}
+.reading-table thead tr th {font-size:14px;white-space:normal}
+.reading-table :is(input,button,select) {max-width:100%;min-width:0}
+.reading-table tbody td small {font-size:13px}
+
+@container (width < 570px) {
+  .reading-table {--flow:block;--row:grid;--label:block;--heading:none}
+}
+@container (width < 870px) {
+  .reading-table:has(thead th:nth-child(5)) {--flow:block;--row:grid;--label:block;--heading:none}
+}
+@container (width < 1200px) {
+  .reading-table:has(thead th:nth-child(8)) {--flow:block;--row:grid;--label:block;--heading:none}
+}
+.reading-table:has(thead th:nth-child(13)) {--flow:block;--row:grid;--label:block;--heading:none}
+.reading-table {display:var(--flow,table)}
+.reading-table>thead {display:var(--heading,table-header-group)}
+.reading-table>thead:has(button,input) {display:var(--flow,table-header-group)}
+.reading-table>tbody {display:var(--flow,table-row-group)}
+.reading-table> :is(tbody,thead)>tr {
+  display:var(--row,table-row);grid-template-columns:repeat(auto-fit,minmax(min(142px,100%),1fr));
+  border-bottom:1px solid #dce5ed
+}
+.reading-table tr>:is(th,td) {min-width:0}
+.reading-table tbody tr>:is(td,th)::before {
+  display:var(--label,none);content:attr(data-label);font-weight:400;color:#52677b;
+  font-size:13px;line-height:1.6;text-align:inherit
+}
+.reading-table tbody tr:nth-child(even) {background:#f7fafc}
+.reading-table tbody tr:hover {background:#e5f3f6}
