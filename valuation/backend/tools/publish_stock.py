@@ -221,21 +221,27 @@ def verify(path, scope):
         return release
 
 
+def check_pending(output, receipt_dir):
+    pending = receipt_dir/'previous.pending'
+    if pending.is_symlink() or (pending.exists() and (not output.exists() or not pending.samefile(output))):
+        raise ValueError('上次个股切换中断，先核对 previous.pending 和当前发布')
+    if pending.exists():
+        pending.unlink()  # 上次只完成了在线文件的硬链接，尚未切换。
+
+
 def publish(candidate, output, scope, receipt_dir):
     release = verify(candidate,scope)
     output.parent.mkdir(parents=True,exist_ok=True)
     if any(Path(str(output)+suffix).exists() for suffix in ('-wal','-journal')):
         raise ValueError('发布目标存在写日志，不能替换')
+    check_pending(output, receipt_dir)
     previous = None
     if output.exists():
         with snapshot(output) as (_, old):
             if old['content_signature'] == release['content_signature']:
                 return dict(status='unchanged',release_id=old['release_id'],snapshot_bytes=output.stat().st_size)
-        previous = receipt_dir/'previous.sqlite'
-        pending = receipt_dir/'previous.pending'
-        pending.unlink(missing_ok=True)
-        os.link(output,pending)
-        os.replace(pending,previous)
+        previous = receipt_dir/'previous.pending'
+        os.link(output,previous)
     try:
         os.replace(candidate,output)
         verify(output,scope)
@@ -244,9 +250,14 @@ def publish(candidate, output, scope, receipt_dir):
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
+        if previous is not None:
+            os.replace(previous,receipt_dir/'previous.sqlite')
     except BaseException:
         if previous is not None:
-            os.replace(previous,output)
+            if output.exists() and previous.samefile(output):
+                previous.unlink()
+            else:
+                os.replace(previous,output)
         else:
             output.unlink(missing_ok=True)
         raise
@@ -283,6 +294,7 @@ def run(database, native, output, binary, period=None, asof=None):
             p.parent.mkdir(parents=True,exist_ok=True)
             lock = stack.enter_context(p.open('a'))
             fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        check_pending(output, receipt_dir)
         scope, financial = frozen_scope(native)
         with tempfile.TemporaryDirectory(prefix='candidate-',dir=receipt_dir) as temporary:
             root = Path(temporary)

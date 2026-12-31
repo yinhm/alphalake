@@ -134,11 +134,17 @@ def freeze(protocol_file, profile_inventory, questions_file, filing_inventory, a
                'missing_fields', 'diagnostic_sha256', 'inputs_sha256')} for row in publication['check']['results']}
     if len(checked) != publication['check']['companies'] or publication['check']['sha256'] != sqlite_hash:
         raise ValueError('发布验收范围重复或快照不一致')
+    state = workspace_path('derived/system-delivery')
+    evidence = publication.get('retention', {}).get('evidence')
     del publication
+    if archive_file is None and evidence:
+        if Path(evidence).name != evidence or not evidence.startswith('run-'):
+            raise ValueError('发布验收目录不合法')
+        archive_file = state/evidence/'candidate-check.tar.gz'
     if archive_file is None:
         for candidate in sorted(workspace_path('derived/system-delivery').glob('run-*/candidate-check.archive.json'), reverse=True):
             run = candidate.parent/'run.json'
-            if run.exists():
+            if run.exists() and candidate.with_name('candidate-check.tar.gz').is_file():
                 record = json.loads(run.read_text())
                 if record.get('published_sha256') == sqlite_hash and record.get('candidate', {}).get('sha256') == sqlite_hash:
                     archive_file = candidate.with_name('candidate-check.tar.gz')
@@ -226,6 +232,14 @@ def freeze(protocol_file, profile_inventory, questions_file, filing_inventory, a
         calculation_archive_manifest=workspace_file(manifest_file), protected=protected, **sources, **context,
         assumption_rule='全部证券沿同版已发布原生条件；旧专项只关联，不混接旧请求或替换当前默认。',
         stopping_rule='完整已发布范围逐证券交付；缺项、金融范围外及分类待定保留，不填零、不另建模型。')
+    if archive_file.resolve().parent.parent == state.resolve():
+        # 与发布清理互斥。冻结协议沿用原始路径，不能随下一轮轮替。
+        import fcntl
+        with (state/'valuation.sqlite.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            if not archive_file.is_file():
+                raise ValueError('冻结时验收归档已退役')
+            (archive_file.parent/'keep').touch()
     verify_inputs(protocol, runtime=True)
     save(protocol_file, protocol)
     return dict(status='frozen', requested=len(companies), ready=sum(row['admission']=='ready' for row in companies),

@@ -345,3 +345,20 @@ def test_existing_guidance_is_bound_before_freeze_and_optional(frozen_research):
     guidance.write_text('{"changed":true}')
     with pytest.raises(ValueError,match='输入已变化'):
         tool.verify_inputs(protocol)
+
+
+def test_freeze_pins_reused_publication_archive(frozen_research):
+    import shutil
+    from tools import initial_coverage as tool
+    path,_,_,_=frozen_research
+    root=path.parent.parent
+    run=root/'derived/system-delivery/run-original'
+    run.mkdir(parents=True)
+    for name in ('candidate-check.tar.gz','candidate-check.archive.json'):
+        shutil.copyfile(root/name,run/name)
+    receipt=root/'delivery.json'
+    tool.save(receipt, json.loads(receipt.read_text()) | {'retention':{'evidence':run.name}})
+    pinned=path.parent/'pinned.json'
+    tool.freeze(pinned,root/'profiles.json',root/'questions.json',root/'filings.json',publication_file=receipt)
+    assert (run/'keep').exists()
+    assert tool.load_protocol(pinned)['calculation_archive']=='derived/system-delivery/run-original/candidate-check.tar.gz'

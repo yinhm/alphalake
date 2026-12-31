@@ -56,11 +56,20 @@ def test_publish_failure_rollback_and_success(tmp_path):
     assert old.read_bytes() == b'candidate'
     assert set(tmp_path.iterdir()) == {state.parent, old}
     assert not list(state.glob('*.delivery-backup'))
+    previous = Path(result['rollback'])
+    assert previous.read_bytes() == b'trusted'
+    new.write_bytes(b'broken')
+    with pytest.raises(ValueError):
+        delivery.publish(new, old, journal, lambda: int('failure'))
+    assert old.read_bytes() == b'candidate' and previous.read_bytes() == b'trusted'
+    new.write_bytes(b'next')
+    delivery.publish(new, old, journal, lambda: [])
+    assert previous.read_bytes() == b'candidate'
 
 
 @pytest.mark.parametrize('point', ['before_backup', 'after_backup', 'after_replace', 'after_commit'])
 def test_recover_each_crash_boundary(tmp_path, point):
-    old, new, journal, backup = [tmp_path/n for n in ('current', 'candidate', 'journal.json', 'backup')]
+    old, new, journal, backup = [tmp_path/n for n in ('current', 'candidate', 'journal.json', 'current.delivery-backup')]
     old.write_bytes(b'old'); new.write_bytes(b'new')
     record = dict(status='prepared', backup=str(backup), before_sha256=delivery.digest(old), candidate_sha256=delivery.digest(new))
     delivery.save(journal, record)
@@ -73,6 +82,8 @@ def test_recover_each_crash_boundary(tmp_path, point):
     delivery.recover(old, journal)
     assert old.read_bytes() == (b'new' if point == 'after_commit' else b'old')
     assert not backup.exists()
+    if point == 'after_commit':
+        assert (tmp_path/'current.previous').read_bytes()==b'old'
 
 
 def test_recovery_refuses_external_change(tmp_path):
@@ -165,6 +176,7 @@ def test_cycle_publishes_replays_without_export_and_keeps_last_snapshot_on_sourc
     assert calls == []  # 相同源、程序、参考及请求不重导、不重算。
     assert target.read_bytes() == saved and target.stat().st_ino == stat.st_ino
     assert json.loads((second/'run.json').read_text())['calculation_reused']
+    assert json.loads((second/'run.json').read_text())['retention']['evidence']==first.name
     receipt = state/'valuation.sqlite.delivery.json'
     old_receipt = json.loads(receipt.read_text()); old_receipt.pop('contract')
     delivery.save(receipt,old_receipt)
@@ -176,7 +188,7 @@ def test_cycle_publishes_replays_without_export_and_keeps_last_snapshot_on_sourc
     assert target.read_bytes() == saved
     calls.clear()
     args.risk_free_rate = .04
-    changed_rate = tmp_path/'changed-rate'; changed_rate.mkdir()
+    changed_rate = state/'run-changed-rate'; changed_rate.mkdir()
     assert delivery.run(args, changed_rate) == 0
     assert calls == ['check-candidate']
     assert json.loads((changed_rate/'run.json').read_text())['export_reused']
@@ -184,8 +196,12 @@ def test_cycle_publishes_replays_without_export_and_keeps_last_snapshot_on_sourc
     assert target.read_bytes() == saved and target.stat().st_ino == stat.st_ino
     calls.clear()
     args.risk_free_rate=None
-    published_initial = tmp_path/'published-initial'; published_initial.mkdir()
+    published_initial = state/'run-published-initial'; published_initial.mkdir()
+    assert (changed_rate/'candidate-check.tar.gz').exists()
     assert delivery.run(args,published_initial)==0
+    assert (published_initial/'candidate-check.tar.gz').exists()
+    assert not (changed_rate/'candidate-check.tar.gz').exists()
+    assert json.loads((published_initial/'run.json').read_text())['cleanup']['retired_runs']==[changed_rate.name]
     assert calls==['check-candidate']
     assert json.loads((published_initial/'run.json').read_text())['risk_free_rate']['basis']=='published_native_initial_condition'
     calls.clear()
@@ -228,6 +244,8 @@ def test_cycle_publishes_replays_without_export_and_keeps_last_snapshot_on_sourc
     result=json.loads((metadata_only/'run.json').read_text())
     assert result['status']=='published' and result['calculation_reused']
     assert checked_modes==[False]
+    assert (published_initial/'candidate-check.tar.gz').exists()
+    assert (state/'valuation.sqlite.previous').read_bytes()==saved
 
 
 def test_partial_source_is_scoped_not_silently_completed(tmp_path):
@@ -456,3 +474,66 @@ def test_runtime_identity_excludes_tests_but_tracks_execution_code(tmp_path, mon
     assert review['stages']['export'] == export['stages']['export']
     (backend/'engine/dcf.py').write_text('changed calculation')
     assert delivery.runtime_identity(tmp_path)['stages']['review'] != review['stages']['review']
+
+
+def test_retire_only_owned_verified_unprotected_runs(tmp_path):
+    state=tmp_path/'derived/system-delivery'
+    def create(name, status='published'):
+        root=state/('run-'+name)
+        check=root/'candidate-check'
+        check.mkdir(parents=True)
+        delivery.save(check/'summary.json', {'ticker':'300866.SZ'})
+        archives=[delivery.archive_check(check)]
+        delivery.save(root/'comparison.json', {})
+        delivery.save(root/'run.json', dict(status=status,evidence_archives=archives,managed_files=delivery.inventory(root,archives)))
+        delivery.save(root/'retention.json',delivery.inventory(root,archives))
+        return root
+
+    active,rollback,pinned,current,old,corrupt,legacy,linked=map(create,(
+        'active','previous','frozen','current','old','corrupt','legacy','linked'))
+    failed=create('failure','failed')
+    (legacy/'retention.json').unlink()
+    (pinned/'keep').touch()
+    (corrupt/'candidate-check/summary.json').write_bytes(b'bad')
+    (linked/'comparison.json').unlink()
+    (linked/'comparison.json').symlink_to(current/'comparison.json')
+    result=delivery.retire_checks(state,current,{active.name,rollback.name},delivery.save)
+    assert result['retired_runs']==[old.name] and result['retired_bytes']>0
+    assert len(result['warnings'])==2
+    assert (old/'retired.json').is_file() and (old/'run.json').is_file()
+    assert (old/'candidate-check.archive.json').is_file()
+    assert not (old/'candidate-check.tar.gz').exists()
+    for root in (active,rollback,pinned,current,corrupt,failed,legacy,linked):
+        assert (root/'candidate-check.tar.gz').is_file() and (root/'comparison.json').exists()
+    assert not delivery.retire_checks(state,current,{active.name,rollback.name},delivery.save)['retired_runs']
+
+
+def test_verified_database_migration_keeps_only_last_rollback(tmp_path):
+    state=tmp_path/'derived/system-delivery'
+    directory=state/'migration'
+    directory.mkdir(parents=True)
+    source=tmp_path/'alphalake.duckdb'
+    pending,previous=directory/'pending.duckdb',directory/'previous.duckdb'
+    source.write_bytes(b'current')
+    previous.write_bytes(b'old')
+    pending.write_bytes(b'prior')
+    sha=delivery.digest(source)
+    check=dict(status='verified', published_sha256=sha, before_sha256=delivery.digest(pending),
+               previous_sha256=delivery.digest(previous))
+    delivery.save(directory/'verified.json',check)
+    with pytest.raises(ValueError,match='不一致'):
+        delivery.finish_migration(state,source,'different',delivery.save)
+    wal=Path(str(pending)+'.wal')
+    wal.touch()
+    with pytest.raises(ValueError,match='WAL'):
+        delivery.finish_migration(state,source,sha,delivery.save)
+    wal.unlink()
+    previous.write_bytes(b'unregistered')
+    with pytest.raises(ValueError,match='已变化'):
+        delivery.finish_migration(state,source,sha,delivery.save)
+    assert pending.read_bytes()==b'prior' and previous.read_bytes()==b'unregistered'
+    previous.write_bytes(b'old')
+    result=delivery.finish_migration(state,source,sha,delivery.save)
+    assert result['sha256']==check['before_sha256'] and previous.read_bytes()==b'prior'
+    assert not pending.exists() and source.read_bytes()==b'current'
+    assert delivery.finish_migration(state,source,sha,delivery.save) is None

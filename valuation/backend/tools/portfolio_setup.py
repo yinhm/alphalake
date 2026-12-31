@@ -87,6 +87,24 @@ def upgrade_ledger(db):
         db.execute('DROP TABLE old_'+table)
 
 
+def migration_backup(db, path):
+    directory = path.parent/'derived'/'application-migration'
+    if directory.is_symlink():
+        raise ValueError('用户库备份目录不能使用符号链接')
+    directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    previous = directory/'previous.sqlite'
+    temporary = directory/'pending.sqlite'
+    if any(Path(str(p)+suffix).exists() for p in (previous, temporary) for suffix in ('-wal','-shm','-journal')):
+        raise ValueError('旧备份仍有写日志，暂停轮替')
+    os.close(os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    with closing(sqlite3.connect(temporary)) as copy:
+        db.backup(copy)
+        copy.execute('PRAGMA journal_mode=DELETE')
+        if copy.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+            raise ValueError('用户库迁移备份检查失败')
+    return temporary, previous
+
+
 def setup():
     path = store.database_path()
     if path.is_symlink():
@@ -96,13 +114,17 @@ def setup():
             db.row_factory = sqlite3.Row
             db.execute('PRAGMA foreign_keys=ON')
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            if db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version == 9:
+            if db.execute('PRAGMA application_id').fetchone()[0] != store.APP_ID:
+                raise ValueError('用户数据库类型或版本不符')
+            if 1 <= version <= 9:
+                pending, previous = migration_backup(db, path)
+            if version == 9:
                 with db:
                     db.execute('BEGIN IMMEDIATE')
                     migrate(db)
                     db.execute(f'PRAGMA user_version={store.VERSION}')
                     store.check(db)
-            elif db.execute('PRAGMA application_id').fetchone()[0] == store.APP_ID and version in (1, 2, 3, 4, 5, 6, 7, 8):
+            elif 1 <= version <= 8:
                 # Rebuild the parent in a single transaction. Validate all child keys before commit.
                 db.execute('PRAGMA foreign_keys=OFF')
                 ddl = ((PORTFOLIO_DDL if version == 1 else '') +
@@ -146,6 +168,12 @@ def setup():
                         raise ValueError('用户库外键不完整')
                 db.execute('PRAGMA foreign_keys=ON')
             store.check(db)
+            if 1 <= version <= 9:
+                with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as reopened:
+                    store.check(reopened)
+                    if reopened.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+                        raise ValueError('用户库迁移后重开核验失败')
+                os.replace(pending, previous)
         path.chmod(0o600)
     else:
         with store.connect(write=True):

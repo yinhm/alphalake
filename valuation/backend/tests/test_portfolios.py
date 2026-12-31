@@ -336,7 +336,14 @@ def test_upgrade_preserves_owners(tmp_path, monkeypatch, version):
             db.execute("""INSERT INTO position(snapshot_id,ticker,shares,cost) VALUES(1,'SHSE:600941',3,
                           '{"amount":"10.00","currency":"CNY","basis":"remaining","source":"确认","fees":true}')""")
     portfolio_setup.setup()
+    backup = tmp_path/'derived/application-migration/previous.sqlite'
+    assert backup.stat().st_mode & 0o777 == 0o600
+    with sqlite3.connect(backup) as old:
+        assert old.execute('PRAGMA user_version').fetchone()[0] == version
+        assert old.execute('SELECT alias FROM account').fetchone()[0] == '旧账户'
+    inode = backup.stat().st_ino
     portfolio_setup.setup()
+    assert backup.stat().st_ino == inode
     with store.connect() as db:
         assert p.require(db, 'prior', 'main') == '原组合'
         account = p.scope(db,'prior','main',DAY)[0]

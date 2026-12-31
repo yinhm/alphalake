@@ -195,10 +195,20 @@ def test_replay_keeps_inode_and_failed_publish_rolls_back(publication,tmp_path,m
     def fail_after_swap(path,scope):
         if path==output:raise ValueError('synthetic reopen failure')
         return real_verify(path,scope)
+    pending=receipts/'previous.pending'
+    pending.write_bytes(b'interrupted')
+    with pytest.raises(ValueError,match='切换中断'):
+        publish(candidate,output,scope,receipts)
+    assert pending.read_bytes()==b'interrupted'
+    pending.unlink()
+    pending.hardlink_to(output)
+    (receipts/'previous.sqlite').write_bytes(b'rollback')
     monkeypatch.setattr(publisher,'verify',fail_after_swap)
     with pytest.raises(ValueError,match='synthetic'):
         publish(candidate,output,scope,receipts)
     assert pages.detail('300866.SZ')['release']['release_id']==release['release_id']
+    assert (receipts/'previous.sqlite').read_bytes()==b'rollback'
+    assert not (receipts/'previous.pending').exists()
 
 
 def test_changed_units_and_scope_reject_before_publish(publication,tmp_path):

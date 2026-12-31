@@ -21,6 +21,7 @@ from urllib.error import HTTPError
 from tools.export_alphalake_sqlite import (CONTRACT, READ_ONLY_SOURCES, digest, validate_dates,
                                            completed_market_date, export_runtime_files)
 from data_sources.us_cn_hk_db import publication_scope
+from tools.delivery_retention import finish_migration, inventory, retire_checks
 from tools.check_native_sqlite import value_digest, economic_payload
 from tools.refresh_valuate_alphalake import execute, reference_commands, timestamp
 
@@ -188,6 +189,15 @@ def verify_web(url, summary, calculate=True):
     return checked
 
 
+def keep_previous(target, backup, journal):
+    previous = journal.parent/(target.name+'.previous')
+    if previous.exists() and previous.samefile(backup):
+        backup.unlink()
+    else:
+        os.replace(backup, previous)
+    sync_directory(previous.parent)
+
+
 def recover(target, journal):
     """未提交的切换一律回滚；外部修改不猜测、不覆盖。"""
     if not journal.exists():
@@ -199,7 +209,8 @@ def recover(target, journal):
         if backup.exists():
             if record['status'] != 'published' or actual != record['candidate_sha256'] or digest(backup) != record['before_sha256']:
                 raise ValueError('unrecognized leftover publication backup')
-            backup.unlink(); sync_directory(backup.parent)
+            if backup == journal.parent/(target.name+'.delivery-backup'):
+                keep_previous(target, backup, journal)
         return None
     if actual not in (record['before_sha256'], record['candidate_sha256']):
         raise ValueError('publication interrupted and target changed externally')
@@ -227,6 +238,7 @@ def publish(candidate, target, journal, verify):
     if backup.exists():
         raise ValueError('unresolved previous backup: '+str(backup))
     record = dict(status='prepared', target=str(target), backup=str(backup),
+                  rollback=str(journal.parent/(target.name+'.previous')) if before else None,
                   before_sha256=before, candidate_sha256=digest(candidate), prepared_at=timestamp())
     save(journal, record)
     try:
@@ -243,8 +255,8 @@ def publish(candidate, target, journal, verify):
     except BaseException:
         recover(target, journal)
         raise
-    backup.unlink(missing_ok=True)
-    sync_directory(backup.parent)
+    if before is not None:
+        keep_previous(target, backup, journal)
     return record
 
 
@@ -271,7 +283,7 @@ def runtime_identity(workspace):
     review = core | {str(p):hashes[str(p)] for p in files
         if p.relative_to(backend).as_posix() in ('tools/check_native_sqlite.py','tools/review_native_policy.py')}
     delivery = export | review | {str(p):hashes[str(p)] for p in files
-        if p.relative_to(backend).as_posix() in ('tools/publish_native_valuation.py','tools/refresh_valuate_alphalake.py')}
+        if p.relative_to(backend).as_posix() in ('tools/publish_native_valuation.py','tools/refresh_valuate_alphalake.py','tools/delivery_retention.py')}
     stages = {name:value_digest(dict(versions=versions,files=group))
               for name,group in (('export',export),('calculation',core),('review',review),('delivery',delivery))}
     return dict(versions=versions, files=hashes, stages=stages)
@@ -509,14 +521,42 @@ def run(args, root):
         ledger['admission'] = checked['admission']
         ledger['methodology'] = checked['methodology']
         ledger['published_sha256'] = digest(args.output)
-        save(receipt, dict(contract='alphalake-native-delivery-v2', published_sha256=ledger['published_sha256'], content_sha256=current['content_sha256'],
+        prior = (previous_receipt or {}).get('retention', {})
+        retention = dict(prior)
+        if not reuse:
+            retention['evidence'] = root.name
+        if not unchanged:
+            retention.update(switch=root.name, previous=prior.get('evidence'),
+                             previous_switch=prior.get('switch'))
+        ledger['retention'] = retention
+        save(receipt, dict(retention=retention, contract='alphalake-native-delivery-v2', published_sha256=ledger['published_sha256'], content_sha256=current['content_sha256'],
             runtime_identity=identity, request_identity=request_identity, risk_free_rate=args.risk_free_rate, check=checked, report=str(root/'run.json')))
     except (Exception, KeyboardInterrupt) as error:
         ledger.update(status='failed', error=str(error), error_type=type(error).__name__)
     finally:
         ledger.update(finished_at=timestamp(), elapsed_seconds=time.monotonic()-started)
         save(root/'run.json', ledger)
-    print(json.dumps(dict(status=ledger['status'], source_status=ledger.get('financial_source', {}).get('status', 'not_synchronized'), quote_status=ledger.get('quote_source', {}).get('status','not_requested'), reference_status=ledger.get('reference_source', {}).get('status','not_requested'), freshness=ledger.get('freshness', 'existing_local_standard_facts'), publication_quality=ledger.get('publication_quality'), admission=ledger.get('admission'), error=ledger.get('error'), report=str(root/'run.json')), ensure_ascii=False), flush=True)
+    if ledger['status'] in ('published', 'unchanged'):
+        try:
+            ledger['managed_files'] = inventory(root, ledger['evidence_archives'])
+            save(root/'retention.json', ledger['managed_files'])
+            cleanup = retire_checks(state, root, set(retention.values()), save)
+        except (OSError, ValueError) as error:
+            cleanup = dict(status='attention', warnings=[str(error)])
+        try:
+            migration = finish_migration(state, args.database, request_identity['source_sha256'], save)
+            if migration:
+                cleanup['migration'] = migration
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+            cleanup['status'] = 'attention'
+            cleanup.setdefault('warnings', []).append(str(error))
+        ledger['cleanup'] = cleanup
+        try:
+            save(root/'run.json', ledger)
+        except OSError as error:
+            cleanup['status'] = 'attention'
+            cleanup.setdefault('warnings', []).append(str(error))
+    print(json.dumps(dict(status=ledger['status'], cleanup=ledger.get('cleanup'), source_status=ledger.get('financial_source', {}).get('status', 'not_synchronized'), quote_status=ledger.get('quote_source', {}).get('status','not_requested'), reference_status=ledger.get('reference_source', {}).get('status','not_requested'), freshness=ledger.get('freshness', 'existing_local_standard_facts'), publication_quality=ledger.get('publication_quality'), admission=ledger.get('admission'), error=ledger.get('error'), report=str(root/'run.json')), ensure_ascii=False), flush=True)
     return 0 if ledger['status'] in ('published', 'unchanged') else 1
 
 
