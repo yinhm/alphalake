@@ -1,5 +1,5 @@
 import './SiteHeader.css';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { adminWhoami } from '../api/client';
 import { Menu, BookOpen, FileText, ChartNoAxesCombined, ListFilter, Building2, Wallet } from 'lucide-react';
@@ -7,7 +7,7 @@ import { Menu, BookOpen, FileText, ChartNoAxesCombined, ListFilter, Building2, W
 // Order reflects the valuation workflow: inputs → adjustments & WACC → outputs → cross-checks.
 const NAV = [
   // Inputs & data prep
-  { to: '/',                  label: '1. Input Sheet' },
+  { to: '/input',             label: '1. Input Sheet' },
   { to: '/ttm',               label: '2. Trailing 12 Month' },
   // Adjustments & Cost of Capital
   { to: '/rd',                label: '3. R&D Converter' },
@@ -28,12 +28,12 @@ const NAV = [
 ];
 
 const sections = [
-  {to:'/stock', label:'个股财务', Icon:Building2},
+  {to:'/stock', label:'个股', Icon:Building2},
+  {to:'/macro', label:'宏观', Icon:ChartNoAxesCombined},
   {to:'/screen', label:'选股', Icon:ListFilter},
-  {to:'/portfolio', label:'投资组合', Icon:Wallet},
-  {to:'/macro', label:'宏观观察', Icon:ChartNoAxesCombined},
   {to:'/research', label:'研究报告', Icon:FileText},
-  {to:'/knowledge', label:'估值知识库', Icon:BookOpen},
+  {to:'/portfolio', label:'投资组合', Icon:Wallet},
+  {to:'/knowledge', label:'知识库', Icon:BookOpen},
 ];
 
 export default function SiteHeader() {
@@ -46,12 +46,12 @@ export default function SiteHeader() {
   return (
     <header className="site-header" data-knowledge-ignore>
       <nav aria-label="主要页面">
-        <NavLink className="site-brand" to="/">
+        <Link className="site-brand" to="/stock">
           <svg width="28" height="26" viewBox="0 0 28 26" aria-hidden="true" fill="currentColor">
             <path d="M0 23 12 2h5L5 23Z M9 23l7-12 2.5 4.4-4.4 7.6Z" />
             <path d="m19 6 9 17h-6l-6-11Z" fill="#53d4c9"/>
           </svg>AlphaLake
-        </NavLink>
+        </Link>
         {sections.map(({to,label,Icon})=><NavLink key={to} to={to}><Icon size={15}/>{label}</NavLink>)}
         <details key={pathname} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open=false}}
           onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus()}}}>

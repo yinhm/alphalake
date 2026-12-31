@@ -86,7 +86,7 @@ export default function App() {
 
   // The /admin route is independent of the valuation workflow — it must be
   // reachable before any file has been uploaded. Without this guard the
-  // sidebar link looks broken (click → nothing happens) because the whole
+  // header link looks broken (click → nothing happens) because the whole
   // <main> area is rendering the OnboardingWizard instead of the routed
   // page tree.
   const isAdminRoute = pathname.startsWith('/admin');
@@ -96,6 +96,8 @@ export default function App() {
   const isScreenRoute = pathname === '/screen';
   const isPortfolio = pathname === '/portfolio' || pathname.startsWith('/portfolio/');
   const isStockRoute = pathname === '/stock' || pathname.startsWith('/stock/');
+
+  if (pathname === '/') return <Navigate to="/stock" replace />;
 
   return (
     <KnowledgeProvider valuation={data}>
@@ -216,7 +218,7 @@ function KnowledgeToolbar() {
  *
  * Keying the boundary on `pathname` clears any caught error automatically
  * when the user navigates to a different page — so "Back to Input Sheet"
- * or any sidebar click recovers from a crash without needing an explicit
+ * or any navigation click recovers from a crash without needing an explicit
  * retry button. The boundary also resets when `data` changes (new upload),
  * so stale errors don't survive across valuations.
  */
@@ -237,7 +239,7 @@ function RoutedPages({
   return (
     <ErrorBoundary resetKey={`${pathname}::${sessionId ?? ''}`}>
       <Routes>
-        <Route path="/"                  element={<InputSheet data={data} sessionId={sessionId} onUpdate={handleCellUpdate} />} />
+        <Route path="/input"              element={<InputSheet data={data} sessionId={sessionId} onUpdate={handleCellUpdate} />} />
         <Route path="/summary"           element={<SummarySheet data={data} sessionId={sessionId} />} />
         <Route path="/valuation-output"  element={<ValuationOutput data={data} sessionId={sessionId} onPatch={handleCellUpdate} onPatchMany={handlePatchMany} />} />
         <Route path="/relative"          element={<RelativeValuation data={data} sessionId={sessionId} />} />

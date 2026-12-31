@@ -32,7 +32,7 @@ const root = path.resolve(__dirname, '../../..');
     browser = await chromium.launch({ headless: true, executablePath: process.env.ALPHALAKE_CHROMIUM_PATH, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
-    await page.goto(`http://127.0.0.1:${port}`);
+    await page.goto(`http://127.0.0.1:${port}/input`);
     for (const code of ['300866', '600519', '002032']) {
       await page.getByPlaceholder('Ticker or company name…').fill(code);
       await page.getByRole('button', { name: 'Search', exact: true }).click();
@@ -44,7 +44,7 @@ const root = path.resolve(__dirname, '../../..');
       await run.click();
       assert.deepEqual(Object.keys((await sent).postDataJSON()).sort(), ['ticker']);
       await page.getByText(/原生估值数据尚未达标/).waitFor();
-      await page.goto(`http://127.0.0.1:${port}`);
+      await page.goto(`http://127.0.0.1:${port}/input`);
     }
     // 原内置示例验证原界面仍能工作，不冒充TDX公司验收。
     const demoResponse = page.waitForResponse(r => r.url().endsWith('/api/valuation') && r.request().method() === 'POST');

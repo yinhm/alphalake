@@ -4,17 +4,23 @@ test('全站共享顶部导航，工作表支持键盘和窄屏', async ({page})
   await page.route('**/api/admin/whoami', r => r.fulfill({json:{configured:true}}));
   await page.route('**/api/knowledge/index', r => r.fulfill({json:{status:'ready',release_id:'test',schema_version:1,terms:[]}}));
   await page.route('**/api/portfolios', r => r.fulfill({status:401,json:{}}));
+  await page.route('**/api/stock?*', r => r.fulfill({json:{release_id:'stock-test',total:0,scope_count:0,offset:0,limit:30,results:[]}}));
   await page.goto('/');
+  await expect(page).toHaveURL(/\/stock$/);
+  await expect(page.getByRole('heading',{name:'个股财务',exact:true})).toBeVisible();
   const nav = page.getByRole('navigation',{name:'主要页面'});
   const menu = nav.locator('summary');
   await expect(nav).toBeVisible();
+  await expect(nav.locator(':scope > a:not(.site-brand)')).toHaveText(['个股','宏观','选股','研究报告','投资组合','知识库']);
   for(const width of [1440,1024,768,390,320]){
     await page.setViewportSize({width,height:800});
     expect(await nav.evaluate(n=>n.scrollWidth<=n.clientWidth)).toBe(true);
   }
+  await expect(nav.locator('a.active')).toHaveText('个股');
   await menu.press('Enter');
   await expect(nav.getByText('数据源管理')).toBeVisible();
   await expect(nav.locator('details a')).toHaveCount(16);
+  await expect(nav.getByText('1. Input Sheet')).toHaveAttribute('href','/input');
   await menu.press('Escape');
   await expect(menu).toBeFocused();
   await nav.getByText('投资组合').click();

@@ -177,7 +177,7 @@ test('rejected parameter edit is visible and retains the prior forecast display'
     if (route.request().url().endsWith('/valuation')) return route.fulfill({ json: fixture });
     return route.fulfill({ json: { status: 'unavailable', terms: [], admin: false, configured: false } });
   });
-  await page.goto('/');
+  await page.goto('/input');
   await page.getByRole('button', { name: 'Or try the demo data' }).click();
   const cell = page.getByRole('row').filter({ has: page.getByText('Year of Convergence (K)', { exact: true }) }).getByRole('cell').nth(1);
   await expect(cell).toHaveText('5');

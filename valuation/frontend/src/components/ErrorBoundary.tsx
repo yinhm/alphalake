@@ -83,7 +83,7 @@ export default class ErrorBoundary extends Component<Props, State> {
 
         <div className="mt-4 flex flex-wrap gap-2">
           <Link
-            to="/"
+            to="/input"
             onClick={this.handleReset}
             className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700"
           >
