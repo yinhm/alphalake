@@ -3,6 +3,7 @@ from collections import Counter
 import asyncio
 from copy import deepcopy
 import json
+import zlib
 from types import SimpleNamespace
 from weakref import WeakSet
 
@@ -305,8 +306,8 @@ def test_bad_sources_and_failed_publication_preserve_previous_pointer(workspace,
 
 def corrupt(report, identifier):
     with source.connect(write=True) as db:
-        changed = db.execute("UPDATE research_document SET body='{}' WHERE sha256=("
-                             "SELECT sha256 FROM research_file WHERE report_id=? AND id=?)", (report, identifier))
+        changed = db.execute("UPDATE research_document SET body=? WHERE sha256=("
+                             "SELECT sha256 FROM research_file WHERE report_id=? AND id=?)", (zlib.compress(b"{}"), report, identifier))
         assert changed.rowcount == 1
 
 
@@ -319,7 +320,7 @@ def test_resigned_numeric_mismatch_still_rejected(workspace, published):
         sha = file_digest(path)
         next(f for f in report.files if f.id == 'results').sha256 = sha
         db.execute("UPDATE research_report SET manifest_sha256=? WHERE id='all-test'", (tool.manifest_digest(report),))
-        db.execute("INSERT INTO research_document VALUES(?,?)", (sha, path.read_text()))
+        db.execute("INSERT INTO research_document VALUES(?,?)", (sha, zlib.compress(path.read_bytes())))
         db.execute("UPDATE research_file SET sha256=?,document_sha256=?,size_bytes=? WHERE id='results' AND report_id='all-test'",
                    (sha, sha, path.stat().st_size))
     with pytest.raises(ValueError,match='数值或报价不一致'): tool.build('all-test','bad',activate=True)

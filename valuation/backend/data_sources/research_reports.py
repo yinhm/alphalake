@@ -6,6 +6,7 @@ import sqlite3
 import re
 from pathlib import PurePosixPath
 import unicodedata
+import zlib
 from typing import Literal, get_args
 
 from pydantic import PrivateAttr, AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -168,17 +169,36 @@ def registered_file(report, identifier):
 TEXT = {'.md', '.json', '.csv', '.txt'}
 
 
+def pack_document(raw):
+    raw.decode('utf-8')  # 只接受 UTF-8，不重排 JSON 或转换换行。
+    return zlib.compress(raw, level=6)
+
+
+def unpack_document(body, size, sha):
+    if not isinstance(size, int) or not 0 <= size < 2**31:
+        raise ResearchError(409, 'file_changed', '研究内容登记大小无效')
+    stream = zlib.decompressobj()
+    try:
+        raw = stream.decompress(body, size + 1)
+    except zlib.error as exc:
+        raise ResearchError(409, 'file_changed', '研究内容压缩数据损坏') from exc
+    if (not stream.eof or stream.unused_data or len(raw) != size
+            or hashlib.sha256(raw).hexdigest() != sha):
+        raise ResearchError(409, 'file_changed', '研究内容哈希与登记不一致')
+    return raw
+
+
 def verified_file(report, identifier):
     item = registered_file(report, identifier)
     if PurePosixPath(item.path).suffix.lower() in TEXT:
         with connect() as db:
-            row = db.execute('SELECT body FROM research_document WHERE sha256=?', (item.sha256,)).fetchone()
+            row = db.execute("""SELECT d.body, f.size_bytes FROM research_file f
+                JOIN research_document d ON d.sha256=f.document_sha256
+                WHERE f.report_id=? AND f.id=? AND d.sha256=?""",
+                (report.id, item.id, item.sha256)).fetchone()
         if row is None:
             raise ResearchError(404, 'file_missing', '研究内容缺失')
-        data = row[0].encode()
-        if hashlib.sha256(data).hexdigest() != item.sha256:
-            raise ResearchError(409, 'file_changed', '研究内容哈希与登记不一致')
-        return item, data
+        return item, unpack_document(row[0], row[1], item.sha256)
     path = file_path(item.path)
     try:
         if file_digest(path) != item.sha256:
@@ -242,7 +262,7 @@ def insert_report(db, report):
             actual = hashlib.sha256(raw).hexdigest()
             if b'\x00' in raw:
                 raise ValueError('文本含有二进制内容')
-            db.execute('INSERT OR IGNORE INTO research_document VALUES(?,?)', (actual, raw.decode()))
+            db.execute('INSERT OR IGNORE INTO research_document VALUES(?,?)', (actual, pack_document(raw)))
             doc = actual
         else:
             actual = file_digest(path)

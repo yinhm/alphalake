@@ -8,7 +8,7 @@ from data_sources.paths import workspace_path
 from knowledge.schema import DDL as KB_DDL
 
 APP_ID = 0x414C414B
-VERSION = 10
+VERSION = 11
 ACCOUNT_DDL = """
 CREATE TABLE account (
     owner_id TEXT NOT NULL, id TEXT NOT NULL, portfolio_id TEXT NOT NULL, alias TEXT NOT NULL,
@@ -109,6 +109,9 @@ CREATE TABLE portfolio_limit (
     FOREIGN KEY(owner_id,portfolio_id) REFERENCES portfolio
 );
 """
+DOCUMENT_DDL = """CREATE TABLE research_document (
+    sha256 TEXT PRIMARY KEY NOT NULL, body BLOB NOT NULL CHECK(typeof(body)='blob')
+);"""
 SCHEMA = f"""
 PRAGMA application_id = {APP_ID};
 PRAGMA user_version = {VERSION};
@@ -127,7 +130,7 @@ CREATE TABLE research_security (
     PRIMARY KEY(report_id,ticker)
 );
 CREATE INDEX research_ticker ON research_security(ticker,report_id);
-CREATE TABLE research_document (sha256 TEXT PRIMARY KEY, body TEXT NOT NULL);
+{DOCUMENT_DDL}
 CREATE TABLE research_file (
     report_id TEXT REFERENCES research_report, id TEXT NOT NULL, ordinal INTEGER NOT NULL,
     path TEXT NOT NULL, label TEXT NOT NULL, sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL,

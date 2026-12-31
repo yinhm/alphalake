@@ -138,7 +138,7 @@ def test_symlink_escape_and_hash_tampering_are_rejected(workspace, tmp_path_fact
     (folder / 'report.md').write_text('tampered')
     assert request('/api/research/test-report').status_code == 200
     with connect(write=True) as db:
-        db.execute("UPDATE research_document SET body='corrupt'")
+        db.execute("UPDATE research_document SET body=x'00'")
     assert request('/api/research/test-report').status_code == 409
     assert request('/api/research/test-report/files/report').status_code == 409
 

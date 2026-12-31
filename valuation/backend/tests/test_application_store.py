@@ -1,6 +1,7 @@
 """共库切换必须保留用户数据，旧发布物只可显式导入一次。"""
 import hashlib
 import sqlite3
+import zlib
 
 import pytest
 
@@ -53,7 +54,7 @@ def test_kb_publishing_preserves_ownership_and_other_data(tmp_path, monkeypatch)
         db.execute("INSERT INTO portfolio VALUES('one','fund','fund')")
         db.execute("INSERT INTO portfolio VALUES('two','personal','personal')")
         db.execute("INSERT INTO account VALUES('two','broker','personal','broker','mainland','2026-12-01',NULL)")
-        db.execute("INSERT INTO research_document VALUES('example','private')")
+        db.execute("INSERT INTO research_document VALUES(?,?)", (hashlib.sha256(b"private").hexdigest(), zlib.compress(b"private")))
     with pytest.raises(sqlite3.IntegrityError), connect(write=True) as db:
         db.execute("UPDATE account SET portfolio_id='fund' WHERE owner_id='two' AND id='broker'")
     for key in ('one','two'):
@@ -62,7 +63,7 @@ def test_kb_publishing_preserves_ownership_and_other_data(tmp_path, monkeypatch)
         with connect() as db:
             assert db.execute('SELECT release_id FROM kb_release').fetchone()[0] == key
             assert db.execute('SELECT owner_id FROM account').fetchone()[0] == 'two'
-            assert db.execute('SELECT body FROM research_document').fetchone()[0] == 'private'
+            assert db.execute('SELECT body FROM research_document').fetchone()[0] == zlib.compress(b'private')
 
 
 def test_never_reformat_another_database(tmp_path, monkeypatch):
@@ -84,3 +85,63 @@ def test_admin_has_no_seed_or_snapshot_overwrite(tmp_path, monkeypatch):
     assert not admin.dataset_status(x_admin_token='test-only')['database']['exists']
     assert not {r.path for r in admin.router.routes}.intersection({'/admin/refresh-all','/admin/refresh-database'})
     assert not database_path().exists()
+
+
+@pytest.mark.parametrize('tamper', [False, True])
+def test_v10_document_upgrade(tmp_path, monkeypatch, tamper):
+    from application import store
+    from data_sources.research_reports import unpack_document
+    from tools import portfolio_setup
+
+    monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
+    monkeypatch.setattr(portfolio_setup, 'KEY', tmp_path / 'key')
+    raw = ('安克\r\n' * 1024).encode()
+    sha = hashlib.sha256(raw).hexdigest()
+    old = store.SCHEMA.replace(store.DOCUMENT_DDL,
+        'CREATE TABLE research_document (sha256 TEXT PRIMARY KEY, body TEXT NOT NULL);')
+    with sqlite3.connect(database_path()) as db:
+        db.executescript(old + 'PRAGMA user_version=10;')
+        db.execute("INSERT INTO research_document VALUES(?,?)", (sha, raw.decode()))
+        if tamper:
+            db.execute("INSERT INTO research_document VALUES('bad','changed')")
+    if tamper:
+        with pytest.raises(ValueError, match='哈希'):
+            portfolio_setup.setup()
+        with sqlite3.connect(database_path()) as db:
+            assert db.execute('PRAGMA user_version').fetchone()[0] == 10
+            assert db.execute("SELECT count(*) FROM research_document WHERE typeof(body)='text'").fetchone()[0] == 2
+        return
+    portfolio_setup.setup()
+    portfolio_setup.setup()
+    with connect() as db:
+        body = db.execute('SELECT body FROM research_document').fetchone()[0]
+        assert len(body) < len(raw)
+        assert unpack_document(body, len(raw), sha) == raw
+        for data, size in [(body[:-1], len(raw)), (body+b'x', len(raw)), (body, 1), (body, len(raw)+1)]:
+            with pytest.raises(ValueError):
+                unpack_document(data, size, sha)
+    with sqlite3.connect(tmp_path/'derived/application-migration/previous.sqlite') as backup:
+        assert backup.execute('SELECT body FROM research_document').fetchone()[0] == raw.decode()
+
+
+def test_upgrade_refuses_writes_during_backup(tmp_path, monkeypatch):
+    from tools import portfolio_setup
+
+    monkeypatch.setenv('ALPHALAKE_WORKSPACE', str(tmp_path))
+    monkeypatch.setattr(portfolio_setup, 'KEY', tmp_path / 'key')
+    with connect(write=True) as db:
+        db.execute('PRAGMA user_version=10')
+    backup = portfolio_setup.migration_backup
+
+    def concurrent_write(db, path):
+        result = backup(db, path)
+        with sqlite3.connect(path) as other:
+            other.execute("INSERT INTO portfolio VALUES('owner','portfolio','new')")
+        return result
+
+    monkeypatch.setattr(portfolio_setup, 'migration_backup', concurrent_write)
+    with pytest.raises(ValueError, match='备份期间'):
+        portfolio_setup.setup()
+    with sqlite3.connect(database_path()) as db:
+        assert db.execute('PRAGMA user_version').fetchone()[0] == 10
+        assert db.execute('SELECT name FROM portfolio').fetchone() == ('new',)
