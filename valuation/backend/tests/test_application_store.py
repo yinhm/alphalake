@@ -97,7 +97,7 @@ def test_v10_document_upgrade(tmp_path, monkeypatch, tamper):
     monkeypatch.setattr(portfolio_setup, 'KEY', tmp_path / 'key')
     raw = ('安克\r\n' * 1024).encode()
     sha = hashlib.sha256(raw).hexdigest()
-    old = store.SCHEMA.replace(store.DOCUMENT_DDL,
+    old = store.SCHEMA.replace(store.WATCH_DDL, "").replace(store.DOCUMENT_DDL,
         'CREATE TABLE research_document (sha256 TEXT PRIMARY KEY, body TEXT NOT NULL);')
     with sqlite3.connect(database_path()) as db:
         db.executescript(old + 'PRAGMA user_version=10;')

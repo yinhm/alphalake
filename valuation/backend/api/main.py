@@ -22,6 +22,7 @@ from .database import router as database_router, valuation_router as db_valuatio
 from .knowledge import router as knowledge_router
 from .research import router as research_router
 from .macro import router as macro_router
+from .watchlist import router as watchlist_router
 from .valuation_results import router as valuation_results_router
 from .stock import router as stock_router
 from .frontend import mount_frontend
@@ -37,7 +38,7 @@ class CalculationRequestLimit:
 
     async def __call__(self, scope, receive, send):
         if (scope['type'] != 'http' or scope['method'] not in ('POST', 'PATCH')
-                or not scope['path'].startswith(('/api/valuation', '/api/portfolios'))):
+                or not scope['path'].startswith(('/api/valuation', '/api/portfolios', '/api/watchlist'))):
             return await self.app(scope, receive, send)
         body = bytearray()
         while True:
@@ -95,6 +96,7 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 app.add_middleware(PrivatePortfolio)
 app.include_router(portfolio_router)
+app.include_router(watchlist_router)
 
 app.include_router(alphalake_router)
 app.include_router(router)

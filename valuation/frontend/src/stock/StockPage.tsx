@@ -7,6 +7,7 @@ import { apiErrorMessage, fetchStock, fetchStockFinancials, fetchStocks } from '
 import { Term } from '../knowledge/Term';
 import type { StockDetail, StockDirectory, StockFinancials, StockPoint, StockSeries } from '../types/stock';
 import './stock.css';
+import { WatchButton } from '../screen/Watchlist';
 
 const COLORS = ['#24558c', '#118477', '#b56a27', '#80649a'];
 const BASIS: Record<string, string> = { quarter: '单季', ytd: '年初累计', ttm: '滚动一年', annual: '年度', instant: '期末余额' };
@@ -258,7 +259,7 @@ function Company({ ticker }: { ticker: string }) {
   return <div className="stock-page"><nav className="stock-breadcrumb"><Link to="/stock">个股财务</Link><span>／ {ticker}</span><Link to={'/screen?q='+encodeURIComponent(ticker ?? '')}>估值覆盖表</Link></nav>
     <Search submit={q => navigate(`/stock?q=${encodeURIComponent(q)}`)} />
     {current?.error ? <div className="stock-message" role="alert">{current.error} <button onClick={() => setAttempt(attempt + 1)}>重试</button></div> : !co || !overview ? <div className="stock-loading" role="status">正在读取公司财务与季度图表…</div> : <>
-      <header className="stock-company-header"><div><h1>{co.name} <small>{co.ticker}</small></h1><p>申万：{co.industry ?? '未关联'}{co.financial ? ' · 金融企业，仅作事实阅读' : ''}</p>
+      <header className="stock-company-header"><div><h1>{co.name} <small>{co.ticker}</small> <WatchButton key={co.ticker} ticker={co.ticker} /></h1><p>申万：{co.industry ?? '未关联'}{co.financial ? ' · 金融企业，仅作事实阅读' : ''}</p>
         <p>最新正式报告期：<strong>{reportLabel(co.latest_report_period)}</strong>{co.financial_status !== 'available' && <span> · {STATE[co.financial_status] ?? co.financial_status}</span>}</p></div>
         <div className="stock-price"><span>未复权收盘价</span><strong>{co.stock_price === null ? '—' : `${number(co.stock_price)?.toFixed(2)}元`}</strong><small>交易日 {co.quote_date ?? '未知'}</small></div></header>
       <div className="stock-toolbar"><div role="group" aria-label="期间口径">{['quarter', 'ytd', 'ttm', 'annual'].map(b => <button key={b} aria-pressed={overview.basis === b} onClick={() => update('basis', b)}>{BASIS[b]}</button>)}</div>

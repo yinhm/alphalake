@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { apiErrorMessage, fetchScreenCatalog, fetchScreenResults } from '../api/client';
 import type { ScreenCatalog, ScreenResults, ScreenRow } from '../types/screen';
 import './screen.css';
+import { Watchlist } from './Watchlist';
 
 const money = (value: number | null) => value === null ? '—' : value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percent = (value: number | null, scale = 100) => value === null ? '—' : `${money(value * scale)}%`;
@@ -56,6 +57,18 @@ const primaryAssumptions = extraColumns.slice(0, 2);
 const additionalAssumptions = extraColumns.slice(2);
 
 export default function ScreenPage() {
+  const [params] = useSearchParams();
+  const watch = params.has('watch');
+  return <>
+    <nav className="watch-nav" aria-label="选股栏目">
+      <Link aria-current={watch ? 'page' : undefined} to="/screen?watch">我的自选</Link>
+      <Link aria-current={!watch ? 'page' : undefined} to="/screen">估值筛选</Link>
+    </nav>
+    {watch ? <Watchlist /> : <Results />}
+  </>;
+}
+
+function Results() {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const dataset = params.get('dataset') ?? '';

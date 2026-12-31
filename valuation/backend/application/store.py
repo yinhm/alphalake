@@ -8,7 +8,7 @@ from data_sources.paths import workspace_path
 from knowledge.schema import DDL as KB_DDL
 
 APP_ID = 0x414C414B
-VERSION = 11
+VERSION = 12
 ACCOUNT_DDL = """
 CREATE TABLE account (
     owner_id TEXT NOT NULL, id TEXT NOT NULL, portfolio_id TEXT NOT NULL, alias TEXT NOT NULL,
@@ -109,6 +109,19 @@ CREATE TABLE portfolio_limit (
     FOREIGN KEY(owner_id,portfolio_id) REFERENCES portfolio
 );
 """
+WATCH_DDL = """
+CREATE TABLE watch_item (
+    ticker TEXT PRIMARY KEY NOT NULL, added_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE watch_group (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE
+);
+CREATE TABLE watch_member (
+    group_id INTEGER NOT NULL REFERENCES watch_group ON DELETE CASCADE,
+    ticker TEXT NOT NULL REFERENCES watch_item ON DELETE CASCADE,
+    PRIMARY KEY(group_id,ticker)
+);
+"""
 DOCUMENT_DDL = """CREATE TABLE research_document (
     sha256 TEXT PRIMARY KEY NOT NULL, body BLOB NOT NULL CHECK(typeof(body)='blob')
 );"""
@@ -131,6 +144,7 @@ CREATE TABLE research_security (
 );
 CREATE INDEX research_ticker ON research_security(ticker,report_id);
 {DOCUMENT_DDL}
+{WATCH_DDL}
 CREATE TABLE research_file (
     report_id TEXT REFERENCES research_report, id TEXT NOT NULL, ordinal INTEGER NOT NULL,
     path TEXT NOT NULL, label TEXT NOT NULL, sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL,

@@ -106,9 +106,21 @@ def migration_backup(db, path):
     return temporary, previous
 
 
-def compress_documents(db, revision):
+def upgrade_content(db, revision, version):
     if db.execute('PRAGMA data_version').fetchone()[0] != revision:
         raise ValueError('备份期间用户库发生写入，停止升级')
+    for sql in store.WATCH_DDL.split(';'):
+        if sql.strip():
+            db.execute(sql)
+    if version < 11:
+        compress_documents(db)
+    if db.execute('PRAGMA foreign_key_check').fetchone():
+        raise ValueError('用户库外键不完整')
+    db.execute(f'PRAGMA user_version={store.VERSION}')
+    store.check(db)
+
+
+def compress_documents(db):
     db.execute(store.DOCUMENT_DDL.replace('research_document', 'new_document'))
     for sha, raw in db.execute('SELECT sha256, CAST(body AS BLOB) FROM research_document'):
         packed = pack_document(raw)
@@ -116,10 +128,6 @@ def compress_documents(db, revision):
         db.execute('INSERT INTO new_document VALUES(?,?)', (sha, packed))
     db.execute('DROP TABLE research_document')
     db.execute('ALTER TABLE new_document RENAME TO research_document')
-    if db.execute('PRAGMA foreign_key_check').fetchone():
-        raise ValueError('用户库外键不完整')
-    db.execute(f'PRAGMA user_version={store.VERSION}')
-    store.check(db)
 
 
 def setup():
@@ -133,16 +141,16 @@ def setup():
             version = db.execute('PRAGMA user_version').fetchone()[0]
             if db.execute('PRAGMA application_id').fetchone()[0] != store.APP_ID:
                 raise ValueError('用户数据库类型或版本不符')
-            if 1 <= version <= 10:
+            if 1 <= version <= 11:
                 revision = db.execute('PRAGMA data_version').fetchone()[0]
                 pending, previous = migration_backup(db, path)
                 db.execute('PRAGMA foreign_keys=OFF')
-            if version in (9, 10):
+            if version in (9, 10, 11):
                 with db:
                     db.execute('BEGIN IMMEDIATE')
                     if version == 9:
                         migrate(db)
-                    compress_documents(db, revision)
+                    upgrade_content(db, revision, version)
             elif 1 <= version <= 8:
                 # Rebuild the parent in a single transaction. Validate all child keys before commit.
                 ddl = ((PORTFOLIO_DDL if version == 1 else '') +
@@ -180,11 +188,12 @@ def setup():
                         if sql.strip():
                             db.execute(sql)
                     migrate(db)
-                    compress_documents(db, revision)
+                    upgrade_content(db, revision, version)
             store.check(db)
-            if 1 <= version <= 10:
+            if 1 <= version <= 11:
                 db.execute('PRAGMA foreign_keys=ON')
-                db.execute('VACUUM')
+                if version < 11:
+                    db.execute('VACUUM')
                 with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as reopened:
                     store.check(reopened)
                     if reopened.execute('PRAGMA quick_check').fetchone()[0] != 'ok':

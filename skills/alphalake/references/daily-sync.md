@@ -121,6 +121,8 @@ cmp "$ALPHALAKE_RECEIPTS/market.json" "$ALPHALAKE_RECEIPTS/market-replay.json"
 
 ## 行情、参考与公告
 
+**仅刷新用户自选**。明确要求按自选维护时，在项目根目录运行 `codes=$(PYTHONPATH=valuation/backend .venv/bin/python -m tools.watchlist --tdx-symbols) || exit 1`，确认非空，给下述三个命令分别追加 `--symbols "$codes"`。名单含沪深基金，不能用作估值分母。空名单或读取失败时停止，不回落到默认名单。港股仍须明确授权。网页和后台批量加入都是用户操作，不按持仓或研究批次回填自选。
+
 **历史行情与公司行动**。日常维护在隔离服务中按顺序执行，默认校验冻结指针、两份文件的哈希、500 家身份及主库分组。组合增补股票按 `workspace/portfolio/equities.json` 与 `portfolio_equities` 核验，组合基金按 `workspace/portfolio/funds.json` 与主库 `portfolio_funds` 核验，三个命令均自动包含两类已登记标的。仅在明确批准时按 `docs/guides/valuation-quote-window.md` 登记名单。定向同步只用 `--symbols`，分别核验日线、行动和复权，基金份额不乘 100。首次建库先核对身份与名单，再用 `import-coverage-watchlist` 登记。正常续传不重新选样或登记。
 
 ```bash

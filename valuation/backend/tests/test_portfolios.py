@@ -303,7 +303,7 @@ CREATE TABLE cash_balance (
 
 
 def old_schema():
-    return store.SCHEMA.replace(store.DECISION_DDL, "").replace(store.LEDGER_DDL,V6_BALANCES+portfolio_setup.PORTFOLIO_DDL+portfolio_setup.LEDGER_DDL)
+    return store.SCHEMA.replace(store.WATCH_DDL, "").replace(store.DECISION_DDL, "").replace(store.LEDGER_DDL,V6_BALANCES+portfolio_setup.PORTFOLIO_DDL+portfolio_setup.LEDGER_DDL)
 
 
 OLD_ACCOUNTS = """
@@ -960,6 +960,8 @@ def test_v8_upgrade(local, demo):
     confirm(pid, r)
     before = value(pid)
     with store.connect(write=True) as db:
+        for table in ('watch_member', 'watch_group', 'watch_item'):
+            db.execute('DROP TABLE '+table)
         db.executescript('DROP TABLE decision_entry; DROP TABLE portfolio_decision; PRAGMA user_version=8;')
     portfolio_setup.setup()
     portfolio_setup.setup()
@@ -1232,6 +1234,8 @@ def test_v9_symbol_upgrade(local, demo):
     confirm(pid, batch)
     before = value(pid)
     with store.connect(write=True) as db:
+        for table in ('watch_member', 'watch_group', 'watch_item'):
+            db.execute('DROP TABLE '+table)
         for table in ('position', 'reconciliation_position'):
             db.execute(f"""UPDATE {table} SET ticker=CASE substr(ticker,-2)
                        WHEN 'HK' THEN 'HKEX:' WHEN 'SZ' THEN 'SZSE:' ELSE 'SHSE:' END
@@ -1395,3 +1399,58 @@ def test_independent_portfolios_and_distribution(monkeypatch):
     req.mixes[0].weights[s]=10001
     with pytest.raises(HTTPException):
         c.sandbox(req)
+
+
+def test_watchlist_is_separate_and_user_managed(local, monkeypatch):
+    monkeypatch.setattr("application.market.market", prices)
+    origin = 'http://127.0.0.1:8080'
+    client = TestClient(app, base_url=origin, client=('127.0.0.1', 5400))
+    url = '/api/watchlist'
+    client.headers.update({'Origin': origin})
+    assert client.get(url).status_code == 401
+    assert client.post(url+'/session', headers={'Authorization': 'Bearer '+local.read_text().strip()}).status_code == 200
+    assert client.get('/api/portfolios').status_code == 401
+    assert client.get(url).json() == {'items': [], 'groups': []}
+    codes = ['600941.SH','00941.HK']
+    for name in ['一组','二组']:
+        gid = client.post(url+'/groups', json={'name': name}).json()['id']
+        assert client.post(url+'/add',json={'tickers':codes*2,'group':gid}).status_code == 200
+    facts = client.post(url+"/facts", json={"tickers":codes}).json()["rows"]
+    assert facts[codes[1]]["currency"] == "HKD" and facts[codes[0]]["price"] == 106.25
+    assert client.post(url+'/add',json={'tickers':['99999.HK','300866.SZ']}).status_code == 422
+    assert client.post(url+'/note',json={'ticker':codes[0],'note':'跟踪现金'}).status_code == 200
+    assert client.post(url+'/groups/1/delete').is_success
+    assert client.post(url+'/remove',json={'tickers':[codes[1]], 'group':gid}).is_success
+    items = {r['ticker']:r for r in client.get(url).json()['items']}
+    assert len(items)==2 and items[codes[0]]['groups']==[gid] and not items[codes[1]]['groups']
+    assert items[codes[0]]['note']=='跟踪现金'
+    assert client.post(url+'/remove',json={'tickers':codes}).is_success
+    portfolio_setup.setup()
+    assert not client.get(url).json()['items']
+    with store.connect() as db:
+        assert db.execute('SELECT count(*) FROM portfolio').fetchone()[0] == 0
+        assert not db.execute('SELECT * FROM watch_member').fetchall()
+    assert client.post(url+'/logout').is_success
+    assert client.get(url).status_code == 401
+
+
+def test_upgrade_v11_and_watchlist_batch(local, monkeypatch, capsys):
+    from tools import watchlist
+    monkeypatch.setattr('application.market.market', prices)
+    with store.connect(write=True) as db:
+        for table in ('watch_member', 'watch_group', 'watch_item'):
+            db.execute('DROP TABLE '+table)
+        db.execute('PRAGMA user_version=11')
+        db.execute("INSERT INTO portfolio VALUES('local','one','组合')")
+    portfolio_setup.setup()
+    assert watchlist.listing() == {'items': [], 'groups': []}
+    monkeypatch.setattr('sys.argv', ['watchlist','--add','600941.SH','00941.HK'])
+    watchlist.main()
+    watchlist.main()
+    assert len(watchlist.listing()['items']) == 2
+    capsys.readouterr()
+    monkeypatch.setattr('sys.argv', ['watchlist','--tdx-symbols'])
+    watchlist.main()
+    assert capsys.readouterr().out.strip() == 'sh600941'
+    with store.connect() as db:
+        assert db.execute('SELECT name FROM portfolio').fetchone()[0] == '组合'

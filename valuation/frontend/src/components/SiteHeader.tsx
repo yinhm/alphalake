@@ -30,7 +30,7 @@ const NAV = [
 const sections = [
   {to:'/stock', label:'个股', Icon:Building2},
   {to:'/macro', label:'宏观', Icon:ChartNoAxesCombined},
-  {to:'/screen', label:'选股', Icon:ListFilter},
+  {to:'/screen?watch', label:'选股', Icon:ListFilter},
   {to:'/research', label:'研究报告', Icon:FileText},
   {to:'/portfolio', label:'投资组合', Icon:Wallet},
   {to:'/knowledge', label:'知识库', Icon:BookOpen},
