@@ -288,7 +288,7 @@ ETag按同版响应内容生成，支持304；当前可变地址使用需重新�
 | `internal/store/duckdb/`及`cmd/alphalake/` | 复用`export-financial-snapshot`标准宽表投影及证券范围，补充报告级紧凑拒绝原因；不建第二套来源解析 |
 | `valuation/backend/tools/` | 候选构建／验收／发布编排；数据派生属于消费投影，不能借此改DCF或默认参数 |
 | `valuation/backend/data_sources/`、`api/`及路由注册 | 新只读Stock数据源及API；无DuckDB、Go子进程、下载与估值计算 |
-| 前端 `stock/`、`api/client.ts`、`App.tsx`、`Sidebar.tsx` | 类型、数据获取、独立懒路由、公司页和导航 |
+| 前端 `stock/`、`api/client.ts`、`App.tsx`、`SiteHeader.tsx` | 类型、数据获取、独立懒路由、公司页和导航 |
 | `screen/`、`research/` | 在已有规范身份处加入公司页链接，保持现有结果与阅读流程 |
 | 测试、配置、文档、数据维护skill | 增加临时快照／纯函数／API／浏览器回归及手工发布入口；状态和布局说明跟随真实完成度更新 |
 

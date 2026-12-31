@@ -1,0 +1,28 @@
+import { expect, test } from '@playwright/test';
+
+test('全站共享顶部导航，工作表支持键盘和窄屏', async ({page}) => {
+  await page.route('**/api/admin/whoami', r => r.fulfill({json:{configured:true}}));
+  await page.route('**/api/knowledge/index', r => r.fulfill({json:{status:'ready',release_id:'test',schema_version:1,terms:[]}}));
+  await page.route('**/api/portfolios', r => r.fulfill({status:401,json:{}}));
+  await page.goto('/');
+  const nav = page.getByRole('navigation',{name:'主要页面'});
+  const menu = nav.locator('summary');
+  await expect(nav).toBeVisible();
+  for(const width of [1440,1024,768,390,320]){
+    await page.setViewportSize({width,height:800});
+    expect(await nav.evaluate(n=>n.scrollWidth<=n.clientWidth)).toBe(true);
+  }
+  await menu.press('Enter');
+  await expect(nav.getByText('数据源管理')).toBeVisible();
+  await expect(nav.locator('details a')).toHaveCount(16);
+  await menu.press('Escape');
+  await expect(menu).toBeFocused();
+  await nav.getByText('投资组合').click();
+  await expect(page.getByLabel('组合访问密钥')).toBeVisible();
+  await expect(nav.locator('a.active')).toHaveText('投资组合');
+  await menu.click();
+  await nav.getByText('6. Cost of Capital').click();
+  await expect(page).toHaveURL(/\/wacc$/);
+  await expect(nav.locator('details')).not.toHaveAttribute('open');
+  await expect(nav.locator('details a.active')).toHaveText('6. Cost of Capital');
+});

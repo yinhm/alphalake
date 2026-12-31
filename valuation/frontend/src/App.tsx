@@ -1,6 +1,6 @@
-import { Routes, Route, useLocation, Navigate, Link } from 'react-router-dom';
+import { Routes, Route, useLocation, Navigate } from 'react-router-dom';
 import { useState, useCallback, lazy, Suspense } from 'react';
-import Sidebar from './components/Sidebar';
+import SiteHeader from './components/SiteHeader';
 import ErrorBoundary from './components/ErrorBoundary';
 import CurrencyBanner from './components/CurrencyBanner';
 import UnresolvedFieldsPanel from './components/UnresolvedFieldsPanel';
@@ -99,8 +99,8 @@ export default function App() {
 
   return (
     <KnowledgeProvider valuation={data}>
-    <div className={isPortfolio ? 'pf-shell' : 'flex flex-col lg:flex-row min-h-screen bg-gray-100'}>
-      <Sidebar portfolio={isPortfolio} />
+    <SiteHeader />
+    <div className={isPortfolio ? 'pf-shell' : 'flex min-h-[calc(100dvh-52px)] bg-gray-100'}>
       <main className={isPortfolio ? 'min-w-0' : 'min-w-0 flex-1 p-3 md:p-6 overflow-auto'} data-knowledge-scope>
         {!isPortfolio && <KnowledgeToolbar />}
         <ErrorBoundary resetKey={pathname}><Suspense fallback={<p role="status">正在加载页面…</p>}>
@@ -207,7 +207,6 @@ function KnowledgeToolbar() {
           onChange={(event) => knowledge?.setSelectionEnabled(event.target.checked)} />
         划词解释
       </label>
-      <Link to="/knowledge" className="text-blue-700 hover:underline">估值知识库</Link>
     </div>
   );
 }
