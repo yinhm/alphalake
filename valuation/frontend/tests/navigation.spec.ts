@@ -4,7 +4,7 @@ test('全站共享顶部导航，工作表支持键盘和窄屏', async ({page})
   await page.route('**/api/admin/whoami', r => r.fulfill({json:{configured:true}}));
   await page.route('**/api/knowledge/index', r => r.fulfill({json:{status:'ready',release_id:'test',schema_version:1,terms:[]}}));
   await page.route('**/api/portfolios', r => r.fulfill({status:401,json:{}}));
-  await page.route('**/api/stock?*', r => r.fulfill({json:{release_id:'stock-test',total:0,scope_count:0,offset:0,limit:30,results:[]}}));
+  await page.route('**/api/stock?*', r => r.fulfill({json:{release_id:'stock-test',total:0,scope_count:0,offset:0,limit:50,status_labels:{},results:[]}}));
   await page.goto('/');
   await expect(page).toHaveURL(/\/stock$/);
   await expect(page.getByRole('heading',{name:'个股财务',exact:true})).toBeVisible();

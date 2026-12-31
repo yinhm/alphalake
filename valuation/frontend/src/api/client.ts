@@ -8,7 +8,7 @@ import type { StockDetail, StockDirectory, StockFinancials } from '../types/stoc
 const api = axios.create({ baseURL: '/api' });
 
 export async function fetchStocks(q: string, offset: number, signal?: AbortSignal): Promise<StockDirectory> {
-  return (await api.get('/stock', { params: { q, offset, limit: 30 }, signal })).data;
+  return (await api.get('/stock', { params: { q, offset }, signal })).data;
 }
 
 export async function fetchStock(ticker: string, signal?: AbortSignal): Promise<StockDetail> {

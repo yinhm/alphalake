@@ -49,6 +49,39 @@ function Search({ initial = '', submit }: { initial?: string; submit: (q: string
   </form>;
 }
 
+const completeness = { full: '齐备', partial: '缺项或待核', empty: '暂无数据' };
+
+function DirectoryRow({ co, labels }: { co: StockDirectory['results'][number]; labels: StockDirectory['status_labels'] }) {
+  const metrics = co.quarter;
+  const applicable = Object.values(metrics).filter(p => p.status !== 'not_applicable');
+  const missing = applicable.filter(p => p.value === null).length;
+  const blocked = co.financial_status === 'blocked_security_identity';
+  const state = blocked ? 'partial' : missing === applicable.length ? 'empty'
+    : missing || applicable.some(p => p.warning) ? 'partial' : 'full';
+  const note = blocked ? STATE.blocked_security_identity :
+    `${completeness[state]} · 可用 ${applicable.length - missing}/${applicable.length} 项适用指标（不含同比）`;
+  function cell(id: string, type: 'amount' | 'ratio' | 'growth' = 'amount') {
+    const p = metrics[id];
+    const growth = type === 'growth';
+    const value = number(growth ? p.yoy : p.value);
+    const reason = growth && p.comparison_status ? labels[p.comparison_status] ?? p.comparison_status : status(p, labels);
+    const text = value === null ? '—' : type === 'amount' ? displayNumber(value / 1e8, 2) : format(value, 'fraction');
+    return <td title={reason} data-trend={growth && value ? value > 0 ? 'up' : 'down' : undefined}>
+      {growth && value !== null && value > 0 ? '+' : ''}{text}{p.warning && !growth && <sup>※</sup>}
+    </td>;
+  }
+  return <tr>
+    <th scope="row"><span className="stock-dot" data-state={state} role="img" aria-label={note} title={note}/>
+      <Link to={`/stock/${co.ticker}`}>{co.name}</Link> <small>{co.ticker}</small></th>
+    <td title={reportLabel(co.latest_report_period)}>{co.latest_report_period ? co.latest_report_period.slice(0, 2) + quarterLabel(co.latest_report_period) : '—'}</td>
+    {cell('revenue')}{cell('revenue', 'growth')}{cell('net_income_parent')}{cell('net_income_parent', 'growth')}
+    {cell('adjusted_net_income')}{cell('operating_cash_flow')}{cell('gross_margin', 'ratio')}
+    <td title={co.quote_date ?? '报价未知'}>{number(co.stock_price)?.toFixed(2) ?? '—'}</td>
+    <td className="stock-industry" title={co.industry ?? '未关联'}>{co.industry ?? '—'}</td>
+    {cell('operating_margin', 'ratio')}{cell('research_expense_ratio', 'ratio')}{cell('asset_liability_ratio', 'ratio')}
+  </tr>;
+}
+
 function Directory() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
@@ -73,19 +106,26 @@ function Directory() {
     setParams(next);
   };
   return <div className="stock-page">
-    <header className="stock-header"><p className="stock-eyebrow">ALPHALAKE · FINANCIALS</p><h1>个股财务</h1>
-      <p>从最新披露到逐季变化，查看收入、利润、现金流与资产负债。数据不足不妨碍阅读已有事实。</p></header>
-    <Search key={q} initial={q} submit={query => update(query)} />
+    <header className="stock-directory-head"><h1>个股财务</h1>
+      {data && <span>沪深 {data.scope_count.toLocaleString()} 只{q && ` · 匹配 ${data.total} 只`}</span>}
+      <Search key={q} initial={q} submit={query => update(query)} />
+    </header>
     {error ? <div role="alert" className="stock-message">{error} <button onClick={() => setAttempt(attempt + 1)}>重试</button></div> : !data ? <p role="status">正在读取证券目录…</p> : <>
-      <p className="stock-muted">已发布 {data.scope_count.toLocaleString()} 只沪深证券，当前匹配 {data.total.toLocaleString()} 只。金融企业仅提供已有事实阅读。</p>
-      <div className="stock-table-wrap"><table><thead><tr><th>公司／代码</th><th>申万行业</th><th>最新正式报告期</th><th>财务状态</th><th>来源收盘价</th></tr></thead><tbody>
-        {data.results.map(co => <tr key={co.ticker}><th><Link to={`/stock/${co.ticker}`}>{co.name}</Link><small>{co.ticker}</small></th>
-          <td title={co.industry ?? '未关联'}>{co.industry ?? '未关联'}</td><td>{co.latest_report_period ?? '未知'}</td>
-          <td>{STATE[co.financial_status] ?? co.financial_status}</td><td>{co.stock_price === null ? '—' : `${number(co.stock_price)?.toFixed(2)}元`}<small>{co.quote_date ?? '报价未知'}</small></td></tr>)}
+      <div className="stock-directory-key"><span>最新单季 · 金额单位为亿元 · 负债率取期末</span>
+        <div title="按八项财务指标中的适用项统计，不含同比；※ 表示单季来源与累计差分有偏差">
+          {Object.entries(completeness).map(([key, label]) => <span key={key}><i className="stock-dot" data-state={key}/>{label}</span>)}
+        </div>
+      </div>
+      <div className="stock-table-wrap stock-directory"><table aria-label="最新单季财务指标"><thead><tr>
+        <th>公司 / 代码</th><th>报告期</th>
+        <th>营业收入</th><th>营收同比</th><th>归母净利</th><th>净利同比</th><th>扣非净利</th><th title="经营活动产生的现金流量净额">经营现金流</th>
+        <th>毛利率</th><th title="未复权，悬停查看交易日">收盘价 (元)</th><th className="stock-industry">申万行业</th><th>营业利润率</th><th>研发费用率</th><th>资产负债率</th>
+      </tr></thead><tbody>
+        {data.results.map(co => <DirectoryRow key={co.ticker} co={co} labels={data.status_labels} />)}
       </tbody></table></div>
       {!data.total && <p role="status">没有匹配证券，请调整代码或公司名称。</p>}
-      <nav className="stock-pagination" aria-label="证券目录分页"><button disabled={!offset} onClick={() => update(q, Math.max(0, offset - 30))}>上一页</button>
-        <span>第 {Math.floor(offset / 30) + 1} / {Math.max(1, Math.ceil(data.total / 30))} 页</span><button disabled={offset + 30 >= data.total} onClick={() => update(q, offset + 30)}>下一页</button></nav>
+      <nav className="stock-pagination" aria-label="证券目录分页"><button disabled={!offset} onClick={() => update(q, Math.max(0, offset - data.limit))}>上一页</button>
+        <span>第 {Math.floor(offset / data.limit) + 1} / {Math.max(1, Math.ceil(data.total / data.limit))} 页</span><button disabled={offset + data.limit >= data.total} onClick={() => update(q, offset + data.limit)}>下一页</button></nav>
     </>}
   </div>;
 }
@@ -210,7 +250,7 @@ function Company({ ticker }: { ticker: string }) {
   return <div className="stock-page"><nav className="stock-breadcrumb"><Link to="/stock">个股财务</Link><span>／ {ticker}</span><Link to={'/screen?q='+encodeURIComponent(ticker ?? '')}>估值覆盖表</Link></nav>
     <Search submit={q => navigate(`/stock?q=${encodeURIComponent(q)}`)} />
     {current?.error ? <div className="stock-message" role="alert">{current.error} <button onClick={() => setAttempt(attempt + 1)}>重试</button></div> : !co || !overview ? <div className="stock-loading" role="status">正在读取公司财务与季度图表…</div> : <>
-      <header className="stock-company-header"><div><p className="stock-eyebrow">ALPHALAKE · FINANCIALS</p><h1>{co.name} <small>{co.ticker}</small></h1><p>申万：{co.industry ?? '未关联'}{co.financial ? ' · 金融企业，仅作事实阅读' : ''}</p>
+      <header className="stock-company-header"><div><h1>{co.name} <small>{co.ticker}</small></h1><p>申万：{co.industry ?? '未关联'}{co.financial ? ' · 金融企业，仅作事实阅读' : ''}</p>
         <p>最新正式报告期：<strong>{reportLabel(co.latest_report_period)}</strong> · {STATE[co.financial_status] ?? co.financial_status}</p></div>
         <div className="stock-price"><span>未复权收盘价</span><strong>{co.stock_price === null ? '—' : `${number(co.stock_price)?.toFixed(2)}元`}</strong><small>交易日 {co.quote_date ?? '未知'}</small></div></header>
       <div className="stock-toolbar"><div role="group" aria-label="期间口径">{['quarter', 'ytd', 'ttm', 'annual'].map(b => <button key={b} aria-pressed={overview.basis === b} onClick={() => update('basis', b)}>{BASIS[b]}</button>)}</div>

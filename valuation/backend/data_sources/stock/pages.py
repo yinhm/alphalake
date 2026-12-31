@@ -60,17 +60,39 @@ def company(conn, ticker):
     return dict(row)
 
 
-def directory(q='', offset=0, limit=30):
+DIRECTORY_METRICS = [m for m in METRICS if m.id in CARDS]
+DIRECTORY_COLUMNS = [m.column('quarter') for m in DIRECTORY_METRICS] + [
+    m.id + ('_instant' if m.kind == 'balance' else '_quarter') + suffix
+    for m in DIRECTORY_METRICS for suffix in ('_yoy', '_change')] + ['status_json']
+
+
+def directory(q='', offset=0, limit=50):
     with snapshot() as (conn, release):
         escaped = q.strip().replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
         where = " WHERE ticker LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\'"
         params = ('%' + escaped + '%',) * 2
         total = conn.execute('SELECT count(*) FROM stock_company' + where, params).fetchone()[0]
-        rows = conn.execute('SELECT * FROM stock_company' + where +
-                            ' ORDER BY CASE WHEN ticker=? OR substr(ticker,1,6)=? THEN 0 ELSE 1 END,ticker LIMIT ? OFFSET ?',
-                            (*params, q, q, limit, offset))
+        rows = conn.execute(f"""
+            WITH page AS (
+                SELECT *, CASE WHEN ticker=? OR substr(ticker,1,6)=? THEN 0 ELSE 1 END AS priority
+                FROM stock_company {where} ORDER BY priority,ticker LIMIT ? OFFSET ?
+            )
+            SELECT p.*, {','.join('f.' + column for column in DIRECTORY_COLUMNS)}
+            FROM page p LEFT JOIN stock_financials f
+              ON f.ticker=p.ticker AND f.report_period=p.latest_report_period
+            ORDER BY p.priority,p.ticker
+        """, (q, q, *params, limit, offset))
+        results = []
+        for record in rows:
+            co = dict(record)
+            co.pop('priority')
+            values = {key: co.pop(key) for key in DIRECTORY_COLUMNS}
+            states = json.loads(values.pop('status_json') or '{}')
+            co['quarter'] = {m.id: metric_point(m, 'instant' if m.kind == 'balance' else 'quarter', co['latest_report_period'], values, states)
+                             for m in DIRECTORY_METRICS}
+            results.append(co)
         return dict(release_id=release['release_id'], total=total, scope_count=release['scope_count'],
-                    offset=offset, limit=limit, results=[dict(row) for row in rows])
+                    offset=offset, limit=limit, results=results, status_labels=STATUS)
 
 
 def detail(ticker):
@@ -90,6 +112,16 @@ def point_state(row, column, states):
     if row.get(column) is None:
         return 'missing_component' if column in IMPLICIT_DERIVED else 'missing_source'
     return 'derived' if column in IMPLICIT_DERIVED or column in states.get('derived', []) else 'reported'
+
+
+def metric_point(metric, effective, end, row, states):
+    column = metric.column(effective)
+    prefix = metric.id + '_' + effective
+    comparison = prefix + '_yoy'
+    return dict(period_end=end, value=row.get(column), status=point_state(row, column, states),
+                warning='quarter_difference_conflict' if column in states.get('quarter_difference_conflict', []) else None,
+                yoy=row.get(comparison), change=row.get(prefix+'_change'),
+                comparison_status=point_state(row, comparison, states) if metric.id in CARDS else None)
 
 
 OVERVIEW = set(CARDS) | {'operating_profit', 'net_income', 'net_margin', 'research_and_development_expense',
@@ -133,12 +165,7 @@ def financials(ticker, view='overview', basis='quarter', limit=None, release_id=
             for end in ends:
                 row = rows.get(end, {})
                 states = json.loads(row.get('status_json', '{}'))
-                state = point_state(row, column, states)
-                prefix = metric.id + '_' + effective
-                points.append(dict(period_end=end, value=row.get(column), status=state,
-                    warning='quarter_difference_conflict' if column in states.get('quarter_difference_conflict', []) else None,
-                    yoy=row.get(prefix+'_yoy'), change=row.get(prefix+'_change'),
-                    comparison_status=point_state(row, prefix+'_yoy', states) if metric.id in CARDS else None))
+                points.append(metric_point(metric, effective, end, row, states))
             series.append(dict(metric_id=metric.id, field=column, name=metric.name, unit=metric.unit,
                 period_basis=effective, term_id=metric.term, source_fields=source_fields(metric),calculation=calculation(metric,basis),points=points))
         periods = [dict(start=period_start(date.fromisoformat(end), 'ytd' if basis == 'annual' else basis).isoformat(),

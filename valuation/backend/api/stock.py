@@ -22,7 +22,7 @@ def respond(request, function, *args, **kwargs):
 
 
 @router.get('')
-def index(request: Request, q: str = Query('', max_length=160), offset: int = Query(0, ge=0, le=2147483647), limit: int = Query(30, ge=1, le=100)):
+def index(request: Request, q: str = Query('', max_length=160), offset: int = Query(0, ge=0, le=2147483647), limit: int = Query(50, ge=1, le=100)):
     return respond(request, store.directory, q, offset, limit)
 
 

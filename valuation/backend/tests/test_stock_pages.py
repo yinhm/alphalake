@@ -83,7 +83,16 @@ def test_latest_real_period_gaps_financial_and_missing_issuer(publication):
     assert next(s for s in bank['series'] if s['metric_id']=='asset_liability_ratio')['points'][-1]['value']=='0.4'
     assert request('/api/stock/688001.SH/financials').json()['periods']==[]
     assert request('/api/stock?q=合成').json()['total']==2
-    assert request('/api/stock?q=300866').json()['results'][0]['ticker']=='300866.SZ'
+    result=request('/api/stock?q=300866').json()['results'][0]
+    assert result['ticker']=='300866.SZ'
+    for series in rows:
+        if series['metric_id'] in result['quarter']:
+            point=result['quarter'][series['metric_id']]
+            for key in ('value','status','warning','period_end'):
+                assert point[key]==series['points'][-1][key]
+    assert result['quarter']['revenue']['value']=='50'
+    assert request('/api/stock?q=688001').json()['results'][0]['quarter']['revenue']['value'] is None
+    assert request('/api/stock?q=600036').json()['results'][0]['quarter']['gross_margin']['status']=='not_applicable'
     assert request('/api/stock?q=%25').json()['total']==0
     assert request('/api/stock/999999.SH').status_code==404
     assert request('/api/stock/BJSE:920001').status_code==422

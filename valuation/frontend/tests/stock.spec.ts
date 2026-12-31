@@ -28,7 +28,8 @@ async function mock(page: Page, stale = false) {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/api/admin/')) return route.fulfill({ json: { configured: false } });
     if (url.pathname === '/api/knowledge/index') return route.fulfill({ json: { status: 'ready', release_id: 'test', schema_version: 1, terms: [] } });
-    if (url.pathname === '/api/stock') return route.fulfill({ json: { release_id: 'stock-test', total: 1, scope_count: 3, offset: 0, limit: 30, results: [detail.company] } });
+    if (url.pathname === '/api/stock') return route.fulfill({ json: { release_id: 'stock-test', total: 1, scope_count: 3, offset: 0, limit: 50, status_labels: financials('quarter').status_labels,
+      results: [{ ...detail.company, quarter: Object.fromEntries(financials('quarter').cards.map(s => [s.metric_id, s.points.at(-1)])) }] } });
     if (decodeURIComponent(url.pathname) === '/api/stock/300866.SZ') return route.fulfill({ json: detail });
     if (decodeURIComponent(url.pathname) === '/api/stock/300866.SZ/financials') {
       queries.push(url.searchParams);
@@ -45,6 +46,9 @@ test('stock directory and company load without valuation; cards, charts, tables 
   const { queries, unexpected } = await mock(page);
   await page.goto('/stock');
   await expect(page.getByRole('heading', { name: '个股财务', exact: true })).toBeVisible();
+  const table = page.getByRole('table', { name: '最新单季财务指标' });
+  await expect(table.getByRole('img')).toHaveAccessibleName(/齐备.*8\/8/);
+  await expect(table.locator('tbody td')).toHaveText(['2026Q2','1','+10%','2','+10%','0','-2','25%','123.45','消费电子','25%','25%','25%']);
   await page.getByRole('link', { name: '合成消费公司', exact: true }).click();
   await expect(page.getByRole('heading', { name: /合成消费公司 \d{6}\.SZ/ })).toBeVisible();
   await expect(page.getByText('2026半年报（2026-06-30）', { exact: true })).toBeVisible();

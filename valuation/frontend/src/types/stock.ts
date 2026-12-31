@@ -9,7 +9,8 @@ export interface StockRelease {
   statement_scope: string; report_rows: number;
 }
 export interface StockDirectory {
-  release_id: string; total: number; scope_count: number; offset: number; limit: number; results: StockCompany[];
+  release_id: string; total: number; scope_count: number; offset: number; limit: number; status_labels: Record<string, string>;
+  results: (StockCompany & { quarter: Record<string, StockPoint> })[];
 }
 export interface StockDetail { release: StockRelease; company: StockCompany }
 export interface StockPoint {
