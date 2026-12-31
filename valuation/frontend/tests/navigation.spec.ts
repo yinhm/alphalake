@@ -12,9 +12,10 @@ test('全站共享顶部导航，工作表支持键盘和窄屏', async ({page})
   const menu = nav.locator('summary');
   await expect(nav).toBeVisible();
   await expect(nav.locator(':scope > a:not(.site-brand)')).toHaveText(['个股','宏观','选股','研究报告','投资组合','知识库']);
-  for(const width of [1440,1024,768,390,320]){
+  for(const width of [1920,1280,1024,1020,960,901,900,768,761,760,641,640,480,390,320]){
     await page.setViewportSize({width,height:800});
-    expect(await nav.evaluate(n=>n.scrollWidth<=n.clientWidth)).toBe(true);
+    expect(await nav.evaluate(n=>n.scrollWidth<=n.clientWidth), `横向溢出 ${width}px`).toBe(true);
+    expect(await nav.evaluate(n=>new Set(Array.from(n.children,c=>c.getBoundingClientRect().top)).size), `导航行数 ${width}px`).toBe(1);
   }
   await expect(nav.locator('a.active')).toHaveText('个股');
   await menu.press('Enter');
