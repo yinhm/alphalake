@@ -1,7 +1,6 @@
 import {test, expect} from '@playwright/test';
 
 test('自选跨市场批量加入、分组、备注及移除不访问持仓', async ({page})=>{
-  let locked=true;
   const groups:{id:number;name:string}[]=[];
   const items:{ticker:string;groups:number[];note:string;added_at:string}[]=[];
   const calls:string[]=[];
@@ -9,8 +8,6 @@ test('自选跨市场批量加入、分组、备注及移除不访问持仓', as
     const req=route.request(), path=new URL(req.url()).pathname;
     calls.push(path);
     const data=req.method()==='POST'?req.postDataJSON():{};
-    if(path==='/api/watchlist/session') locked=false;
-    if(path==='/api/watchlist' && locked)return route.fulfill({status:401,json:{}});
     if(path==='/api/watchlist')return route.fulfill({json:{items,groups}});
     if(path==='/api/watchlist/groups')groups.push({id:1,name:data.name});
     if(path==='/api/watchlist/add')for(const ticker of data.tickers)
@@ -23,8 +20,6 @@ test('自选跨市场批量加入、分组、备注及移除不访问持仓', as
     return route.fulfill({json:{ok:true}});
   });
   await page.goto('/screen?watch');
-  await page.getByLabel('访问密钥').fill('test');
-  await page.getByRole('button',{name:'解锁自选'}).click();
   page.once('dialog',d=>d.accept('观察'));
   await page.getByText('新建分组').click();
   await page.getByLabel('自选分组').selectOption({label:'观察'});
@@ -45,5 +40,7 @@ test('自选跨市场批量加入、分组、备注及移除不访问持仓', as
   await page.getByLabel('自选分组').selectOption('0');
   await page.getByLabel('搜索自选').fill('现金流');
   await expect(page.getByLabel('展开 00700.HK')).toBeVisible();
+  await expect(page.getByLabel('访问密钥')).toHaveCount(0);
+  expect(calls).not.toContain('/api/watchlist/session');
   expect(calls.some(p=>p.startsWith('/api/portfolios'))).toBe(false);
 });

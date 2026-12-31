@@ -1,15 +1,13 @@
-"""私有自选股，与公开估值批次分开鉴权。"""
+"""共享自选，无需组合会话。"""
 from fastapi import APIRouter
 from pydantic import Field
 
-from api.portfolios import WATCH, login, logout
+from api.portfolios import WATCH
 from application import watchlist
 from application.market import Input, Label, Symbol, fail, MAX_SYMBOLS
 from application.store import connect
 
 router = APIRouter(prefix=WATCH, include_in_schema=False)
-router.post('/session')(login)
-router.post('/logout')(logout)
 router.get('')(watchlist.listing)
 
 

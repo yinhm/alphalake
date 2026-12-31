@@ -9,24 +9,20 @@ type Info = { name?:string; stock?:boolean; industry?:string; price?:number|stri
   pe?:number; pb?:number; margin?:string; revenue?:string; profit?:string; difference?:number };
 type Facts = { rows:Record<string,Info>; warnings:string[] };
 const root = '/api/watchlist';
-class Locked extends Error {}
-async function request<T>(path='', body?:unknown, secret?:string):Promise<T> {
+async function request<T>(path='', body?:unknown):Promise<T> {
   const headers = new Headers({'Content-Type':'application/json'});
-  if (secret) headers.set('Authorization','Bearer '+secret);
   const response = await fetch(root+path, {headers, method:body===undefined?'GET':'POST', body:JSON.stringify(body),
-    cache:'no-store', credentials:'same-origin', redirect:'error'});
+    cache:'no-store', credentials:'omit', redirect:'error'});
   const data = await response.json().catch(()=>null);
-  if (response.status===401) throw new Locked('请验证访问密钥');
   if (!response.ok || !data) throw Error(typeof data?.detail==='string'?data.detail:'请检查证券代码或输入内容');
   return data;
 }
 
 export function WatchButton({ticker}:{ticker:string}) {
   const [state,set] = useState('');
-  if (state==='login') return <Link className="watch-add" to={'/screen?watch&add='+ticker}>解锁自选</Link>;
   return <button className="watch-add" disabled={!!state} onClick={async()=>{
     try {set('加入中…');await request('/add',{tickers:[ticker]});set('已加入自选')}
-    catch(e){set(e instanceof Locked?'login':'');if(!(e instanceof Locked)) window.alert(String(e))}
+    catch(e){set('');window.alert(String(e))}
   }}>{state||'＋ 自选'}</button>;
 }
 
@@ -46,12 +42,11 @@ function fmt(row:Info,key:Metric) {
 export function Watchlist(){
   const [list,setList]=useState<List>();
   const [facts,setFacts]=useState<Facts>({rows:{},warnings:[]});
-  const [locked,setLocked]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [group,setGroup]=useState(0);
   const [search,setSearch]=useState('');
-  const [codes,setCodes]=useState(()=>new URLSearchParams(location.search).get('add')??'');
+  const [codes,setCodes]=useState('');
   const [expanded,setExpanded]=useState('');
   const [page,setPage]=useState(0);
   const [sort,setSort]=useState<Metric>();
@@ -60,27 +55,21 @@ export function Watchlist(){
   const [hidden,setHidden]=useState<Metric[]>([]);
   const [loading,setLoading]=useState(false);
   function failure(e:unknown){
-    if(e instanceof Locked){setList(undefined);setFacts({rows:{},warnings:[]});setLocked(true)}
     setError(e instanceof Error?e.message:'自选暂不可用');
   }
-  async function update(path?:string,body?:unknown,secret?:string){
+  async function update(path?:string,body?:unknown){
     setBusy(true);setError('');
     try{
-      if(path)await request(path,body,secret);
-      if(path==='/logout'){location.replace('/screen?watch');return}
+      if(path)await request(path,body);
       const data=await request<List>();
-      setLocked(false);setList(data);
+      setList(data);
       if(path==='/add')setCodes('');
       if(path==='/groups/'+group+'/delete')setGroup(0);
       if(path==='/add'||path==='/groups/'+group+'/delete')setPage(0);
     }catch(e){failure(e)}finally{setBusy(false)}
   }
   useEffect(()=>{
-    const hide=()=>{setLocked(true);setList(undefined);setFacts({rows:{},warnings:[]})};
-    const restore=(e:PageTransitionEvent)=>{if(e.persisted)void update()};
-    window.addEventListener('pagehide',hide);window.addEventListener('pageshow',restore);
     void update();
-    return ()=>{window.removeEventListener('pagehide',hide);window.removeEventListener('pageshow',restore)};
   },[]);
   const symbols = list?.items.map(i=>i.ticker).join(',')??'';
   useEffect(()=>{
@@ -102,10 +91,7 @@ export function Watchlist(){
   },[symbols]);
   const message=error&&<p role="alert">{error}</p>;
   if(!list)return <section className="watch"><h1>我的自选</h1>
-    {locked?<form onSubmit={e=>{e.preventDefault();const input=e.currentTarget.elements.namedItem('key') as HTMLInputElement;
-      void update('/session',{},input.value.trim());input.value=''}}>
-      <input type="password" name="key" placeholder="访问密钥" aria-label="访问密钥" autoComplete="current-password" required/>
-      <button disabled={busy}>解锁自选</button></form>:busy?'正在读取自选…':<button onClick={()=>update()}>重试</button>}{message}</section>;
+    {busy?'正在读取自选…':<button onClick={()=>update()}>重试</button>}{message}</section>;
   const active=list.groups.find(g=>g.id===group);
   const info=(item:Item)=>facts.rows[item.ticker]??{};
   const query=search.trim().toLowerCase();
@@ -131,7 +117,7 @@ export function Watchlist(){
         <option value="0">全部自选</option>{list.groups.map(g=><option value={g.id} key={g.id}>{g.name}</option>)}</select>
       <button onClick={()=>editGroup()}>新建分组</button>
       {active&&<><button onClick={()=>editGroup(true)}>改名</button><button onClick={()=>{if(confirm('删除该分组？证券仍保留在全部自选。'))void update('/groups/'+group+'/delete',{})}}>删除组</button></>}
-      <button onClick={()=>update('/logout',{})}>锁定</button></div>
+    </div>
     <div className="watch-bar"><form onSubmit={e=>{e.preventDefault();const tickers=codes.trim().toUpperCase().split(/[，,;；\s]+/).filter(Boolean);
       if(!tickers.length||tickers.some(t=>!/^([0-9]{6}\.(SH|SZ)|[0-9]{5}\.HK)$/.test(t)))return setError('请输入完整代码，如 300866.SZ、00700.HK');
       void update('/add',{tickers,group:group||null})}}>

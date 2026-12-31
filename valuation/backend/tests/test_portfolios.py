@@ -1407,8 +1407,6 @@ def test_watchlist_is_separate_and_user_managed(local, monkeypatch):
     client = TestClient(app, base_url=origin, client=('127.0.0.1', 5400))
     url = '/api/watchlist'
     client.headers.update({'Origin': origin})
-    assert client.get(url).status_code == 401
-    assert client.post(url+'/session', headers={'Authorization': 'Bearer '+local.read_text().strip()}).status_code == 200
     assert client.get('/api/portfolios').status_code == 401
     assert client.get(url).json() == {'items': [], 'groups': []}
     codes = ['600941.SH','00941.HK']
@@ -1430,8 +1428,11 @@ def test_watchlist_is_separate_and_user_managed(local, monkeypatch):
     with store.connect() as db:
         assert db.execute('SELECT count(*) FROM portfolio').fetchone()[0] == 0
         assert not db.execute('SELECT * FROM watch_member').fetchall()
-    assert client.post(url+'/logout').is_success
-    assert client.get(url).status_code == 401
+    local.unlink()
+    assert client.get(url).is_success
+    assert client.post(url+'/session').status_code in (404, 405)
+    assert client.post(url+'/groups', json={'name':'三组'}, headers={'Origin':'https://other.example'}).status_code == 403
+    assert client.post(url+'/groups', json={'name':'三组'}).is_success
 
 
 def test_upgrade_v11_and_watchlist_batch(local, monkeypatch, capsys):

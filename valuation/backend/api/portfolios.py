@@ -25,9 +25,6 @@ router = APIRouter(prefix=PREFIX, include_in_schema=False)
 
 def authorize(request: Request):
     scope, headers = request.scope, request.headers
-    watch = scope['path'].startswith(WATCH)
-    scope['private_prefix'] = WATCH if watch else PREFIX
-    scope['private_cookie'] = 'watch_session' if watch else COOKIE
     host = headers.get('host', '')
     origin = scope['scheme'] + '://' + host
     local = re.fullmatch(r'(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?', host)
@@ -54,12 +51,11 @@ def authorize(request: Request):
         return 503
 
     def digest(token):
-        domain = WATCH if watch else ''
-        return hmac.digest(key, (domain + origin + '\0' + token).encode(), 'sha256').hex()
+        return hmac.digest(key, (origin + '\0' + token).encode(), 'sha256').hex()
 
-    token = request.cookies.get(scope['private_cookie'], '')
+    token = request.cookies.get(COOKIE, '')
     scope['session_digest'] = digest(token)
-    if request.method == 'POST' and scope['path'] == scope['private_prefix'] + '/session':
+    if request.method == 'POST' and scope['path'] == PREFIX + '/session':
         if len(headers.getlist('authorization')) != 1 or not secrets.compare_digest(
                 headers['authorization'].encode(), b'Bearer ' + key):
             return 401
@@ -72,8 +68,7 @@ def authorize(request: Request):
         if not db.execute('SELECT 1 FROM portfolio_session WHERE digest=? AND expires_at>?',
                           (scope['session_digest'], int(time.time()))).fetchone():
             return 401
-    if not watch:
-        scope['portfolio_owner'] = 'local'
+    scope['portfolio_owner'] = 'local'
 
 
 class PrivatePortfolio:
@@ -106,12 +101,18 @@ class PrivatePortfolio:
             await send(message)
 
         try:
+            if scope['path'].startswith(WATCH):
+                request = Request(scope)
+                if request.method == 'POST' and (
+                    request.headers.get('sec-fetch-site', 'same-origin') != 'same-origin'
+                    or request.headers.getlist('origin') not in ([], [str(request.base_url).rstrip('/')])
+                ):
+                    return await JSONResponse({'detail': '请在本站编辑自选'}, 403)(scope, receive, private)
+                return await self.app(scope, receive, private)
             status = await run_in_threadpool(authorize, Request(scope))
             if status:
                 message = {403: '请通过 HTTPS 或本机地址同源访问组合', 401: '请重新验证组合访问密钥',
                            503: '用户库或组合密钥未就绪，请检查初始化与文件权限'}[status]
-                if scope['path'].startswith(WATCH):
-                    message = message.replace('组合', '自选')
                 return await JSONResponse({'detail': message}, status)(scope, receive, private)
             await self.app(scope, receive, private)
         except sqlite3.IntegrityError:
@@ -133,7 +134,7 @@ def login(request: Request):
         db.execute('INSERT INTO portfolio_session VALUES(?,?)',
                    (request.scope['new_digest'], now + SESSION_SECONDS))
     response = JSONResponse({'ok': True})
-    response.set_cookie(request.scope['private_cookie'], request.scope['new_session'], max_age=SESSION_SECONDS, path=request.scope['private_prefix'],
+    response.set_cookie(COOKIE, request.scope['new_session'], max_age=SESSION_SECONDS, path=PREFIX,
                         secure=request.scope['scheme'] == 'https', httponly=True, samesite='strict')
     return response
 
@@ -143,7 +144,7 @@ def logout(request: Request):
     with connect(write=True) as db:
         db.execute('DELETE FROM portfolio_session WHERE digest=?', (request.scope['session_digest'],))
     response = JSONResponse({'ok': True})
-    response.delete_cookie(request.scope['private_cookie'], path=request.scope['private_prefix'], secure=request.scope['scheme'] == 'https',
+    response.delete_cookie(COOKIE, path=PREFIX, secure=request.scope['scheme'] == 'https',
                            httponly=True, samesite='strict')
     return response
 
