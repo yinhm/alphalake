@@ -7,7 +7,7 @@
 .watch small{font-size:13px;color:#607384;font-weight:400}
 .watch :is(form,.watch-bar,.watch-detail,details[open]>div){display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .watch-bar{margin:12px 0}
-.watch :is(input:not([type=checkbox]),select,button),.watch-add{max-width:100%;min-width:0;padding:6px 10px;border:1px solid #c4d2de;border-radius:5px;background:white;font-size:14px;font-weight:500;color:#254d70}
+.watch input:not([type=checkbox]),.watch select,.watch button,.watch-add{max-width:100%;min-width:0;padding:6px 10px;border:1px solid #c4d2de;border-radius:5px;background:white;font-size:14px;font-weight:500;color:#254d70}
 .watch :is(button,summary),.watch-add{cursor:pointer}
 .watch button:disabled{opacity:.5;cursor:default}
 .watch button.watch-primary{background:#285d86;color:#fff}
@@ -17,7 +17,11 @@
 .watch th{background:#eef4f8;font-size:14px;font-weight:500}
 .watch table button{border:0;background:transparent;padding:1px 4px}
 .watch table button:hover,.watch a{color:#185f99;text-decoration:underline}
-.watch td:first-child>button{width:25px;margin-right:4px;background:#edf3f8}
+.watch th button{appearance:none;border-radius:0;padding:0;font:inherit;color:inherit;text-align:inherit}
+.watch .watch-row{cursor:pointer}
+.watch .watch-row:focus-within{background:#eef5fa}
+.watch .watch-row:focus-visible{outline:2px solid #5386ae;outline-offset:-2px}
+.watch .watch-row:not(:focus-within) .watch-remove{visibility:hidden}
 .watch :is(td,th):first-child{width:218px;text-align:left}
 .watch :is(td,th):last-child{width:64px}
 .watch .w-note{text-align:left;width:12%}
@@ -26,4 +30,4 @@
 .watch [role=alert]{color:#9a3e19}
 @container(max-width:1390px){.watch :is(.w-note,.w-margin,.w-cap){display:none}}
 @container(max-width:1050px){.watch :is(.w-pe,.w-pb,.w-difference){display:none}}
-@container(max-width:760px){.watch :is(.w-change,.w-value,.w-revenue,.w-profit){display:none}.watch td:first-child small{display:block;margin-left:29px}.watch :is(td,th):first-child{width:48%}}
+@container(max-width:760px){.watch :is(.w-change,.w-value,.w-revenue,.w-profit){display:none}.watch td:first-child small{display:block}.watch :is(td,th):first-child{width:48%}}

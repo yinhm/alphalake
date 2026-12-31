@@ -127,16 +127,25 @@ export function Watchlist(){
       <details><summary>显示列</summary><div>{keys.map(k=><label key={k}><input type="checkbox" checked={!hidden.includes(k)} onChange={e=>setHidden(e.target.checked?hidden.filter(x=>x!==k):[...hidden,k])}/> {columns[k]}</label>)}</div></details>
       <small>{loading?'正在读取行情…':'收盘价按原币 · 同比按单季 · 毛利率及 PE 按 TTM'}</small></div>
     {message}{[...new Set(facts.warnings)].map(x=><p key={x}>{x}</p>)}
-    <table><thead><tr><th>证券</th>{visible.map(k=><th key={k} className={'w-'+k}>
+    <table><thead><tr><th>证券</th>{visible.map(k=><th key={k} className={'w-'+k} aria-sort={sort===k?(desc?'descending':'ascending'):undefined}>
       <button onClick={()=>{setSort(k);setDesc(sort!==k||!desc);setPage(0)}}>{columns[k]}{sort===k?(desc?' ↓':' ↑'):''}</button></th>)}
       <th className="w-note">备注</th><th>操作</th></tr></thead>
       <tbody>{rows.slice(current*50,current*50+50).map(i=>{
         const r=info(i),t=i.ticker,open=expanded===t;
-        return <Fragment key={t}><tr><td><button aria-label={'展开 '+t} aria-expanded={open} onClick={()=>setExpanded(open?'':t)}>{open?'−':'+'}</button>
+        const toggle=()=>setExpanded(open?'':t);
+        return <Fragment key={t}><tr className="watch-row" tabIndex={0} aria-expanded={open}
+          onClick={e=>{
+            if((e.target as HTMLElement).closest('a,button')||window.getSelection()?.toString())return;
+            e.currentTarget.focus({preventScroll:true});
+            toggle();
+          }}
+          onKeyDown={e=>{
+            if(e.target===e.currentTarget&&(e.key==='Enter'||e.key===' ')){e.preventDefault();toggle()}
+          }}><td>
           {r.stock?<Link to={'/stock/'+t}>{r.name}</Link>:r.name} <small>{t}</small></td>
           {visible.map(k=><td key={k} className={'w-'+k} title={k==='price'?r.date:k==='value'?r.grade:undefined}>{fmt(r,k)}</td>)}
           <td className="w-note" title={i.note}>{i.note||'—'}</td>
-          <td><button disabled={busy} onClick={()=>{if(group||confirm('从全部自选和分组移除 '+t+'？'))void update('/remove',{tickers:[t],group:group||null})}}>{group?'移出组':'移除'}</button></td></tr>
+          <td><button className="watch-remove" disabled={busy} onClick={()=>{if(group||confirm('从全部自选和分组移除 '+t+'？'))void update('/remove',{tickers:[t],group:group||null})}}>{group?'移出组':'移除'}</button></td></tr>
           {open&&<tr><td colSpan={visible.length+3}><div className="watch-detail">
             <strong>{r.name} {t}</strong><span>{r.industry} · {r.currency} {r.date||'暂无报价'} · 报告期 {r.period||'—'} · 加入 {i.added_at.slice(0,10)}</span>
             {keys.map(k=><span key={k}>{columns[k]} {fmt(r,k)}</span>)}
