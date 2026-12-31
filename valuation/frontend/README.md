@@ -1,6 +1,6 @@
 # AlphaLake 网页
 
-原生估值保留既有编辑流程；`/research`阅读公司与专题报告，`/screen`统一覆盖总览，另有`/macro`和`/knowledge`。当前范围及数据状态只查[项目状态](../../docs/implementation-status.md)，SQLite/API见[数据契约](../../docs/valuation/data-contract.md)。
+开发和验收所有页面时遵循[全站 UI 规范](../../docs/ui-spec.md)。默认首页为个股，原生估值保留既有编辑流程。当前范围及数据状态只查[项目状态](../../docs/implementation-status.md)，SQLite/API见[数据契约](../../docs/valuation/data-contract.md)。
 
 在本目录执行`npm ci`、`npm run dev`。`npm run build`只生成`workspace/derived/frontend-candidate`及Vite依赖清单，**不会替换正在服务的网页**。从项目根目录发布已验收的候选：
 

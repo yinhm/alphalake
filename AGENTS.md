@@ -14,6 +14,7 @@
 - [工作区、归档与清理](docs/guides/project-rules.md#工作区归档与清理)
 - [估值条件、参考与方法](docs/guides/project-rules.md#估值条件参考与方法)
 - [回测、周期与研究](docs/guides/project-rules.md#回测周期与研究)
+- 所有网页界面变更必读[全站 UI 规范](docs/ui-spec.md)，按实际分屏宽度验收导航、列表、字号和状态提示。
 - [阅读页面与宏观数据](docs/guides/project-rules.md#阅读页面与宏观数据)
 
 ## 范围与授权
