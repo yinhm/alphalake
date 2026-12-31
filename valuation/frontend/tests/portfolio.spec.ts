@@ -268,6 +268,7 @@ test('交易入账后持仓自动反映账面余额，收益按指定日期单�
   await click('事件')
   await expect(page.getByText('应收核对 · 除息前持股')).toBeVisible()
   await click('模拟')
+  await expect(page).toHaveURL(/\/portfolio\/simulator$/)
   await page.reload()
   await page.getByLabel('期初收盘日').fill(account.start_date)
   await page.getByLabel('证券 1',{exact:true}).fill('00700.HK')
