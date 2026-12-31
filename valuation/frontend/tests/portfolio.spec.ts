@@ -87,7 +87,7 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await expect(page.locator('.pf-table summary')).toHaveCount(2)
   await expect(page.locator('.pf-signals button')).toHaveText(['持仓样本 高于观察线 2.25 个百分点'])
   const openTab=async(name:string)=>page.getByRole('button',{name,exact:true}).click()
-  await openTab('风险与试算')
+  await openTab('风险')
   await openTab('计算风险')
   await expect(page.locator('.pf-matrix')).toContainText('样本风险')
   const nextGroup=page.getByRole('button',{name:'下一组',exact:true})
@@ -96,7 +96,7 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await expect(page.locator('.pf-matrix thead th').last()).toHaveText('6')
   expect(await page.locator('.pf-matrix').evaluate(n=>n.scrollWidth<=n.clientWidth)).toBe(true)
   await openTab('压力期')
-  await openTab('基本面与估值')
+  await openTab('基本面')
   await expect(page).toHaveURL(/portfolio\/fundamentals$/)
   await expect(page.locator('.pf-facts')).toContainText('1.23×')
   const cells=page.locator('.pf-scroll tbody tr').first().locator('td')
@@ -118,13 +118,13 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await expect(cells.nth(3)).toHaveAttribute('data-label','报告期')
   await openTab('经营变化')
   await expect(page.locator('.pf-scroll')).toContainText('现金流 2026-06-30')
-  await openTab('目标与调仓')
+  await openTab('目标')
   await page.getByLabel('目标仓位 (%)').fill('20')
   await page.getByLabel('决策理由').fill('复盘验证')
   await openTab('保存决策')
-  await page.getByRole('button',{name:'研究复核',exact:true}).click()
+  await page.getByRole('button',{name:'研究',exact:true}).click()
   await expect(page.locator('.pf-review').first()).toContainText('计算版本变化')
-  await page.getByRole('button',{name:'组合总览',exact:true}).click()
+  await page.getByRole('button',{name:'概览',exact:true}).click()
   await page.getByRole('button',{name:'发行人',exact:true}).click()
   const row=page.locator('.pf-table summary');
   await expect(row).toBeVisible();
@@ -142,8 +142,12 @@ test('首次解锁后刷新恢复组合，锁定撤销会话，切换日期不�
   await page.getByRole('button',{name:'账户',exact:true}).click();
   await expect(row).toContainText('账户一');
   await page.getByRole('button',{name:'证券',exact:true}).click();
-  for(const width of [1366, 920, 390, 320]){
+  const tabs=page.getByRole('navigation',{name:'组合业务'}).getByRole('button')
+  await expect(tabs).toHaveText('概览 持仓 收益 风险 事件 基本面 研究 模拟 目标 交易 管理'.split(' '))
+  for(const width of [1366, 960, 920, 768, 390, 320]){
     await page.setViewportSize({width,height:850});
+    if(width===960||width===920||width===768)
+      expect(await tabs.evaluateAll(items=>new Set(items.map(item=>item.getBoundingClientRect().top)).size)).toBe(1)
     await expect(row.first()).toBeVisible();
     await expect(page.locator('.pf-caption .pf-move')).toHaveText('日涨幅')
     await expect(row.locator('.pf-move')).toHaveText(['+1.25%','—'])
@@ -229,7 +233,7 @@ test('交易入账后持仓自动反映账面余额，收益按指定日期单�
   await page.goto('/portfolio')
   const click=async (name:string)=>page.getByRole('button',{name,exact:true}).click()
   await expect(page.locator('.pf-summary')).toContainText('100.00')
-  await click('交易流水')
+  await click('交易')
   await page.getByRole('combobox',{name:'业务类型'}).selectOption('deposit')
   await page.getByLabel('金额',{exact:true}).fill('500')
   await click('预览入账')
@@ -239,7 +243,7 @@ test('交易入账后持仓自动反映账面余额，收益按指定日期单�
   await expect(page.locator('.pf-book')).toContainText('600.00')
   await click('查看持仓')
   await expect(page.locator('.pf-summary')).toContainText('600.00')
-  await click('收益分析')
+  await click('收益')
   await expect(page.locator('.pf-metrics').first()).toContainText('0.00%')
   await expect(page.locator('.pf-comparison')).toContainText('600.00')
   await page.setViewportSize({width:320,height:750})
@@ -261,9 +265,9 @@ test('交易入账后持仓自动反映账面余额，收益按指定日期单�
   await expect(page.getByText('净值 1.0000')).toBeVisible()
   await page.setViewportSize({width:320,height:750})
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
-  await click('股息与事件')
+  await click('事件')
   await expect(page.getByText('应收核对 · 除息前持股')).toBeVisible()
-  await click('组合模拟')
+  await click('模拟')
   await page.reload()
   await page.getByLabel('期初收盘日').fill(account.start_date)
   await page.getByLabel('证券 1',{exact:true}).fill('00700.HK')

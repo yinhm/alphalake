@@ -10,8 +10,8 @@ import Performance from './Performance'
 import './portfolio.css'
 
 const routes={
-  overview:'组合总览',holdings:'持仓总览',performance:'收益分析',risk:'风险与试算',income:'股息与事件',
-  fundamentals:'基本面与估值',review:'研究复核',simulator:'组合模拟',decisions:'目标与调仓',transactions:'交易流水',accounts:'账户管理'
+  overview:'概览',holdings:'持仓',performance:'收益',risk:'风险',income:'事件',
+  fundamentals:'基本面',review:'研究',simulator:'模拟',decisions:'目标',transactions:'交易',accounts:'管理'
 }
 type Page=keyof typeof routes
 function route():Page{
